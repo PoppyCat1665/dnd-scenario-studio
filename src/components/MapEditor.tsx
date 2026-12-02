@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { DoorOpen, Eraser, Map as MapIcon, Package, Plus, Shield, Skull, Trash2 } from 'lucide-react';
+import { DoorOpen, Eraser, Map as MapIcon, MessageSquareWarning, Package, Plus, Shield, Skull, Trash2 } from 'lucide-react';
 import type {
   Character,
   Chest,
@@ -35,7 +35,7 @@ type BrushMode =
   | { kind: 'terrain'; terrain: TerrainType }
   | {
       kind: 'place';
-      placementKind: 'hero' | 'enemy' | 'chest' | 'portal';
+      placementKind: 'hero' | 'enemy' | 'chest' | 'portal' | 'event';
       refId: string;
       label: string;
       targetX?: number;
@@ -111,6 +111,32 @@ export const MapEditor: React.FC<MapEditorProps> = ({
       targetX: brush.targetX,
       targetY: brush.targetY,
       label: brush.label,
+      ...(brush.placementKind === 'event'
+        ? {
+            eventTitle: 'Encounter Trigger',
+            eventNarrative: 'An obstacle blocks your path. What do you do?',
+            eventChoices: [
+              {
+                id: `ev_${Date.now().toString(36)}`,
+                label: 'Sneak past (Luck d20 >= 11)',
+                checkType: 'dice_d20',
+                dc: 11,
+                successText: 'You slip past safely!',
+                failText: 'Spotted! Prepare to fight!',
+                nextSceneId: '',
+                failEnemyIds: enemies[0] ? [enemies[0].id] : [],
+              },
+              {
+                id: `ev_f_${Date.now().toString(36)}`,
+                label: 'Fight!',
+                checkType: 'none',
+                successText: 'Combat begins!',
+                nextSceneId: '',
+                combatEnemyIds: enemies[0] ? [enemies[0].id] : [],
+              },
+            ],
+          }
+        : {}),
     };
     updateCurrentMap({ ...map, placements: [...withoutCell, nextPlacement] });
   };
@@ -302,6 +328,21 @@ export const MapEditor: React.FC<MapEditorProps> = ({
 
             <button
               type="button"
+              className={`btn btn-sm ${brush.kind === 'place' && brush.placementKind === 'event' ? 'btn-primary' : ''}`}
+              onClick={() =>
+                setBrush({
+                  kind: 'place',
+                  placementKind: 'event',
+                  refId: `evt_${Date.now().toString(36)}`,
+                  label: 'Event',
+                })
+              }
+            >
+              <MessageSquareWarning size={12} color="var(--purple)" /> Event / Gate Trigger
+            </button>
+
+            <button
+              type="button"
               className={`btn btn-sm ${brush.kind === 'erase_token' ? 'btn-danger' : ''}`}
               onClick={() => setBrush({ kind: 'erase_token' })}
             >
@@ -364,6 +405,8 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                             ? '#dc2626'
                             : token.kind === 'portal'
                             ? '#0284c7'
+                            : token.kind === 'event'
+                            ? '#7e22ce'
                             : '#ca8a04',
                         color: '#fff',
                         maxWidth: 38,

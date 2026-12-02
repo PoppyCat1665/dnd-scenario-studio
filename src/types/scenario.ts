@@ -6,13 +6,16 @@ export type TerrainType = 'grass' | 'stone' | 'wall' | 'water' | 'lava' | 'door'
 
 export interface MapPlacement {
   id: string;
-  kind: 'hero' | 'enemy' | 'chest' | 'portal';
+  kind: 'hero' | 'enemy' | 'chest' | 'portal' | 'event';
   refId: string;
   x: number;
   y: number;
   targetX?: number;
   targetY?: number;
   label?: string;
+  eventTitle?: string;
+  eventNarrative?: string;
+  eventChoices?: SceneChoice[];
 }
 
 export interface ScenarioMap {
@@ -175,6 +178,11 @@ export interface SceneChoice {
   failText?: string;
   nextSceneId: string;
   failSceneId?: string;
+  successMapId?: string;
+  successX?: number;
+  successY?: number;
+  failEnemyIds?: string[];
+  combatEnemyIds?: string[];
 }
 
 export interface SceneNode {

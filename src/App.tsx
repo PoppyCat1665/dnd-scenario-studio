@@ -26,7 +26,7 @@ import { ChestManager } from './components/ChestManager';
 import { EncounterRunner } from './components/EncounterRunner';
 import { DiceTray } from './components/DiceTray';
 
-const STORAGE_KEY = 'dnd_scenario_studio_v4';
+const STORAGE_KEY = 'dnd_scenario_studio_v5';
 
 type ActiveTab = 'play' | 'map' | 'variables' | 'encounter' | 'creator' | 'chests' | 'world';
 
