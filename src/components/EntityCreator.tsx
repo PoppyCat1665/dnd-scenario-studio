@@ -1,0 +1,409 @@
+import React, { useState } from 'react';
+import { Plus, Skull, Swords, Trash2, User } from 'lucide-react';
+import type { AbilityStats, Character, Enemy, Skill } from '../types/scenario';
+import { EffectBuilder } from './EffectBuilder';
+import { nextBlockId } from '../engine/scriptCodec';
+
+interface EntityCreatorProps {
+  characters: Character[];
+  enemies: Enemy[];
+  onChangeCharacters: (chars: Character[]) => void;
+  onChangeEnemies: (enemies: Enemy[]) => void;
+}
+
+function makeBlankSkill(): Skill {
+  return {
+    id: `sk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+    name: 'New Skill',
+    description: 'Auto-executes within its predetermined outcome range.',
+    target: 'single_enemy',
+    blocks: [{ id: nextBlockId('dmg'), type: 'damage', min: 6, max: 10, scope: 'target' }],
+  };
+}
+
+export const EntityCreator: React.FC<EntityCreatorProps> = ({
+  characters,
+  enemies,
+  onChangeCharacters,
+  onChangeEnemies,
+}) => {
+  const [subTab, setSubTab] = useState<'characters' | 'enemies'>('characters');
+  const [selectedCharId, setSelectedCharId] = useState<string>(characters[0]?.id ?? '');
+  const [selectedEnemyId, setSelectedEnemyId] = useState<string>(enemies[0]?.id ?? '');
+
+  const activeChar = characters.find((c) => c.id === selectedCharId) ?? characters[0];
+  const activeEnemy = enemies.find((e) => e.id === selectedEnemyId) ?? enemies[0];
+
+  const addCharacter = () => {
+    const id = `char_${Date.now().toString(36)}`;
+    const next: Character = {
+      id,
+      name: 'New Adventurer',
+      role: 'Fighter',
+      level: 1,
+      maxHp: 24,
+      ac: 15,
+      stats: { str: 14, dex: 12, con: 14, int: 10, wis: 10, cha: 10 },
+      backstory: '',
+      skills: [makeBlankSkill()],
+    };
+    onChangeCharacters([...characters, next]);
+    setSelectedCharId(id);
+  };
+
+  const updateChar = (updated: Character) => {
+    onChangeCharacters(characters.map((c) => (c.id === updated.id ? updated : c)));
+  };
+
+  const deleteChar = (id: string) => {
+    const filtered = characters.filter((c) => c.id !== id);
+    onChangeCharacters(filtered);
+    setSelectedCharId(filtered[0]?.id ?? '');
+  };
+
+  const addEnemy = () => {
+    const id = `en_${Date.now().toString(36)}`;
+    const next: Enemy = {
+      id,
+      name: 'New Monster',
+      tier: 'standard',
+      maxHp: 20,
+      ac: 13,
+      initiativeBonus: 1,
+      description: '',
+      combatSkills: [makeBlankSkill()],
+    };
+    onChangeEnemies([...enemies, next]);
+    setSelectedEnemyId(id);
+  };
+
+  const updateEnemy = (updated: Enemy) => {
+    onChangeEnemies(enemies.map((e) => (e.id === updated.id ? updated : e)));
+  };
+
+  const deleteEnemy = (id: string) => {
+    const filtered = enemies.filter((e) => e.id !== id);
+    onChangeEnemies(filtered);
+    setSelectedEnemyId(filtered[0]?.id ?? '');
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ display: 'flex', gap: 8 }}>
+        <button
+          type="button"
+          className={`btn ${subTab === 'characters' ? 'btn-primary' : ''}`}
+          onClick={() => setSubTab('characters')}
+        >
+          <User size={15} /> Characters ({characters.length})
+        </button>
+        <button
+          type="button"
+          className={`btn ${subTab === 'enemies' ? 'btn-primary' : ''}`}
+          onClick={() => setSubTab('enemies')}
+        >
+          <Skull size={15} /> Enemies ({enemies.length})
+        </button>
+      </div>
+
+      {subTab === 'characters' && (
+        <div style={{ display: 'grid', gridTemplateColumns: '220px 1fr', gap: 14 }}>
+          <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={addCharacter}>
+              <Plus size={14} /> Add Character
+            </button>
+            {characters.map((ch) => (
+              <button
+                key={ch.id}
+                type="button"
+                className="btn"
+                style={{
+                  justifyContent: 'space-between',
+                  borderColor: ch.id === activeChar?.id ? 'var(--gold)' : undefined,
+                  background: ch.id === activeChar?.id ? 'var(--gold-soft)' : undefined,
+                }}
+                onClick={() => setSelectedCharId(ch.id)}
+              >
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {ch.name}
+                </span>
+                <span className="badge">{ch.maxHp} HP</span>
+              </button>
+            ))}
+          </div>
+
+          {activeChar ? (
+            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h3 style={{ margin: 0 }}>{activeChar.name}</h3>
+                <button type="button" className="btn btn-sm btn-danger" onClick={() => deleteChar(activeChar.id)}>
+                  <Trash2 size={13} /> Delete
+                </button>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 }}>
+                <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Name</label>
+                  <input
+                    style={{ width: '100%' }}
+                    value={activeChar.name}
+                    onChange={(e) => updateChar({ ...activeChar, name: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Class / Role</label>
+                  <input
+                    style={{ width: '100%' }}
+                    value={activeChar.role}
+                    onChange={(e) => updateChar({ ...activeChar, role: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Level</label>
+                  <input
+                    type="number"
+                    style={{ width: '100%' }}
+                    value={activeChar.level}
+                    onChange={(e) => updateChar({ ...activeChar, level: Number(e.target.value) })}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Max HP</label>
+                  <input
+                    type="number"
+                    style={{ width: '100%' }}
+                    value={activeChar.maxHp}
+                    onChange={(e) => updateChar({ ...activeChar, maxHp: Number(e.target.value) })}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Armor Class (AC)</label>
+                  <input
+                    type="number"
+                    style={{ width: '100%' }}
+                    value={activeChar.ac}
+                    onChange={(e) => updateChar({ ...activeChar, ac: Number(e.target.value) })}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {(['str', 'dex', 'con', 'int', 'wis', 'cha'] as (keyof AbilityStats)[]).map((stat) => (
+                  <div key={stat} style={{ width: 72 }}>
+                    <label style={{ fontSize: '0.72rem', color: 'var(--muted)', textTransform: 'uppercase' }}>{stat}</label>
+                    <input
+                      type="number"
+                      style={{ width: '100%' }}
+                      value={activeChar.stats[stat]}
+                      onChange={(e) =>
+                        updateChar({
+                          ...activeChar,
+                          stats: { ...activeChar.stats, [stat]: Number(e.target.value) },
+                        })
+                      }
+                    />
+                  </div>
+                ))}
+              </div>
+
+              <div>
+                <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Backstory</label>
+                <textarea
+                  rows={2}
+                  style={{ width: '100%' }}
+                  value={activeChar.backstory}
+                  onChange={(e) => updateChar({ ...activeChar, backstory: e.target.value })}
+                />
+              </div>
+
+              <SkillListEditor
+                title="Character Skills (Auto-Execute)"
+                skills={activeChar.skills}
+                onChange={(skills) => updateChar({ ...activeChar, skills })}
+              />
+            </div>
+          ) : (
+            <div className="card">No characters yet. Click "Add Character" to create one.</div>
+          )}
+        </div>
+      )}
+
+      {subTab === 'enemies' && (
+        <div style={{ display: 'grid', gridTemplateColumns: '220px 1fr', gap: 14 }}>
+          <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={addEnemy}>
+              <Plus size={14} /> Add Enemy
+            </button>
+            {enemies.map((en) => (
+              <button
+                key={en.id}
+                type="button"
+                className="btn"
+                style={{
+                  justifyContent: 'space-between',
+                  borderColor: en.id === activeEnemy?.id ? 'var(--gold)' : undefined,
+                  background: en.id === activeEnemy?.id ? 'var(--gold-soft)' : undefined,
+                }}
+                onClick={() => setSelectedEnemyId(en.id)}
+              >
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {en.name}
+                </span>
+                <span className="badge badge-crimson">{en.maxHp} HP</span>
+              </button>
+            ))}
+          </div>
+
+          {activeEnemy ? (
+            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h3 style={{ margin: 0 }}>{activeEnemy.name}</h3>
+                <button type="button" className="btn btn-sm btn-danger" onClick={() => deleteEnemy(activeEnemy.id)}>
+                  <Trash2 size={13} /> Delete
+                </button>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 }}>
+                <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Enemy Name</label>
+                  <input
+                    style={{ width: '100%' }}
+                    value={activeEnemy.name}
+                    onChange={(e) => updateEnemy({ ...activeEnemy, name: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Tier</label>
+                  <select
+                    style={{ width: '100%' }}
+                    value={activeEnemy.tier}
+                    onChange={(e) => updateEnemy({ ...activeEnemy, tier: e.target.value as Enemy['tier'] })}
+                  >
+                    <option value="minion">Minion</option>
+                    <option value="standard">Standard</option>
+                    <option value="elite">Elite</option>
+                    <option value="boss">Boss</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Max HP</label>
+                  <input
+                    type="number"
+                    style={{ width: '100%' }}
+                    value={activeEnemy.maxHp}
+                    onChange={(e) => updateEnemy({ ...activeEnemy, maxHp: Number(e.target.value) })}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>AC</label>
+                  <input
+                    type="number"
+                    style={{ width: '100%' }}
+                    value={activeEnemy.ac}
+                    onChange={(e) => updateEnemy({ ...activeEnemy, ac: Number(e.target.value) })}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Initiative Bonus</label>
+                  <input
+                    type="number"
+                    style={{ width: '100%' }}
+                    value={activeEnemy.initiativeBonus}
+                    onChange={(e) => updateEnemy({ ...activeEnemy, initiativeBonus: Number(e.target.value) })}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Description / Tactics</label>
+                <textarea
+                  rows={2}
+                  style={{ width: '100%' }}
+                  value={activeEnemy.description}
+                  onChange={(e) => updateEnemy({ ...activeEnemy, description: e.target.value })}
+                />
+              </div>
+
+              <SkillListEditor
+                title="Enemy Combat Skills (Auto-Execute)"
+                skills={activeEnemy.combatSkills}
+                onChange={(combatSkills) => updateEnemy({ ...activeEnemy, combatSkills })}
+              />
+            </div>
+          ) : (
+            <div className="card">No enemies yet. Click "Add Enemy" to create one.</div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const SkillListEditor: React.FC<{
+  title: string;
+  skills: Skill[];
+  onChange: (skills: Skill[]) => void;
+}> = ({ title, skills, onChange }) => {
+  const updateSkill = (idx: number, updated: Skill) => {
+    const next = [...skills];
+    next[idx] = updated;
+    onChange(next);
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h4 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
+          <Swords size={15} color="var(--gold)" /> {title}
+        </h4>
+        <button type="button" className="btn btn-sm btn-primary" onClick={() => onChange([...skills, makeBlankSkill()])}>
+          <Plus size={13} /> Add Skill
+        </button>
+      </div>
+
+      {skills.map((skill, idx) => (
+        <div key={skill.id} className="card" style={{ background: 'var(--surface-2)' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, flex: 1 }}>
+              <input
+                style={{ minWidth: 160, fontWeight: 600 }}
+                value={skill.name}
+                onChange={(e) => updateSkill(idx, { ...skill, name: e.target.value })}
+                placeholder="Skill Name"
+              />
+              <select
+                value={skill.target}
+                onChange={(e) => updateSkill(idx, { ...skill, target: e.target.value as Skill['target'] })}
+              >
+                <option value="single_enemy">Single Enemy</option>
+                <option value="all_enemies">All Enemies</option>
+                <option value="self">Self</option>
+                <option value="single_ally">Single Ally</option>
+                <option value="all_allies">All Allies</option>
+              </select>
+              <input
+                style={{ flex: 1, minWidth: 180 }}
+                value={skill.description}
+                onChange={(e) => updateSkill(idx, { ...skill, description: e.target.value })}
+                placeholder="Skill description..."
+              />
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm btn-danger"
+              onClick={() => onChange(skills.filter((_, i) => i !== idx))}
+            >
+              <Trash2 size={13} />
+            </button>
+          </div>
+
+          <EffectBuilder
+            blocks={skill.blocks}
+            onChange={(blocks) => updateSkill(idx, { ...skill, blocks })}
+            title="Skill Logic (Auto-Execution)"
+          />
+        </div>
+      ))}
+    </div>
+  );
+};

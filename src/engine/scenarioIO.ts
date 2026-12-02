@@ -1,0 +1,125 @@
+import JSZip from 'jszip';
+import type { Character, Chest, Enemy, Scenario, ScenarioMeta } from '../types/scenario';
+
+function slugify(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') || 'scenario';
+}
+
+export async function scenarioToZipBlob(scenario: Scenario): Promise<Blob> {
+  const zip = new JSZip();
+  const rootSlug = slugify(scenario.meta.name);
+  const root = zip.folder(rootSlug)!;
+
+  root.file('scenario.json', JSON.stringify(scenario.meta, null, 2));
+  root.file('world.md', scenario.worldMarkdown);
+
+  const charsDir = root.folder('characters')!;
+  for (const ch of scenario.characters) {
+    charsDir.file(`${slugify(ch.name || ch.id)}.json`, JSON.stringify(ch, null, 2));
+  }
+
+  const enemiesDir = root.folder('enemies')!;
+  for (const en of scenario.enemies) {
+    enemiesDir.file(`${slugify(en.name || en.id)}.json`, JSON.stringify(en, null, 2));
+  }
+
+  const chestsDir = root.folder('chests')!;
+  for (const chest of scenario.chests) {
+    chestsDir.file(`${slugify(chest.name || chest.id)}.json`, JSON.stringify(chest, null, 2));
+  }
+
+  return zip.generateAsync({ type: 'blob' });
+}
+
+export async function exportScenarioZip(scenario: Scenario): Promise<void> {
+  const blob = await scenarioToZipBlob(scenario);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${slugify(scenario.meta.name)}.zip`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+interface RawFileEntry {
+  path: string;
+  text: string;
+}
+
+function parseScenarioEntries(entries: RawFileEntry[], fallbackName = 'Imported Scenario'): Scenario {
+  let meta: ScenarioMeta = {
+    id: `scn_${Date.now().toString(36)}`,
+    name: fallbackName,
+    author: 'Unknown',
+    version: '1.0.0',
+    summary: '',
+  };
+  let worldMarkdown = '# World Background\n\nDescribe your world here.';
+  const characters: Character[] = [];
+  const enemies: Enemy[] = [];
+  const chests: Chest[] = [];
+
+  for (const entry of entries) {
+    const norm = entry.path.replace(/\\/g, '/');
+    const parts = norm.split('/').filter(Boolean);
+    // Strip optional top-level folder if present
+    const rel =
+      parts[0] === 'scenario.json' ||
+      parts[0] === 'world.md' ||
+      parts[0] === 'characters' ||
+      parts[0] === 'enemies' ||
+      parts[0] === 'chests'
+        ? parts
+        : parts.slice(1);
+
+    const joined = rel.join('/');
+    if (joined === 'scenario.json') {
+      meta = { ...meta, ...JSON.parse(entry.text) };
+    } else if (joined === 'world.md') {
+      worldMarkdown = entry.text;
+    } else if (rel[0] === 'characters' && joined.endsWith('.json')) {
+      characters.push(JSON.parse(entry.text));
+    } else if (rel[0] === 'enemies' && joined.endsWith('.json')) {
+      enemies.push(JSON.parse(entry.text));
+    } else if (rel[0] === 'chests' && joined.endsWith('.json')) {
+      chests.push(JSON.parse(entry.text));
+    }
+  }
+
+  return { meta, worldMarkdown, characters, enemies, chests };
+}
+
+export async function importScenarioZip(data: Blob | ArrayBuffer | Uint8Array): Promise<Scenario> {
+  const zip = await JSZip.loadAsync(data);
+  const entries: RawFileEntry[] = [];
+
+  const tasks: Promise<void>[] = [];
+  zip.forEach((relativePath, file) => {
+    if (!file.dir) {
+      tasks.push(
+        file.async('string').then((text) => {
+          entries.push({ path: relativePath, text });
+        })
+      );
+    }
+  });
+  await Promise.all(tasks);
+
+  return parseScenarioEntries(entries);
+}
+
+export async function importScenarioFolder(fileList: FileList): Promise<Scenario> {
+  const entries: RawFileEntry[] = [];
+  for (const file of Array.from(fileList)) {
+    const relPath = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+    if (relPath.endsWith('.json') || relPath.endsWith('.md')) {
+      entries.push({ path: relPath, text: await file.text() });
+    }
+  }
+  return parseScenarioEntries(entries);
+}
