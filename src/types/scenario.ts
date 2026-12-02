@@ -64,9 +64,9 @@ export type ConditionExpr =
     };
 
 export type EffectBlock =
-  | { id: string; type: 'damage'; min: number; max: number; scope: TargetScope }
-  | { id: string; type: 'heal'; min: number; max: number; scope: TargetScope }
-  | { id: string; type: 'shield'; min: number; max: number; scope: TargetScope }
+  | { id: string; type: 'damage'; min: number; max: number; formula?: string; scope: TargetScope }
+  | { id: string; type: 'heal'; min: number; max: number; formula?: string; scope: TargetScope }
+  | { id: string; type: 'shield'; min: number; max: number; formula?: string; scope: TargetScope }
   | { id: string; type: 'buff'; stat: StatKey; amount: number; turns: number; scope: TargetScope }
   | {
       id: string;
@@ -128,6 +128,8 @@ export interface Character {
   skills: Skill[];
   onTurnStart?: EffectBlock[];
   onTurnEnd?: EffectBlock[];
+  onCombatStart?: EffectBlock[];
+  onCombatEnd?: EffectBlock[];
 }
 
 export interface Enemy {
@@ -142,6 +144,8 @@ export interface Enemy {
   combatSkills: Skill[];
   onTurnStart?: EffectBlock[];
   onTurnEnd?: EffectBlock[];
+  onCombatStart?: EffectBlock[];
+  onCombatEnd?: EffectBlock[];
 }
 
 export type ItemType = 'weapon' | 'armor' | 'consumable' | 'treasure' | 'quest';
@@ -216,6 +220,8 @@ export interface Scenario {
   variables?: VariableDef[];
   globalTurnStart?: EffectBlock[];
   globalTurnEnd?: EffectBlock[];
+  globalCombatStart?: EffectBlock[];
+  globalCombatEnd?: EffectBlock[];
 }
 
 export interface CombatantBuff {
@@ -238,6 +244,8 @@ export interface CombatantState {
   skills: Skill[];
   onTurnStart?: EffectBlock[];
   onTurnEnd?: EffectBlock[];
+  onCombatStart?: EffectBlock[];
+  onCombatEnd?: EffectBlock[];
   localVars?: Record<string, VariableState>;
 }
 

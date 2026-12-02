@@ -254,6 +254,16 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
               />
 
               <EffectBuilder
+                blocks={activeChar.onCombatStart ?? []}
+                onChange={(onCombatStart) => updateChar({ ...activeChar, onCombatStart })}
+                title="Character On Combat Start Script"
+              />
+              <EffectBuilder
+                blocks={activeChar.onCombatEnd ?? []}
+                onChange={(onCombatEnd) => updateChar({ ...activeChar, onCombatEnd })}
+                title="Character On Combat End Script"
+              />
+              <EffectBuilder
                 blocks={activeChar.onTurnStart ?? []}
                 onChange={(onTurnStart) => updateChar({ ...activeChar, onTurnStart })}
                 title="Character On Turn Start Script"
@@ -388,6 +398,16 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                 onChange={(combatSkills) => updateEnemy({ ...activeEnemy, combatSkills })}
               />
 
+              <EffectBuilder
+                blocks={activeEnemy.onCombatStart ?? []}
+                onChange={(onCombatStart) => updateEnemy({ ...activeEnemy, onCombatStart })}
+                title="Enemy On Combat Start Script"
+              />
+              <EffectBuilder
+                blocks={activeEnemy.onCombatEnd ?? []}
+                onChange={(onCombatEnd) => updateEnemy({ ...activeEnemy, onCombatEnd })}
+                title="Enemy On Combat End Script"
+              />
               <EffectBuilder
                 blocks={activeEnemy.onTurnStart ?? []}
                 onChange={(onTurnStart) => updateEnemy({ ...activeEnemy, onTurnStart })}

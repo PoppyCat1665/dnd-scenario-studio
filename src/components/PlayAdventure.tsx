@@ -84,6 +84,8 @@ function buildHeroCombatants(scenario: Scenario): CombatantState[] {
     skills: ch.skills,
     onTurnStart: ch.onTurnStart,
     onTurnEnd: ch.onTurnEnd,
+    onCombatStart: ch.onCombatStart,
+    onCombatEnd: ch.onCombatEnd,
     localVars: buildInitialLocalVars(scenario.variables),
   }));
 }
@@ -184,6 +186,8 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
           skills: tmpl.combatSkills,
           onTurnStart: tmpl.onTurnStart,
           onTurnEnd: tmpl.onTurnEnd,
+          onCombatStart: tmpl.onCombatStart,
+          onCombatEnd: tmpl.onCombatEnd,
           localVars: buildInitialLocalVars(scenario.variables),
         };
       })
@@ -197,10 +201,28 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
       shield: firstStrike ? h.shield + 3 : h.shield,
     }));
 
-    const all = [...preparedHeroes, ...spawnedEnemies].sort(
+    let all = [...preparedHeroes, ...spawnedEnemies].sort(
       (a, b) => b.initiative - a.initiative
     );
+    let curGlobal = globalVars;
+    const combatStartLogs: string[] = [];
+
+    for (const unit of all) {
+      const startHooks = [
+        ...(unit.onCombatStart ?? []),
+        ...(scenario.globalCombatStart ?? []),
+      ];
+      if (startHooks.length > 0 && unit.currentHp > 0) {
+        const res = executeEffectBlocks(startHooks, unit.instanceId, undefined, all, Math.random, curGlobal);
+        all = res.updatedCombatants;
+        curGlobal = res.updatedGlobalVars;
+        combatStartLogs.push(...res.logs);
+      }
+    }
+
     setCombatants(all);
+    setGlobalVars(curGlobal);
+    setHeroes(all.filter((c) => c.kind === 'character'));
     const firstAlive = all.findIndex((c) => c.currentHp > 0);
     setTurnIndex(firstAlive >= 0 ? firstAlive : 0);
     setSelectedTargetId(spawnedEnemies[0].instanceId);
@@ -208,7 +230,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     onLog({
       category: 'system',
       title: `${firstStrike ? 'AMBUSH! First Strike: ' : 'Combat Started: '}${reason}`,
-      details: spawnedEnemies.map((e) => `${e.name} (${e.maxHp} HP)`),
+      details: [...spawnedEnemies.map((e) => `${e.name} (${e.maxHp} HP)`), ...combatStartLogs],
     });
   };
 
@@ -236,7 +258,32 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
         prev.includes(activeCombatPlacementId) ? prev : [...prev, activeCombatPlacementId]
       );
       setActiveCombatPlacementId(null);
+
+      // Run On Combat End hooks for surviving heroes
+      let curCombatants = combatants;
+      let curGlobal = globalVars;
+      const endLogs: string[] = [];
+      for (const unit of curCombatants.filter((c) => c.kind === 'character' && c.currentHp > 0)) {
+        const hooks = [...(unit.onCombatEnd ?? []), ...(scenario.globalCombatEnd ?? [])];
+        if (hooks.length > 0) {
+          const res = executeEffectBlocks(hooks, unit.instanceId, undefined, curCombatants, Math.random, curGlobal);
+          curCombatants = res.updatedCombatants;
+          curGlobal = res.updatedGlobalVars;
+          endLogs.push(...res.logs);
+        }
+      }
+      if (endLogs.length > 0) {
+        setCombatants(curCombatants);
+        setGlobalVars(curGlobal);
+        setHeroes(curCombatants.filter((c) => c.kind === 'character'));
+        onLog({
+          category: 'system',
+          title: 'On Combat End Hooks',
+          details: endLogs,
+        });
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isVictory, activeCombatPlacementId]);
 
   const activeActor = combatants[turnIndex];

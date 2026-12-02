@@ -1,0 +1,193 @@
+import type { CombatantState, VariableState } from '../types/scenario';
+
+export interface FormulaContext {
+  actor: CombatantState;
+  target?: CombatantState;
+  globalVars: Record<string, VariableState>;
+}
+
+type Token =
+  | { type: 'num'; value: number }
+  | { type: 'ident'; name: string }
+  | { type: 'op'; op: '+' | '-' | '*' | '/' }
+  | { type: 'lparen' }
+  | { type: 'rparen' };
+
+function tokenize(expr: string): { tokens: Token[]; error: string | null } {
+  const tokens: Token[] = [];
+  let i = 0;
+
+  while (i < expr.length) {
+    const ch = expr[i];
+    if (/\s/.test(ch)) {
+      i++;
+      continue;
+    }
+    if (ch === '(') {
+      tokens.push({ type: 'lparen' });
+      i++;
+      continue;
+    }
+    if (ch === ')') {
+      tokens.push({ type: 'rparen' });
+      i++;
+      continue;
+    }
+    if (ch === '+' || ch === '-' || ch === '*' || ch === '/') {
+      tokens.push({ type: 'op', op: ch });
+      i++;
+      continue;
+    }
+    if (/[0-9.]/.test(ch)) {
+      let numStr = '';
+      while (i < expr.length && /[0-9.]/.test(expr[i])) {
+        numStr += expr[i++];
+      }
+      const val = Number(numStr);
+      if (Number.isNaN(val)) {
+        return { tokens: [], error: `Invalid number "${numStr}"` };
+      }
+      tokens.push({ type: 'num', value: val });
+      continue;
+    }
+    if (/[A-Za-z_]/.test(ch)) {
+      let ident = '';
+      while (i < expr.length && /[A-Za-z0-9_.]/.test(expr[i])) {
+        ident += expr[i++];
+      }
+      tokens.push({ type: 'ident', name: ident });
+      continue;
+    }
+    return { tokens: [], error: `Unexpected character "${ch}"` };
+  }
+
+  return { tokens, error: null };
+}
+
+function resolveIdentifier(name: string, ctx: FormulaContext): number {
+  const parts = name.split('.');
+  const target = ctx.target ?? ctx.actor;
+
+  const lookupVar = (map: Record<string, VariableState> | undefined, varName: string, field?: string): number => {
+    const entry = map?.[varName];
+    if (!entry) return 0;
+    if (field === 'count') return entry.count;
+    if (field === 'potency') return entry.potency;
+    if (field === 'value') return entry.value;
+    return entry.mode === 'potency_count' ? entry.potency : entry.value;
+  };
+
+  if (parts.length === 1) {
+    const k = parts[0];
+    if (k.toLowerCase() === 'hp') return target.currentHp;
+    if (k.toLowerCase() === 'maxhp') return target.maxHp;
+    // Check target localVars, then actor localVars, then globalVars
+    if (target.localVars && k in target.localVars) return lookupVar(target.localVars, k);
+    if (ctx.actor.localVars && k in ctx.actor.localVars) return lookupVar(ctx.actor.localVars, k);
+    if (k in ctx.globalVars) return lookupVar(ctx.globalVars, k);
+    return 0;
+  }
+
+  const head = parts[0].toLowerCase();
+  if (head === 'global') {
+    return lookupVar(ctx.globalVars, parts[1], parts[2]?.toLowerCase());
+  }
+  if (head === 'actor' || head === 'target') {
+    const unit = head === 'actor' ? ctx.actor : target;
+    const key = parts[1];
+    if (key.toLowerCase() === 'hp') return unit.currentHp;
+    if (key.toLowerCase() === 'maxhp') return unit.maxHp;
+    if (key.toLowerCase() === 'ac') return unit.ac;
+    if (key.toLowerCase() === 'shield') return unit.shield;
+    return lookupVar(unit.localVars, key, parts[2]?.toLowerCase());
+  }
+
+  return 0;
+}
+
+export function evaluateFormula(expr: string, ctx: FormulaContext): { value: number; error: string | null } {
+  const trimmed = expr.trim();
+  if (!trimmed) return { value: 0, error: 'Formula cannot be empty.' };
+
+  const { tokens, error } = tokenize(trimmed);
+  if (error) return { value: 0, error };
+  if (tokens.length === 0) return { value: 0, error: 'Formula cannot be empty.' };
+
+  let pos = 0;
+
+  const parseExpr = (): number => {
+    let left = parseTerm();
+    while (pos < tokens.length && tokens[pos].type === 'op' && (tokens[pos].op === '+' || tokens[pos].op === '-')) {
+      const op = (tokens[pos++] as { type: 'op'; op: '+' | '-' }).op;
+      const right = parseTerm();
+      left = op === '+' ? left + right : left - right;
+    }
+    return left;
+  };
+
+  const parseTerm = (): number => {
+    let left = parseFactor();
+    while (pos < tokens.length && tokens[pos].type === 'op' && (tokens[pos].op === '*' || tokens[pos].op === '/')) {
+      const op = (tokens[pos++] as { type: 'op'; op: '*' | '/' }).op;
+      const right = parseFactor();
+      if (op === '/' && right === 0) throw new Error('Division by zero');
+      left = op === '*' ? left * right : left / right;
+    }
+    return left;
+  };
+
+  const parseFactor = (): number => {
+    if (pos >= tokens.length) throw new Error('Unexpected end of formula');
+    const tok = tokens[pos];
+    if (tok.type === 'op' && tok.op === '-') {
+      pos++;
+      return -parseFactor();
+    }
+    if (tok.type === 'num') {
+      pos++;
+      return tok.value;
+    }
+    if (tok.type === 'ident') {
+      pos++;
+      return resolveIdentifier(tok.name, ctx);
+    }
+    if (tok.type === 'lparen') {
+      pos++;
+      const val = parseExpr();
+      if (pos >= tokens.length || tokens[pos].type !== 'rparen') {
+        throw new Error('Missing closing ")"');
+      }
+      pos++;
+      return val;
+    }
+    throw new Error('Unexpected token in formula');
+  };
+
+  try {
+    const raw = parseExpr();
+    if (pos < tokens.length) {
+      return { value: 0, error: 'Unexpected trailing tokens in formula' };
+    }
+    return { value: Math.round(raw), error: null };
+  } catch (err) {
+    return { value: 0, error: (err as Error).message };
+  }
+}
+
+export function validateFormula(expr: string): string | null {
+  const dummy: CombatantState = {
+    instanceId: 'v',
+    sourceId: 'v',
+    kind: 'character',
+    name: 'v',
+    maxHp: 10,
+    currentHp: 10,
+    shield: 0,
+    ac: 10,
+    initiative: 10,
+    buffs: [],
+    skills: [],
+    localVars: {},
+  };
+  return evaluateFormula(expr, { actor: dummy, target: dummy, globalVars: {} }).error;
+}

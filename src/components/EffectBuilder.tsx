@@ -23,6 +23,7 @@ import {
   nextBlockId,
   scriptToBlocks,
   summarizeOutcomeRange,
+  validateBlocks,
 } from '../engine/scriptCodec';
 import { executeEffectBlocks } from '../engine/scriptRunner';
 
@@ -128,20 +129,47 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
 
               {(block.type === 'damage' || block.type === 'heal' || block.type === 'shield') && (
                 <>
-                  <label style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>Min</label>
-                  <input
-                    type="number"
-                    style={{ width: 60 }}
-                    value={block.min}
-                    onChange={(e) => updateAt(idx, { ...block, min: Number(e.target.value) })}
-                  />
-                  <label style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>Max</label>
-                  <input
-                    type="number"
-                    style={{ width: 60 }}
-                    value={block.max}
-                    onChange={(e) => updateAt(idx, { ...block, max: Number(e.target.value) })}
-                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() =>
+                      updateAt(
+                        idx,
+                        block.formula !== undefined
+                          ? { ...block, formula: undefined }
+                          : { ...block, formula: 'Burn * 10' }
+                      )
+                    }
+                    title="Toggle between numeric range and dynamic formula"
+                  >
+                    {block.formula !== undefined ? 'fx Formula' : '# Range'}
+                  </button>
+                  {block.formula !== undefined ? (
+                    <input
+                      type="text"
+                      style={{ width: 150, fontFamily: 'ui-monospace, Consolas, monospace' }}
+                      value={block.formula}
+                      onChange={(e) => updateAt(idx, { ...block, formula: e.target.value })}
+                      placeholder="e.g. Burn * 10"
+                    />
+                  ) : (
+                    <>
+                      <label style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>Min</label>
+                      <input
+                        type="number"
+                        style={{ width: 60 }}
+                        value={block.min}
+                        onChange={(e) => updateAt(idx, { ...block, min: Number(e.target.value) })}
+                      />
+                      <label style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>Max</label>
+                      <input
+                        type="number"
+                        style={{ width: 60 }}
+                        value={block.max}
+                        onChange={(e) => updateAt(idx, { ...block, max: Number(e.target.value) })}
+                      />
+                    </>
+                  )}
                   <select
                     value={block.scope}
                     onChange={(e) => updateAt(idx, { ...block, scope: e.target.value as TargetScope })}
@@ -584,12 +612,18 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({ blocks, onChange, 
     setTestOutput(res.logs.length > 0 ? res.logs : ['(No effects executed)']);
   };
 
+  const blockErrors = validateBlocks(blocks);
+  const activeErrors = mode === 'script' ? errors : blockErrors;
+
   return (
     <div className="card" style={{ background: '#11161d', marginTop: 8 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <strong style={{ fontSize: '0.88rem' }}>{title ?? 'Visual & Script Effect Builder'}</strong>
           <span className="badge badge-gold">{summarizeOutcomeRange(blocks)}</span>
+          <span className={`badge ${activeErrors.length === 0 ? 'badge-emerald' : 'badge-crimson'}`}>
+            {activeErrors.length === 0 ? '✓ Valid' : `⚠ ${activeErrors.length} Error(s)`}
+          </span>
         </div>
 
         <div style={{ display: 'flex', gap: 6 }}>
@@ -617,7 +651,16 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({ blocks, onChange, 
       </div>
 
       {mode === 'blocks' ? (
-        <BlockListEditor blocks={blocks} onChange={onChange} />
+        <>
+          <BlockListEditor blocks={blocks} onChange={onChange} />
+          {blockErrors.length > 0 && (
+            <div style={{ marginTop: 6, color: 'var(--crimson)', fontSize: '0.8rem' }}>
+              {blockErrors.map((err, i) => (
+                <div key={i}>• {err}</div>
+              ))}
+            </div>
+          )}
+        </>
       ) : (
         <div>
           <textarea
@@ -625,10 +668,10 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({ blocks, onChange, 
             style={{ width: '100%', fontFamily: 'ui-monospace, Consolas, monospace', fontSize: '0.84rem' }}
             value={scriptText}
             onChange={(e) => handleScriptChange(e.target.value)}
-            placeholder={'deal 8..12 damage to target\nif target.hp < 50% {\n  deal 4..6 damage to target\n}'}
+            placeholder={'deal 8..12 damage to target\ndeal (Burn * 10) damage to target\nif target.hp < 50% {\n  deal 4..6 damage to target\n}'}
           />
           <div style={{ fontSize: '0.75rem', color: 'var(--muted)', marginTop: 4 }}>
-            Syntax: <code>deal 6..10 damage to target</code> | <code>heal 5..9 to self</code> | <code>add 4..6 shield to self</code> | <code>buff ac +2 for 2 turns on self</code> | <code>if target.hp &lt; 50% &#123; ... &#125;</code>
+            Syntax: <code>deal 6..10 damage to target</code> | <code>deal (Burn * 10) damage to target</code> | <code>heal (Charge * 2) to self</code> | <code>add 3 potency 2 count of Burn to target</code> | <code>if target.Burn.count &gt; 0 &#123; ... &#125;</code>
           </div>
           {errors.length > 0 && (
             <div style={{ marginTop: 6, color: 'var(--crimson)', fontSize: '0.8rem' }}>

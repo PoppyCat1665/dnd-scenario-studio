@@ -45,13 +45,20 @@ export async function scenarioToZipBlob(scenario: Scenario): Promise<Blob> {
     root.file('variables.json', JSON.stringify(scenario.variables, null, 2));
   }
 
-  if ((scenario.globalTurnStart && scenario.globalTurnStart.length > 0) || (scenario.globalTurnEnd && scenario.globalTurnEnd.length > 0)) {
+  if (
+    (scenario.globalTurnStart && scenario.globalTurnStart.length > 0) ||
+    (scenario.globalTurnEnd && scenario.globalTurnEnd.length > 0) ||
+    (scenario.globalCombatStart && scenario.globalCombatStart.length > 0) ||
+    (scenario.globalCombatEnd && scenario.globalCombatEnd.length > 0)
+  ) {
     root.file(
       'hooks.json',
       JSON.stringify(
         {
           globalTurnStart: scenario.globalTurnStart ?? [],
           globalTurnEnd: scenario.globalTurnEnd ?? [],
+          globalCombatStart: scenario.globalCombatStart ?? [],
+          globalCombatEnd: scenario.globalCombatEnd ?? [],
         },
         null,
         2
@@ -97,6 +104,8 @@ function parseScenarioEntries(entries: RawFileEntry[], fallbackName = 'Imported 
   let variables: Scenario['variables'] = undefined;
   let globalTurnStart: Scenario['globalTurnStart'] = undefined;
   let globalTurnEnd: Scenario['globalTurnEnd'] = undefined;
+  let globalCombatStart: Scenario['globalCombatStart'] = undefined;
+  let globalCombatEnd: Scenario['globalCombatEnd'] = undefined;
 
   for (const entry of entries) {
     const norm = entry.path.replace(/\\/g, '/');
@@ -133,6 +142,8 @@ function parseScenarioEntries(entries: RawFileEntry[], fallbackName = 'Imported 
       const parsed = JSON.parse(entry.text);
       globalTurnStart = parsed.globalTurnStart;
       globalTurnEnd = parsed.globalTurnEnd;
+      globalCombatStart = parsed.globalCombatStart;
+      globalCombatEnd = parsed.globalCombatEnd;
     } else if (rel[0] === 'characters' && joined.endsWith('.json')) {
       characters.push(JSON.parse(entry.text));
     } else if (rel[0] === 'enemies' && joined.endsWith('.json')) {
@@ -142,7 +153,21 @@ function parseScenarioEntries(entries: RawFileEntry[], fallbackName = 'Imported 
     }
   }
 
-  return { meta, worldMarkdown, characters, enemies, chests, scenes, map, maps, variables, globalTurnStart, globalTurnEnd };
+  return {
+    meta,
+    worldMarkdown,
+    characters,
+    enemies,
+    chests,
+    scenes,
+    map,
+    maps,
+    variables,
+    globalTurnStart,
+    globalTurnEnd,
+    globalCombatStart,
+    globalCombatEnd,
+  };
 }
 
 export async function importScenarioZip(data: Blob | ArrayBuffer | Uint8Array): Promise<Scenario> {

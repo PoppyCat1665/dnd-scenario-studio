@@ -7,18 +7,26 @@ interface VariablesEditorProps {
   variables: VariableDef[];
   globalTurnStart: EffectBlock[];
   globalTurnEnd: EffectBlock[];
+  globalCombatStart: EffectBlock[];
+  globalCombatEnd: EffectBlock[];
   onChangeVariables: (vars: VariableDef[]) => void;
   onChangeGlobalTurnStart: (blocks: EffectBlock[]) => void;
   onChangeGlobalTurnEnd: (blocks: EffectBlock[]) => void;
+  onChangeGlobalCombatStart: (blocks: EffectBlock[]) => void;
+  onChangeGlobalCombatEnd: (blocks: EffectBlock[]) => void;
 }
 
 export const VariablesEditor: React.FC<VariablesEditorProps> = ({
   variables,
   globalTurnStart,
   globalTurnEnd,
+  globalCombatStart,
+  globalCombatEnd,
   onChangeVariables,
   onChangeGlobalTurnStart,
   onChangeGlobalTurnEnd,
+  onChangeGlobalCombatStart,
+  onChangeGlobalCombatEnd,
 }) => {
   const addVar = () => {
     const next: VariableDef = {
@@ -144,6 +152,16 @@ export const VariablesEditor: React.FC<VariablesEditorProps> = ({
           Runs automatically for every active combatant at the start or end of their turn (great for Burn/Bleed ticks or global clocks).
         </div>
 
+        <EffectBuilder
+          blocks={globalCombatStart}
+          onChange={onChangeGlobalCombatStart}
+          title="Global On Combat Start"
+        />
+        <EffectBuilder
+          blocks={globalCombatEnd}
+          onChange={onChangeGlobalCombatEnd}
+          title="Global On Combat End"
+        />
         <EffectBuilder
           blocks={globalTurnStart}
           onChange={onChangeGlobalTurnStart}

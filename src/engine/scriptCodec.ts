@@ -7,6 +7,7 @@ import type {
   VarField,
   VarSubject,
 } from '../types/scenario';
+import { validateFormula } from './formula';
 
 let blockCounter = 0;
 export function nextBlockId(prefix = 'blk'): string {
@@ -104,13 +105,25 @@ export function blocksToScript(blocks: EffectBlock[], indent = 0): string {
   for (const b of blocks) {
     switch (b.type) {
       case 'damage':
-        lines.push(`${pad}deal ${b.min}..${b.max} damage to ${formatScope(b.scope)}`);
+        lines.push(
+          b.formula
+            ? `${pad}deal (${b.formula}) damage to ${formatScope(b.scope)}`
+            : `${pad}deal ${b.min}..${b.max} damage to ${formatScope(b.scope)}`
+        );
         break;
       case 'heal':
-        lines.push(`${pad}heal ${b.min}..${b.max} to ${formatScope(b.scope)}`);
+        lines.push(
+          b.formula
+            ? `${pad}heal (${b.formula}) to ${formatScope(b.scope)}`
+            : `${pad}heal ${b.min}..${b.max} to ${formatScope(b.scope)}`
+        );
         break;
       case 'shield':
-        lines.push(`${pad}add ${b.min}..${b.max} shield to ${formatScope(b.scope)}`);
+        lines.push(
+          b.formula
+            ? `${pad}add (${b.formula}) shield to ${formatScope(b.scope)}`
+            : `${pad}add ${b.min}..${b.max} shield to ${formatScope(b.scope)}`
+        );
         break;
       case 'buff': {
         const sign = b.amount >= 0 ? `+${b.amount}` : `${b.amount}`;
@@ -239,6 +252,23 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       continue;
     }
 
+    // deal (formula) damage to <scope>
+    m = raw.match(/^deal\s+\((.+)\)\s+damage\s+to\s+(.+)$/i);
+    if (m) {
+      const scope = parseScope(m[2]);
+      if (!scope) {
+        errors.push(`Line ${lineNum}: Unknown target "${m[2]}".`);
+        continue;
+      }
+      const fErr = validateFormula(m[1]);
+      if (fErr) {
+        errors.push(`Line ${lineNum}: Invalid formula "${m[1]}" (${fErr}).`);
+        continue;
+      }
+      top.blocks.push({ id: nextBlockId('dmg'), type: 'damage', min: 0, max: 0, formula: m[1].trim(), scope });
+      continue;
+    }
+
     // deal X..Y damage to <scope>
     m = raw.match(/^deal\s+(\d+)\.\.(\d+)\s+damage\s+to\s+(.+)$/i);
     if (m) {
@@ -362,6 +392,23 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       continue;
     }
 
+    // heal (formula) to <scope>
+    m = raw.match(/^heal\s+\((.+)\)\s+to\s+(.+)$/i);
+    if (m) {
+      const scope = parseScope(m[2]);
+      if (!scope) {
+        errors.push(`Line ${lineNum}: Unknown target "${m[2]}".`);
+        continue;
+      }
+      const fErr = validateFormula(m[1]);
+      if (fErr) {
+        errors.push(`Line ${lineNum}: Invalid formula "${m[1]}" (${fErr}).`);
+        continue;
+      }
+      top.blocks.push({ id: nextBlockId('heal'), type: 'heal', min: 0, max: 0, formula: m[1].trim(), scope });
+      continue;
+    }
+
     // heal X..Y to <scope>
     m = raw.match(/^heal\s+(\d+)\.\.(\d+)\s+to\s+(.+)$/i);
     if (m) {
@@ -373,6 +420,23 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       const min = Number(m[1]);
       const max = Math.max(min, Number(m[2]));
       top.blocks.push({ id: nextBlockId('heal'), type: 'heal', min, max, scope });
+      continue;
+    }
+
+    // add (formula) shield to <scope>
+    m = raw.match(/^add\s+\((.+)\)\s+shield\s+to\s+(.+)$/i);
+    if (m) {
+      const scope = parseScope(m[2]);
+      if (!scope) {
+        errors.push(`Line ${lineNum}: Unknown target "${m[2]}".`);
+        continue;
+      }
+      const fErr = validateFormula(m[1]);
+      if (fErr) {
+        errors.push(`Line ${lineNum}: Invalid formula "${m[1]}" (${fErr}).`);
+        continue;
+      }
+      top.blocks.push({ id: nextBlockId('shd'), type: 'shield', min: 0, max: 0, formula: m[1].trim(), scope });
       continue;
     }
 
@@ -448,14 +512,23 @@ export function summarizeOutcomeRange(blocks: EffectBlock[]): string {
   const walk = (list: EffectBlock[], mult: number) => {
     for (const b of list) {
       if (b.type === 'damage') {
-        dmgMin += b.min * mult;
-        dmgMax += b.max * mult;
+        if (b.formula) hasStacks = true;
+        else {
+          dmgMin += b.min * mult;
+          dmgMax += b.max * mult;
+        }
       } else if (b.type === 'heal') {
-        healMin += b.min * mult;
-        healMax += b.max * mult;
+        if (b.formula) hasStacks = true;
+        else {
+          healMin += b.min * mult;
+          healMax += b.max * mult;
+        }
       } else if (b.type === 'shield') {
-        shieldMin += b.min * mult;
-        shieldMax += b.max * mult;
+        if (b.formula) hasStacks = true;
+        else {
+          shieldMin += b.min * mult;
+          shieldMax += b.max * mult;
+        }
       } else if (b.type === 'stack_mod' || b.type === 'var_mod' || b.type === 'var_damage') {
         hasStacks = true;
       } else if (b.type === 'repeat') {
@@ -472,8 +545,29 @@ export function summarizeOutcomeRange(blocks: EffectBlock[]): string {
   if (dmgMax > 0) parts.push(`${dmgMin}–${dmgMax} DMG`);
   if (healMax > 0) parts.push(`${healMin}–${healMax} HEAL`);
   if (shieldMax > 0) parts.push(`${shieldMin}–${shieldMax} SHIELD`);
-  if (hasStacks) parts.push('Stacks/Vars');
+  if (hasStacks) parts.push('Formula / Vars');
   if (parts.length === 0) parts.push('Utility / Buff');
   if (hasConditional) parts.push('+ conditional');
   return parts.join(' • ');
+}
+
+export function validateBlocks(blocks: EffectBlock[]): string[] {
+  const errors: string[] = [];
+  const walk = (list: EffectBlock[]) => {
+    for (const b of list) {
+      if ((b.type === 'damage' || b.type === 'heal' || b.type === 'shield') && b.formula !== undefined) {
+        const err = validateFormula(b.formula);
+        if (err) errors.push(`${b.type.toUpperCase()} formula "${b.formula}": ${err}`);
+      } else if ((b.type === 'damage' || b.type === 'heal' || b.type === 'shield') && b.min > b.max) {
+        errors.push(`${b.type.toUpperCase()} min (${b.min}) is greater than max (${b.max}).`);
+      } else if (b.type === 'repeat') {
+        walk(b.children);
+      } else if (b.type === 'if') {
+        walk(b.thenBlocks);
+        walk(b.elseBlocks);
+      }
+    }
+  };
+  walk(blocks);
+  return errors;
 }
