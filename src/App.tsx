@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
+  Compass,
   Download,
   FolderOpen,
   Package,
@@ -12,15 +13,16 @@ import {
 import type { AwardedItem, Scenario, SessionLogEntry } from './types/scenario';
 import { STARTER_SCENARIO } from './data/starterScenario';
 import { exportScenarioZip, importScenarioFolder, importScenarioZip } from './engine/scenarioIO';
+import { PlayAdventure } from './components/PlayAdventure';
 import { WorldEditor } from './components/WorldEditor';
 import { EntityCreator } from './components/EntityCreator';
 import { ChestManager } from './components/ChestManager';
 import { EncounterRunner } from './components/EncounterRunner';
 import { DiceTray } from './components/DiceTray';
 
-const STORAGE_KEY = 'dnd_scenario_studio_v1';
+const STORAGE_KEY = 'dnd_scenario_studio_v2';
 
-type ActiveTab = 'world' | 'creator' | 'chests' | 'encounter';
+type ActiveTab = 'play' | 'encounter' | 'creator' | 'chests' | 'world';
 
 export function App() {
   const [scenario, setScenario] = useState<Scenario>(() => {
@@ -33,7 +35,7 @@ export function App() {
     return STARTER_SCENARIO;
   });
 
-  const [tab, setTab] = useState<ActiveTab>('encounter');
+  const [tab, setTab] = useState<ActiveTab>('play');
   const [logs, setLogs] = useState<SessionLogEntry[]>([]);
   const [partyGold, setPartyGold] = useState(25);
   const [inventory, setInventory] = useState<AwardedItem[]>([]);
@@ -180,10 +182,17 @@ export function App() {
           <div className="tabs-row">
             <button
               type="button"
+              className={`tab-btn ${tab === 'play' ? 'active' : ''}`}
+              onClick={() => setTab('play')}
+            >
+              <Compass size={15} /> Play Adventure
+            </button>
+            <button
+              type="button"
               className={`tab-btn ${tab === 'encounter' ? 'active' : ''}`}
               onClick={() => setTab('encounter')}
             >
-              <Swords size={15} /> Encounter Runner
+              <Swords size={15} /> Sandbox Combat
             </button>
             <button
               type="button"
@@ -207,6 +216,17 @@ export function App() {
               <BookOpen size={15} /> World Lore
             </button>
           </div>
+
+          {tab === 'play' && (
+            <PlayAdventure
+              scenario={scenario}
+              partyGold={partyGold}
+              inventory={inventory}
+              onAwardLoot={handleAwardLoot}
+              onConsumeItem={handleConsumeItem}
+              onLog={addLog}
+            />
+          )}
 
           {tab === 'encounter' && (
             <EncounterRunner

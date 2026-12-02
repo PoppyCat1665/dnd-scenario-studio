@@ -187,4 +187,78 @@ Eldervale is a misty frontier valley bordered by the **Ashen Spine Mountains**. 
       ],
     },
   ],
+  scenes: [
+    {
+      id: 'scene_outskirts',
+      title: 'The Darkened Road',
+      location: 'Oakhaven Outskirts',
+      narrative:
+        'Mist curls over the cobblestones as you approach the Sunken Watchtower. Two goblin scouts patrol the outer gate, while a hooded peddler waves from behind a fallen cart.',
+      enemyIds: [],
+      choices: [
+        {
+          id: 'ch_sneak',
+          label: 'Sneak past the goblin scouts (Luck Roll: d20 >= 11)',
+          checkType: 'dice_d20',
+          dc: 11,
+          successText: 'You slip through the shadows unnoticed and reach the Watchtower courtyard!',
+          failText: 'A loose stone clatters! You are spotted and forced into an ambush at the Watchtower.',
+          nextSceneId: 'scene_watchtower',
+          failSceneId: 'scene_watchtower',
+        },
+        {
+          id: 'ch_coin',
+          label: 'Toss a Coin of Fate to trust the hooded peddler (Heads = Safe shortcut)',
+          checkType: 'coin_toss',
+          expectedCoin: 'Heads',
+          successText: 'Heads! The peddler is an Oakhaven informant and guides you to a hidden side door.',
+          failText: 'Tails! The peddler vanishes into the mist, leaving you to face the front gate.',
+          nextSceneId: 'scene_watchtower',
+          failSceneId: 'scene_watchtower',
+        },
+        {
+          id: 'ch_charge',
+          label: 'March straight up to the Watchtower gate',
+          checkType: 'none',
+          successText: 'Weapons drawn, your party storms the Watchtower courtyard.',
+          nextSceneId: 'scene_watchtower',
+        },
+      ],
+    },
+    {
+      id: 'scene_watchtower',
+      title: 'Ambush at the Sunken Watchtower',
+      location: 'Sunken Watchtower',
+      narrative:
+        'Torchlight flickers against cracked stone. An Ashblade Goblin Raider and a Cinder Shaman block the stairwell leading to the Vault Beneath!',
+      enemyIds: ['en_raider', 'en_shaman'],
+      chestId: 'chest_watchtower',
+      choices: [
+        {
+          id: 'ch_descend',
+          label: 'Descend into the Vault Beneath',
+          checkType: 'none',
+          successText: 'You descend the spiral stairs into the quiet, ancient vault.',
+          nextSceneId: 'scene_vault',
+        },
+      ],
+    },
+    {
+      id: 'scene_vault',
+      title: 'The Vault Beneath',
+      location: 'Vault of the Dawn',
+      narrative:
+        'The Knights of the Dawn sealed this chamber centuries ago. With the goblin raiders defeated and their loot claimed, Oakhaven is safe once more—for now.',
+      enemyIds: [],
+      choices: [
+        {
+          id: 'ch_replay',
+          label: 'Return to Oakhaven Outskirts (Play Again)',
+          checkType: 'none',
+          successText: 'A new expedition begins!',
+          nextSceneId: 'scene_outskirts',
+        },
+      ],
+    },
+  ],
 };

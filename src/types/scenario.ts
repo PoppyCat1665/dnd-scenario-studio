@@ -91,12 +91,35 @@ export interface ScenarioMeta {
   summary: string;
 }
 
+export interface SceneChoice {
+  id: string;
+  label: string;
+  checkType: 'none' | 'dice_d20' | 'coin_toss';
+  dc?: number;
+  expectedCoin?: 'Heads' | 'Tails';
+  successText: string;
+  failText?: string;
+  nextSceneId: string;
+  failSceneId?: string;
+}
+
+export interface SceneNode {
+  id: string;
+  title: string;
+  location: string;
+  narrative: string;
+  enemyIds: string[];
+  chestId?: string;
+  choices: SceneChoice[];
+}
+
 export interface Scenario {
   meta: ScenarioMeta;
   worldMarkdown: string;
   characters: Character[];
   enemies: Enemy[];
   chests: Chest[];
+  scenes?: SceneNode[];
 }
 
 export interface CombatantBuff {

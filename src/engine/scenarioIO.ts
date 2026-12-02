@@ -31,6 +31,10 @@ export async function scenarioToZipBlob(scenario: Scenario): Promise<Blob> {
     chestsDir.file(`${slugify(chest.name || chest.id)}.json`, JSON.stringify(chest, null, 2));
   }
 
+  if (scenario.scenes && scenario.scenes.length > 0) {
+    root.file('scenes.json', JSON.stringify(scenario.scenes, null, 2));
+  }
+
   return zip.generateAsync({ type: 'blob' });
 }
 
@@ -63,6 +67,7 @@ function parseScenarioEntries(entries: RawFileEntry[], fallbackName = 'Imported 
   const characters: Character[] = [];
   const enemies: Enemy[] = [];
   const chests: Chest[] = [];
+  let scenes: Scenario['scenes'] = undefined;
 
   for (const entry of entries) {
     const norm = entry.path.replace(/\\/g, '/');
@@ -71,6 +76,7 @@ function parseScenarioEntries(entries: RawFileEntry[], fallbackName = 'Imported 
     const rel =
       parts[0] === 'scenario.json' ||
       parts[0] === 'world.md' ||
+      parts[0] === 'scenes.json' ||
       parts[0] === 'characters' ||
       parts[0] === 'enemies' ||
       parts[0] === 'chests'
@@ -82,6 +88,8 @@ function parseScenarioEntries(entries: RawFileEntry[], fallbackName = 'Imported 
       meta = { ...meta, ...JSON.parse(entry.text) };
     } else if (joined === 'world.md') {
       worldMarkdown = entry.text;
+    } else if (joined === 'scenes.json') {
+      scenes = JSON.parse(entry.text);
     } else if (rel[0] === 'characters' && joined.endsWith('.json')) {
       characters.push(JSON.parse(entry.text));
     } else if (rel[0] === 'enemies' && joined.endsWith('.json')) {
@@ -91,7 +99,7 @@ function parseScenarioEntries(entries: RawFileEntry[], fallbackName = 'Imported 
     }
   }
 
-  return { meta, worldMarkdown, characters, enemies, chests };
+  return { meta, worldMarkdown, characters, enemies, chests, scenes };
 }
 
 export async function importScenarioZip(data: Blob | ArrayBuffer | Uint8Array): Promise<Scenario> {
