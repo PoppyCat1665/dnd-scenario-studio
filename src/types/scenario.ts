@@ -134,6 +134,7 @@ export interface Enemy {
   id: string;
   name: string;
   tier: 'minion' | 'standard' | 'elite' | 'boss';
+  encounterBehavior?: 'ambushable' | 'direct_fight';
   maxHp: number;
   ac: number;
   initiativeBonus: number;

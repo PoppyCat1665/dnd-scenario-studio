@@ -328,6 +328,22 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                   </select>
                 </div>
                 <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Encounter Type</label>
+                  <select
+                    style={{ width: '100%' }}
+                    value={activeEnemy.encounterBehavior ?? 'ambushable'}
+                    onChange={(e) =>
+                      updateEnemy({
+                        ...activeEnemy,
+                        encounterBehavior: e.target.value as Enemy['encounterBehavior'],
+                      })
+                    }
+                  >
+                    <option value="ambushable">Sneak / Ambushable</option>
+                    <option value="direct_fight">Direct Fight (Guard/Boss)</option>
+                  </select>
+                </div>
+                <div>
                   <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Max HP</label>
                   <input
                     type="number"
