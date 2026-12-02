@@ -17,6 +17,10 @@ export const DiceTray: React.FC<DiceTrayProps> = ({ logs, onLog, onClearLogs }) 
   const [mode, setMode] = useState<RollMode>('normal');
   const [dcText, setDcText] = useState('');
   const [lastResult, setLastResult] = useState<string>('Ready to roll for luck actions.');
+  const [animKind, setAnimKind] = useState<'none' | 'dice' | 'coin'>('none');
+  const [displayValue, setDisplayValue] = useState<string>('—');
+  const [displayPass, setDisplayPass] = useState<boolean | undefined>(undefined);
+  const [animKey, setAnimKey] = useState(0);
 
   const handleRoll = (sides: number) => {
     const dc = dcText.trim() !== '' ? Number(dcText) : undefined;
@@ -28,23 +32,45 @@ export const DiceTray: React.FC<DiceTrayProps> = ({ logs, onLog, onClearLogs }) 
       res.altRolls ? ` vs [${res.altRolls.join(', ')}]` : ''
     } = ${res.total}${dcStr}`;
 
-    setLastResult(detail);
-    onLog({
-      category: 'dice_luck',
-      title: `Luck Roll: ${res.count}d${res.sides}${modStr} = ${res.total}`,
-      details: [detail],
-    });
+    setAnimKind('dice');
+    setAnimKey((k) => k + 1);
+    setDisplayPass(undefined);
+
+    let ticks = 0;
+    const interval = setInterval(() => {
+      ticks += 1;
+      setDisplayValue(String(Math.floor(Math.random() * sides) + 1));
+      if (ticks >= 7) {
+        clearInterval(interval);
+        setDisplayValue(String(res.total));
+        setDisplayPass(res.success);
+        setLastResult(detail);
+        onLog({
+          category: 'dice_luck',
+          title: `Luck Roll: ${res.count}d${res.sides}${modStr} = ${res.total}`,
+          details: [detail],
+        });
+      }
+    }, 65);
   };
 
   const handleCoin = () => {
     const outcome = tossCoin();
     const detail = `Coin Toss landed on: ${outcome}`;
-    setLastResult(detail);
-    onLog({
-      category: 'coin_toss',
-      title: `Coin Toss: ${outcome}`,
-      details: [detail],
-    });
+    setAnimKind('coin');
+    setAnimKey((k) => k + 1);
+    setDisplayPass(undefined);
+    setDisplayValue('...');
+
+    setTimeout(() => {
+      setDisplayValue(outcome.toUpperCase());
+      setLastResult(detail);
+      onLog({
+        category: 'coin_toss',
+        title: `Coin Toss: ${outcome}`,
+        details: [detail],
+      });
+    }, 550);
   };
 
   return (
@@ -112,8 +138,55 @@ export const DiceTray: React.FC<DiceTrayProps> = ({ logs, onLog, onClearLogs }) 
           </button>
         </div>
 
-        <div style={{ fontSize: '0.8rem', padding: '8px 10px', borderRadius: 6, background: 'var(--bg)', border: '1px solid var(--border)' }}>
-          {lastResult}
+        {/* Visual Animated Result Box */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 12,
+            padding: '10px 12px',
+            borderRadius: 8,
+            background: 'var(--bg)',
+            border: '1px solid var(--border)',
+          }}
+        >
+          <div
+            key={animKey}
+            className={animKind === 'dice' ? 'anim-dice-tumble' : animKind === 'coin' ? 'anim-coin-spin' : ''}
+            style={{
+              minWidth: 54,
+              height: 54,
+              padding: '0 8px',
+              borderRadius: animKind === 'coin' ? '50%' : 10,
+              background:
+                displayPass === true
+                  ? 'var(--emerald-soft)'
+                  : displayPass === false
+                  ? 'var(--crimson-soft)'
+                  : 'var(--gold-soft)',
+              border: `2px solid ${
+                displayPass === true
+                  ? 'var(--emerald)'
+                  : displayPass === false
+                  ? 'var(--crimson)'
+                  : 'var(--gold)'
+              }`,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontWeight: 800,
+              fontSize: animKind === 'coin' ? '0.78rem' : '1.25rem',
+              color:
+                displayPass === true
+                  ? 'var(--emerald)'
+                  : displayPass === false
+                  ? 'var(--crimson)'
+                  : 'var(--gold)',
+            }}
+          >
+            {displayValue}
+          </div>
+          <div style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>{lastResult}</div>
         </div>
       </div>
 

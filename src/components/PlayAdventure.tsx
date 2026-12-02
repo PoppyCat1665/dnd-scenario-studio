@@ -136,6 +136,15 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
   const [openedChestIds, setOpenedChestIds] = useState<string[]>([]);
   const [resolvedEventIds, setResolvedEventIds] = useState<string[]>([]);
   const [activeEvent, setActiveEvent] = useState<MapPlacement | null>(null);
+  const [rollOverlay, setRollOverlay] = useState<{
+    kind: 'dice' | 'coin';
+    title: string;
+    rolling: boolean;
+    value: string;
+    subtitle: string;
+    success: boolean;
+    onContinue: () => void;
+  } | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
   const [partyPos, setPartyPos] = useState<{ x: number; y: number }>(() => {
     const heroPlc = activeMap?.placements.find((p) => p.kind === 'hero');
@@ -495,7 +504,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
   // WASD / Arrow Key movement
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (activeEvent || inCombat) return;
+      if (activeEvent || rollOverlay || inCombat) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
@@ -532,45 +541,109 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     }
   };
 
+  const triggerAnimatedCheck = (
+    kind: 'dice' | 'coin',
+    title: string,
+    finalValue: string,
+    subtitle: string,
+    success: boolean,
+    onContinue: () => void
+  ) => {
+    setRollOverlay({
+      kind,
+      title,
+      rolling: true,
+      value: kind === 'coin' ? '...' : String(Math.floor(Math.random() * 20) + 1),
+      subtitle: kind === 'coin' ? 'Flipping coin...' : 'Rolling d20...',
+      success,
+      onContinue,
+    });
+
+    if (kind === 'dice') {
+      let ticks = 0;
+      const interval = setInterval(() => {
+        ticks += 1;
+        setRollOverlay((prev) =>
+          prev ? { ...prev, value: String(Math.floor(Math.random() * 20) + 1) } : null
+        );
+        if (ticks >= 8) {
+          clearInterval(interval);
+          setRollOverlay((prev) =>
+            prev ? { ...prev, rolling: false, value: finalValue, subtitle } : null
+          );
+        }
+      }, 70);
+    } else {
+      setTimeout(() => {
+        setRollOverlay((prev) =>
+          prev ? { ...prev, rolling: false, value: finalValue, subtitle } : null
+        );
+      }, 650);
+    }
+  };
+
   const handleEventChoice = (choice: SceneChoice) => {
     const evt = activeEvent;
     setActiveEvent(null);
     if (evt) setResolvedEventIds((prev) => [...prev, evt.id]);
 
-    let succeeded = true;
+    const applyOutcome = (succeeded: boolean) => {
+      if (succeeded) {
+        setBanner(choice.successText);
+        if (choice.combatEnemyIds && choice.combatEnemyIds.length > 0) {
+          startCombatWithEnemyIds(choice.combatEnemyIds, evt?.eventTitle ?? 'Ambush');
+        } else if (choice.successMapId) {
+          switchMapArea(choice.successMapId, choice.successX, choice.successY);
+        }
+      } else {
+        setBanner(choice.failText ?? 'Failed!');
+        if (choice.failEnemyIds && choice.failEnemyIds.length > 0) {
+          startCombatWithEnemyIds(choice.failEnemyIds, `${evt?.eventTitle ?? 'Encounter'} (Caught!)`);
+        }
+      }
+    };
+
     if (choice.checkType === 'dice_d20') {
       const dc = choice.dc ?? 12;
       const roll = rollDice(20, 1, 0, 'normal', dc);
-      succeeded = Boolean(roll.success);
+      const succeeded = Boolean(roll.success);
       onLog({
         category: 'dice_luck',
         title: `${choice.label}`,
         details: [`Rolled d20: ${roll.total} vs DC ${dc} -> ${succeeded ? 'SUCCESS' : 'FAIL'}`],
       });
-    } else if (choice.checkType === 'coin_toss') {
+      triggerAnimatedCheck(
+        'dice',
+        evt?.eventTitle ?? 'Luck Check',
+        String(roll.total),
+        `Rolled ${roll.total} vs DC ${dc} — ${succeeded ? 'SUCCESS!' : 'CAUGHT!'}`,
+        succeeded,
+        () => applyOutcome(succeeded)
+      );
+      return;
+    }
+
+    if (choice.checkType === 'coin_toss') {
       const flip = tossCoin();
       const expected = choice.expectedCoin ?? 'Heads';
-      succeeded = flip === expected;
+      const succeeded = flip === expected;
       onLog({
         category: 'coin_toss',
         title: `Fate Coin Toss: ${flip}`,
         details: [`Needed ${expected}, got ${flip} -> ${succeeded ? 'SUCCESS' : 'FAIL'}`],
       });
+      triggerAnimatedCheck(
+        'coin',
+        evt?.eventTitle ?? 'Fate Coin Toss',
+        flip.toUpperCase(),
+        `Landed on ${flip} (needed ${expected}) — ${succeeded ? 'SUCCESS!' : 'AMBUSH!'}`,
+        succeeded,
+        () => applyOutcome(succeeded)
+      );
+      return;
     }
 
-    if (succeeded) {
-      setBanner(choice.successText);
-      if (choice.combatEnemyIds && choice.combatEnemyIds.length > 0) {
-        startCombatWithEnemyIds(choice.combatEnemyIds, evt?.eventTitle ?? 'Ambush');
-      } else if (choice.successMapId) {
-        switchMapArea(choice.successMapId, choice.successX, choice.successY);
-      }
-    } else {
-      setBanner(choice.failText ?? 'Failed!');
-      if (choice.failEnemyIds && choice.failEnemyIds.length > 0) {
-        startCombatWithEnemyIds(choice.failEnemyIds, `${evt?.eventTitle ?? 'Encounter'} (Caught!)`);
-      }
-    }
+    applyOutcome(true);
   };
 
   const restartAdventure = () => {
@@ -927,6 +1000,75 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
           <button type="button" className="btn btn-primary" onClick={restartAdventure}>
             <RotateCcw size={14} /> Restart Adventure
           </button>
+        </div>
+      )}
+
+      {/* Animated Dice / Coin Toss Result Overlay */}
+      {rollOverlay && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.75)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 60,
+            padding: 20,
+          }}
+        >
+          <div className="card" style={{ maxWidth: 360, width: '100%', textAlign: 'center', padding: 24 }}>
+            <h3 style={{ margin: '0 0 14px 0' }}>{rollOverlay.title}</h3>
+            <div
+              className={rollOverlay.kind === 'dice' ? 'anim-dice-tumble' : 'anim-coin-spin'}
+              style={{
+                width: 96,
+                height: 96,
+                margin: '0 auto 14px auto',
+                borderRadius: rollOverlay.kind === 'coin' ? '50%' : 16,
+                background: rollOverlay.rolling
+                  ? 'var(--gold-soft)'
+                  : rollOverlay.success
+                  ? 'var(--emerald-soft)'
+                  : 'var(--crimson-soft)',
+                border: `3px solid ${
+                  rollOverlay.rolling
+                    ? 'var(--gold)'
+                    : rollOverlay.success
+                    ? 'var(--emerald)'
+                    : 'var(--crimson)'
+                }`,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: rollOverlay.kind === 'coin' ? '1.1rem' : '2.1rem',
+                fontWeight: 900,
+                color: rollOverlay.rolling
+                  ? 'var(--gold)'
+                  : rollOverlay.success
+                  ? 'var(--emerald)'
+                  : 'var(--crimson)',
+              }}
+            >
+              {rollOverlay.value}
+            </div>
+            <div style={{ fontSize: '0.95rem', marginBottom: 16, color: '#e6edf3', fontWeight: 600 }}>
+              {rollOverlay.subtitle}
+            </div>
+            {!rollOverlay.rolling && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  const fn = rollOverlay.onContinue;
+                  setRollOverlay(null);
+                  fn();
+                }}
+              >
+                Continue
+              </button>
+            )}
+          </div>
         </div>
       )}
 
