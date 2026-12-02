@@ -65,4 +65,30 @@ describe('formula & live validation', () => {
     const updated = run.updatedCombatants.find((c) => c.instanceId === 'e1')!;
     expect(updated.currentHp).toBe(10); // 40 - (3 * 10) = 10
   });
+
+  it('supports if / elif / else, has_item, give/take item, and weighted coin_flip', () => {
+    const script = [
+      'if has_item "Sunstone Shard" >= 1 {',
+      '  take 1 "Sunstone Shard"',
+      '  log "Quest complete!"',
+      '} elif actor.hp < 50% {',
+      '  log "Low HP"',
+      '} else {',
+      '  give 2 "Flower"',
+      '}',
+      'flip 2 coins (100)% {',
+      '  heads {',
+      '    deal 3..3 damage to target',
+      '  }',
+      '}',
+    ].join('\n');
+
+    const parsed = scriptToBlocks(script);
+    expect(parsed.errors).toEqual([]);
+
+    const run = executeEffectBlocks(parsed.blocks, 'a1', 'e1', [actor, target], Math.random, {}, []);
+    expect(run.updatedInventory.some((e) => e.item.name === 'Flower' && e.quantity === 2)).toBe(true);
+    const updated = run.updatedCombatants.find((c) => c.instanceId === 'e1')!;
+    expect(updated.currentHp).toBe(34); // 40 - (2 * 3) = 34
+  });
 });

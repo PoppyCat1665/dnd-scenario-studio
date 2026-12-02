@@ -1,15 +1,17 @@
 import React from 'react';
-import { Flame, Globe, Plus, Trash2 } from 'lucide-react';
-import type { EffectBlock, VariableDef } from '../types/scenario';
+import { Flame, Globe, Plus, Sliders, Trash2 } from 'lucide-react';
+import type { EffectBlock, ScenarioRules, VariableDef } from '../types/scenario';
 import { EffectBuilder } from './EffectBuilder';
 
 interface VariablesEditorProps {
   variables: VariableDef[];
+  rules: ScenarioRules;
   globalTurnStart: EffectBlock[];
   globalTurnEnd: EffectBlock[];
   globalCombatStart: EffectBlock[];
   globalCombatEnd: EffectBlock[];
   onChangeVariables: (vars: VariableDef[]) => void;
+  onChangeRules: (rules: ScenarioRules) => void;
   onChangeGlobalTurnStart: (blocks: EffectBlock[]) => void;
   onChangeGlobalTurnEnd: (blocks: EffectBlock[]) => void;
   onChangeGlobalCombatStart: (blocks: EffectBlock[]) => void;
@@ -18,11 +20,13 @@ interface VariablesEditorProps {
 
 export const VariablesEditor: React.FC<VariablesEditorProps> = ({
   variables,
+  rules,
   globalTurnStart,
   globalTurnEnd,
   globalCombatStart,
   globalCombatEnd,
   onChangeVariables,
+  onChangeRules,
   onChangeGlobalTurnStart,
   onChangeGlobalTurnEnd,
   onChangeGlobalCombatStart,
@@ -50,6 +54,88 @@ export const VariablesEditor: React.FC<VariablesEditorProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* Adjustable Scenario Rules */}
+      <div className="card">
+        <h3 style={{ margin: '0 0 8px 0', display: 'flex', alignItems: 'center', gap: 6 }}>
+          <Sliders size={16} color="var(--gold)" /> Adjustable Scenario Rules
+        </h3>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10 }}>
+          <div>
+            <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Coin Toss Heads % Formula</label>
+            <input
+              style={{ width: '100%', fontFamily: 'ui-monospace, Consolas, monospace' }}
+              value={rules.coinHeadsFormula}
+              onChange={(e) => onChangeRules({ ...rules, coinHeadsFormula: e.target.value })}
+              placeholder="50 + Sanity * 2"
+            />
+          </div>
+          <div>
+            <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Turn Order Mode</label>
+            <select
+              style={{ width: '100%' }}
+              value={rules.turnOrderMode}
+              onChange={(e) =>
+                onChangeRules({ ...rules, turnOrderMode: e.target.value as ScenarioRules['turnOrderMode'] })
+              }
+            >
+              <option value="initiative">d20 + Bonus (Initiative)</option>
+              <option value="dex">Highest DEX First</option>
+              <option value="fixed">Party First, Then Enemies</option>
+            </select>
+          </div>
+          <div>
+            <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Trap DC</label>
+            <input
+              type="number"
+              style={{ width: '100%' }}
+              value={rules.trapDc}
+              onChange={(e) => onChangeRules({ ...rules, trapDc: Number(e.target.value) })}
+            />
+          </div>
+          <div>
+            <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Trap Damage Formula</label>
+            <input
+              style={{ width: '100%', fontFamily: 'ui-monospace, Consolas, monospace' }}
+              value={rules.trapDamageFormula}
+              onChange={(e) => onChangeRules({ ...rules, trapDamageFormula: e.target.value })}
+              placeholder="4 or 3 + Doom"
+            />
+          </div>
+          <div>
+            <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Crit Threshold (&gt;=)</label>
+            <input
+              type="number"
+              style={{ width: '100%' }}
+              value={rules.critMin}
+              onChange={(e) => onChangeRules({ ...rules, critMin: Number(e.target.value) })}
+            />
+          </div>
+          <div>
+            <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Fumble Threshold (&lt;=)</label>
+            <input
+              type="number"
+              style={{ width: '100%' }}
+              value={rules.fumbleMax}
+              onChange={(e) => onChangeRules({ ...rules, fumbleMax: Number(e.target.value) })}
+            />
+          </div>
+          <div>
+            <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Dice Tray Presets (comma)</label>
+            <input
+              style={{ width: '100%' }}
+              value={rules.customDiceSides.join(', ')}
+              onChange={(e) => {
+                const parsed = e.target.value
+                  .split(',')
+                  .map((s) => Number(s.trim()))
+                  .filter((n) => !Number.isNaN(n) && n >= 2);
+                if (parsed.length > 0) onChangeRules({ ...rules, customDiceSides: parsed });
+              }}
+            />
+          </div>
+        </div>
+      </div>
+
       <div className="card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
           <div>

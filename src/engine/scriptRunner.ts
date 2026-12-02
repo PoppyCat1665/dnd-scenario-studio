@@ -1,4 +1,5 @@
 import type {
+  AwardedItem,
   CombatantState,
   CompareOp,
   ConditionExpr,
@@ -12,10 +13,15 @@ import { evaluateFormula } from './formula';
 export interface ScriptExecutionResult {
   updatedCombatants: CombatantState[];
   updatedGlobalVars: Record<string, VariableState>;
+  updatedInventory: AwardedItem[];
   logs: string[];
 }
 
-function getVarEntry(map: Record<string, VariableState> | undefined, name: string, mode: 'single' | 'potency_count' = 'single'): VariableState {
+function getVarEntry(
+  map: Record<string, VariableState> | undefined,
+  name: string,
+  mode: 'single' | 'potency_count' = 'single'
+): VariableState {
   if (map && map[name]) return { ...map[name] };
   return { mode, value: 0, potency: 0, count: 0 };
 }
@@ -53,6 +59,7 @@ function evaluateCondition(
   actor: CombatantState,
   primaryTarget: CombatantState | undefined,
   globalVars: Record<string, VariableState>,
+  inventory: AwardedItem[],
   logs: string[],
   rng: () => number
 ): boolean {
@@ -98,6 +105,14 @@ function evaluateCondition(
       );
       return pass;
     }
+    case 'has_item': {
+      const totalQty = inventory
+        .filter((e) => e.item.name.toLowerCase() === cond.itemName.toLowerCase())
+        .reduce((sum, e) => sum + e.quantity, 0);
+      const pass = totalQty >= cond.minQty;
+      logs.push(`Item "${cond.itemName}" (${totalQty} >= ${cond.minQty}) -> ${pass ? 'TRUE' : 'FALSE'}`);
+      return pass;
+    }
   }
 }
 
@@ -107,7 +122,8 @@ export function executeEffectBlocks(
   primaryTargetId: string | undefined,
   combatants: CombatantState[],
   rng: () => number = Math.random,
-  initialGlobalVars: Record<string, VariableState> = {}
+  initialGlobalVars: Record<string, VariableState> = {},
+  initialInventory: AwardedItem[] = []
 ): ScriptExecutionResult {
   const stateMap = new Map<string, CombatantState>(
     combatants.map((c) => [
@@ -123,6 +139,7 @@ export function executeEffectBlocks(
   for (const [k, v] of Object.entries(initialGlobalVars)) {
     globalVars[k] = { ...v };
   }
+  let inventory: AwardedItem[] = initialInventory.map((e) => ({ ...e }));
   const logs: string[] = [];
 
   const getActor = () => stateMap.get(actorInstanceId)!;
@@ -251,9 +268,56 @@ export function executeEffectBlocks(
             }
             if (cur.count === 0) cur.potency = 0;
             t.localVars[block.varName] = cur;
-            logs.push(
-              `${t.name} ${block.varName}: ${cur.potency} Potency / ${cur.count} Count`
+            logs.push(`${t.name} ${block.varName}: ${cur.potency} Potency / ${cur.count} Count`);
+          }
+          break;
+        }
+        case 'item_mod': {
+          if (block.op === 'give') {
+            const idx = inventory.findIndex(
+              (e) => e.item.name.toLowerCase() === block.itemName.toLowerCase()
             );
+            if (idx >= 0) {
+              inventory[idx] = { ...inventory[idx], quantity: inventory[idx].quantity + block.quantity };
+            } else {
+              inventory.push({
+                item: {
+                  id: `item_${Date.now().toString(36)}`,
+                  name: block.itemName,
+                  type: 'quest',
+                  rarity: 'common',
+                  description: 'Scripted item',
+                  quantityMin: 1,
+                  quantityMax: 1,
+                  dropChance: 100,
+                },
+                quantity: block.quantity,
+              });
+            }
+            logs.push(`Received +${block.quantity}x "${block.itemName}"`);
+          } else {
+            let rem = block.quantity;
+            inventory = inventory
+              .map((e) => {
+                if (rem > 0 && e.item.name.toLowerCase() === block.itemName.toLowerCase()) {
+                  const take = Math.min(e.quantity, rem);
+                  rem -= take;
+                  return { ...e, quantity: e.quantity - take };
+                }
+                return e;
+              })
+              .filter((e) => e.quantity > 0);
+            logs.push(`Removed ${block.quantity}x "${block.itemName}"`);
+          }
+          break;
+        }
+        case 'coin_flip': {
+          const chanceRes = evaluateFormula(block.headsChanceFormula, { actor, target, globalVars });
+          const pct = Math.max(0, Math.min(100, chanceRes.value));
+          for (let c = 0; c < block.coins; c++) {
+            const res = tossCoin(rng, pct);
+            logs.push(`Coin #${c + 1} (${pct}% Heads): ${res}`);
+            runBlocks(res === 'Heads' ? block.onHeads : block.onTails);
           }
           break;
         }
@@ -268,8 +332,22 @@ export function executeEffectBlocks(
           break;
         }
         case 'if': {
-          const pass = evaluateCondition(block.condition, actor, target, globalVars, logs, rng);
-          runBlocks(pass ? block.thenBlocks : block.elseBlocks);
+          const pass = evaluateCondition(block.condition, actor, target, globalVars, inventory, logs, rng);
+          if (pass) {
+            runBlocks(block.thenBlocks);
+          } else {
+            let matchedElif = false;
+            for (const el of block.elifBranches ?? []) {
+              if (evaluateCondition(el.condition, actor, target, globalVars, inventory, logs, rng)) {
+                runBlocks(el.blocks);
+                matchedElif = true;
+                break;
+              }
+            }
+            if (!matchedElif) {
+              runBlocks(block.elseBlocks);
+            }
+          }
           break;
         }
       }
@@ -281,6 +359,7 @@ export function executeEffectBlocks(
   return {
     updatedCombatants: Array.from(stateMap.values()),
     updatedGlobalVars: globalVars,
+    updatedInventory: inventory,
     logs,
   };
 }

@@ -62,6 +62,7 @@ export function rollDice(
   };
 }
 
-export function tossCoin(rng: () => number = Math.random): 'Heads' | 'Tails' {
-  return rng() < 0.5 ? 'Heads' : 'Tails';
+export function tossCoin(rng: () => number = Math.random, headsChancePct = 50): 'Heads' | 'Tails' {
+  const clamped = Math.max(0, Math.min(100, headsChancePct));
+  return rng() * 100 < clamped ? 'Heads' : 'Tails';
 }

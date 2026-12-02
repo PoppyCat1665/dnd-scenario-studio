@@ -51,6 +51,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
   onChangeMaps,
 }) => {
   const [selectedMapId, setSelectedMapId] = useState<string>(maps[0]?.id ?? '');
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [brush, setBrush] = useState<BrushMode>({ kind: 'terrain', terrain: 'stone' });
   const [painting, setPainting] = useState(false);
 
@@ -139,6 +140,9 @@ export const MapEditor: React.FC<MapEditorProps> = ({
         : {}),
     };
     updateCurrentMap({ ...map, placements: [...withoutCell, nextPlacement] });
+    if (nextPlacement.kind === 'event') {
+      setSelectedEventId(nextPlacement.id);
+    }
   };
 
   const resizeMap = (newW: number, newH: number) => {
@@ -369,6 +373,10 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                 <div
                   key={`${x}_${y}`}
                   onMouseDown={() => {
+                    if (token && token.kind === 'event' && brush.kind !== 'erase_token') {
+                      setSelectedEventId(token.id);
+                      return;
+                    }
                     setPainting(true);
                     applyAt(x, y);
                   }}
@@ -424,6 +432,90 @@ export const MapEditor: React.FC<MapEditorProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Selected Event / Gate Trigger Editor */}
+      {(() => {
+        const evt = map.placements.find((p) => p.id === selectedEventId && p.kind === 'event');
+        if (!evt) return null;
+        const updateEvt = (patch: Partial<MapPlacement>) => {
+          updateCurrentMap({
+            ...map,
+            placements: map.placements.map((p) => (p.id === evt.id ? { ...p, ...patch } : p)),
+          });
+        };
+        return (
+          <div className="card" style={{ borderColor: 'var(--purple)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <h4 style={{ margin: 0, color: '#d8b4fe' }}>
+                Edit Event Trigger at ({evt.x}, {evt.y})
+              </h4>
+              <button type="button" className="btn btn-sm" onClick={() => setSelectedEventId(null)}>
+                Close
+              </button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
+              <input
+                value={evt.eventTitle ?? ''}
+                onChange={(e) => updateEvt({ eventTitle: e.target.value })}
+                placeholder="Event Title"
+              />
+              <input
+                value={evt.label ?? ''}
+                onChange={(e) => updateEvt({ label: e.target.value })}
+                placeholder="Map Label"
+              />
+            </div>
+            <textarea
+              rows={2}
+              style={{ width: '100%', marginBottom: 8 }}
+              value={evt.eventNarrative ?? ''}
+              onChange={(e) => updateEvt({ eventNarrative: e.target.value })}
+              placeholder="Event narrative..."
+            />
+            {(evt.eventChoices ?? []).map((ch, cIdx) => (
+              <div key={ch.id} className="card" style={{ background: 'var(--surface-2)', marginBottom: 6 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                  <input
+                    style={{ flex: 1, minWidth: 180 }}
+                    value={ch.label}
+                    onChange={(e) => {
+                      const next = [...(evt.eventChoices ?? [])];
+                      next[cIdx] = { ...ch, label: e.target.value };
+                      updateEvt({ eventChoices: next });
+                    }}
+                    placeholder="Choice label"
+                  />
+                  <select
+                    value={ch.checkType}
+                    onChange={(e) => {
+                      const next = [...(evt.eventChoices ?? [])];
+                      next[cIdx] = { ...ch, checkType: e.target.value as 'none' | 'dice_d20' | 'coin_toss' };
+                      updateEvt({ eventChoices: next });
+                    }}
+                  >
+                    <option value="none">No Check</option>
+                    <option value="dice_d20">Luck d20</option>
+                    <option value="coin_toss">Coin Toss</option>
+                  </select>
+                  {ch.checkType === 'dice_d20' && (
+                    <input
+                      type="number"
+                      style={{ width: 58 }}
+                      value={ch.dc ?? 12}
+                      onChange={(e) => {
+                        const next = [...(evt.eventChoices ?? [])];
+                        next[cIdx] = { ...ch, dc: Number(e.target.value) };
+                        updateEvt({ eventChoices: next });
+                      }}
+                      title="DC"
+                    />
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      })()}
     </div>
   );
 };

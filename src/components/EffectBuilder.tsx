@@ -2,12 +2,14 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
-  Code2,
   Blocks,
+  Code2,
+  GitBranch,
   Play,
   Plus,
   Trash2,
 } from 'lucide-react';
+import { NodeGraphModal } from './NodeGraphModal';
 import type {
   CombatantState,
   CompareOp,
@@ -31,6 +33,7 @@ interface EffectBuilderProps {
   blocks: EffectBlock[];
   onChange: (blocks: EffectBlock[]) => void;
   title?: string;
+  advancedMode?: boolean;
 }
 
 function makeDefaultBlock(type: EffectBlock['type']): EffectBlock {
@@ -56,7 +59,25 @@ function makeDefaultBlock(type: EffectBlock['type']): EffectBlock {
         type: 'if',
         condition: { kind: 'hp_below_pct', subject: 'target', percent: 50 },
         thenBlocks: [{ id: nextBlockId('dmg'), type: 'damage', min: 4, max: 6, scope: 'target' }],
+        elifBranches: [],
         elseBlocks: [],
+      };
+    case 'item_mod':
+      return {
+        id: nextBlockId('itm'),
+        type: 'item_mod',
+        op: 'give',
+        itemName: 'Crimson Vitality Vial',
+        quantity: 1,
+      };
+    case 'coin_flip':
+      return {
+        id: nextBlockId('coin'),
+        type: 'coin_flip',
+        coins: 1,
+        headsChanceFormula: '50 + Sanity * 2',
+        onHeads: [{ id: nextBlockId('dmg'), type: 'damage', min: 8, max: 12, scope: 'target' }],
+        onTails: [{ id: nextBlockId('log'), type: 'log', message: 'Tails!' }],
       };
     case 'log':
       return { id: nextBlockId('log'), type: 'log', message: 'Special effect triggered!' };
@@ -359,6 +380,54 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                 </>
               )}
 
+              {block.type === 'item_mod' && (
+                <>
+                  <select
+                    value={block.op}
+                    onChange={(e) => updateAt(idx, { ...block, op: e.target.value as 'give' | 'take' })}
+                  >
+                    <option value="give">Give</option>
+                    <option value="take">Take</option>
+                  </select>
+                  <input
+                    type="number"
+                    min={1}
+                    style={{ width: 54 }}
+                    value={block.quantity}
+                    onChange={(e) => updateAt(idx, { ...block, quantity: Math.max(1, Number(e.target.value)) })}
+                  />
+                  <input
+                    type="text"
+                    style={{ width: 150 }}
+                    value={block.itemName}
+                    onChange={(e) => updateAt(idx, { ...block, itemName: e.target.value })}
+                    placeholder="Item Name"
+                  />
+                </>
+              )}
+
+              {block.type === 'coin_flip' && (
+                <>
+                  <span style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>Flip</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    style={{ width: 48 }}
+                    value={block.coins}
+                    onChange={(e) => updateAt(idx, { ...block, coins: Math.max(1, Number(e.target.value)) })}
+                  />
+                  <span style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>coin(s), Heads %:</span>
+                  <input
+                    type="text"
+                    style={{ width: 145, fontFamily: 'ui-monospace, Consolas, monospace' }}
+                    value={block.headsChanceFormula}
+                    onChange={(e) => updateAt(idx, { ...block, headsChanceFormula: e.target.value })}
+                    placeholder="50 + Sanity * 2"
+                  />
+                </>
+              )}
+
               {block.type === 'if' && (
                 <ConditionEditor
                   condition={block.condition}
@@ -398,6 +467,39 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
             </div>
           )}
 
+          {block.type === 'coin_flip' && (
+            <div style={{ marginTop: 8 }}>
+              <div style={{ fontSize: '0.76rem', color: 'var(--emerald)', marginBottom: 4 }}>ON HEADS:</div>
+              <BlockListEditor
+                blocks={block.onHeads}
+                onChange={(onHeads) => updateAt(idx, { ...block, onHeads })}
+                depth={depth + 1}
+              />
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ marginLeft: 14, marginBottom: 6 }}
+                onClick={() => updateAt(idx, { ...block, onHeads: [...block.onHeads, makeDefaultBlock('damage')] })}
+              >
+                <Plus size={12} /> Add Heads Effect
+              </button>
+              <div style={{ fontSize: '0.76rem', color: '#fdba74', marginBottom: 4 }}>ON TAILS:</div>
+              <BlockListEditor
+                blocks={block.onTails}
+                onChange={(onTails) => updateAt(idx, { ...block, onTails })}
+                depth={depth + 1}
+              />
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ marginLeft: 14 }}
+                onClick={() => updateAt(idx, { ...block, onTails: [...block.onTails, makeDefaultBlock('log')] })}
+              >
+                <Plus size={12} /> Add Tails Effect
+              </button>
+            </div>
+          )}
+
           {block.type === 'if' && (
             <div style={{ marginTop: 8 }}>
               <div style={{ fontSize: '0.76rem', color: 'var(--muted)', marginBottom: 4 }}>THEN:</div>
@@ -406,14 +508,94 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                 onChange={(thenBlocks) => updateAt(idx, { ...block, thenBlocks })}
                 depth={depth + 1}
               />
-              <button
-                type="button"
-                className="btn btn-sm"
-                style={{ marginLeft: 14, marginBottom: 6 }}
-                onClick={() => updateAt(idx, { ...block, thenBlocks: [...block.thenBlocks, makeDefaultBlock('damage')] })}
-              >
-                <Plus size={12} /> Add Then Effect
-              </button>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginLeft: 14, marginBottom: 6 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => updateAt(idx, { ...block, thenBlocks: [...block.thenBlocks, makeDefaultBlock('damage')] })}
+                >
+                  <Plus size={12} /> Add Then
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() =>
+                    updateAt(idx, {
+                      ...block,
+                      elifBranches: [
+                        ...(block.elifBranches ?? []),
+                        {
+                          id: nextBlockId('elif'),
+                          condition: { kind: 'hp_below_pct', subject: 'target', percent: 25 },
+                          blocks: [makeDefaultBlock('damage')],
+                        },
+                      ],
+                    })
+                  }
+                >
+                  <Plus size={12} /> Add Elif
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() =>
+                    updateAt(idx, {
+                      ...block,
+                      elseBlocks: [...block.elseBlocks, makeDefaultBlock('log')],
+                    })
+                  }
+                >
+                  <Plus size={12} /> Add Else
+                </button>
+              </div>
+
+              {(block.elifBranches ?? []).map((el, elIdx) => (
+                <div key={el.id} style={{ marginLeft: 10, marginTop: 6, paddingLeft: 8, borderLeft: '2px solid var(--purple)' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginBottom: 4 }}>
+                    <span className="badge badge-purple">ELIF</span>
+                    <ConditionEditor
+                      condition={el.condition}
+                      onChange={(condition) => {
+                        const nextElifs = [...(block.elifBranches ?? [])];
+                        nextElifs[elIdx] = { ...el, condition };
+                        updateAt(idx, { ...block, elifBranches: nextElifs });
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger"
+                      onClick={() =>
+                        updateAt(idx, {
+                          ...block,
+                          elifBranches: (block.elifBranches ?? []).filter((_, j) => j !== elIdx),
+                        })
+                      }
+                    >
+                      <Trash2 size={11} />
+                    </button>
+                  </div>
+                  <BlockListEditor
+                    blocks={el.blocks}
+                    onChange={(elBlocks) => {
+                      const nextElifs = [...(block.elifBranches ?? [])];
+                      nextElifs[elIdx] = { ...el, blocks: elBlocks };
+                      updateAt(idx, { ...block, elifBranches: nextElifs });
+                    }}
+                    depth={depth + 1}
+                  />
+                </div>
+              ))}
+
+              {block.elseBlocks.length > 0 && (
+                <div style={{ marginLeft: 10, marginTop: 6, paddingLeft: 8, borderLeft: '2px solid #f97316' }}>
+                  <div style={{ fontSize: '0.76rem', color: '#fdba74', marginBottom: 4 }}>ELSE:</div>
+                  <BlockListEditor
+                    blocks={block.elseBlocks}
+                    onChange={(elseBlocks) => updateAt(idx, { ...block, elseBlocks })}
+                    depth={depth + 1}
+                  />
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -421,14 +603,40 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
 
       {depth === 0 && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-          {(['damage', 'heal', 'shield', 'buff', 'stack_mod', 'var_mod', 'var_damage', 'if', 'repeat', 'log'] as EffectBlock['type'][]).map((t) => (
+          {(
+            [
+              'damage',
+              'heal',
+              'shield',
+              'buff',
+              'item_mod',
+              'coin_flip',
+              'stack_mod',
+              'var_mod',
+              'var_damage',
+              'if',
+              'repeat',
+              'log',
+            ] as EffectBlock['type'][]
+          ).map((t) => (
             <button
               key={t}
               type="button"
               className="btn btn-sm"
               onClick={() => onChange([...blocks, makeDefaultBlock(t)])}
             >
-              <Plus size={12} /> {t === 'stack_mod' ? 'stack (pot/cnt)' : t === 'var_mod' ? 'var' : t === 'var_damage' ? 'var dmg' : t}
+              <Plus size={12} />{' '}
+              {t === 'stack_mod'
+                ? 'stack (pot/cnt)'
+                : t === 'var_mod'
+                ? 'var'
+                : t === 'var_damage'
+                ? 'var dmg'
+                : t === 'item_mod'
+                ? 'item (give/take)'
+                : t === 'coin_flip'
+                ? 'coin flip (%)'
+                : t}
             </button>
           ))}
         </div>
@@ -451,15 +659,36 @@ const ConditionEditor: React.FC<{
           else if (kind === 'hp_above_pct') onChange({ kind, subject: 'actor', percent: 50 });
           else if (kind === 'coin_toss') onChange({ kind, expected: 'Heads' });
           else if (kind === 'dice_gte') onChange({ kind, sides: 20, threshold: 12 });
+          else if (kind === 'has_item') onChange({ kind, itemName: 'Sunstone Shard', minQty: 1 });
           else onChange({ kind: 'var_cmp', subject: 'target', varName: 'Burn', field: 'count', op: '>', value: 0 });
         }}
       >
         <option value="hp_below_pct">HP &lt; %</option>
         <option value="hp_above_pct">HP &gt; %</option>
+        <option value="has_item">Has Item &gt;=</option>
         <option value="var_cmp">Variable Check</option>
         <option value="coin_toss">Coin Toss ==</option>
         <option value="dice_gte">Dice Roll &gt;=</option>
       </select>
+
+      {condition.kind === 'has_item' && (
+        <>
+          <input
+            style={{ width: 130 }}
+            value={condition.itemName}
+            onChange={(e) => onChange({ ...condition, itemName: e.target.value })}
+            placeholder="Item Name"
+          />
+          <span style={{ fontSize: '0.8rem' }}>&gt;=</span>
+          <input
+            type="number"
+            min={1}
+            style={{ width: 52 }}
+            value={condition.minQty}
+            onChange={(e) => onChange({ ...condition, minQty: Math.max(1, Number(e.target.value)) })}
+          />
+        </>
+      )}
 
       {condition.kind === 'var_cmp' && (
         <>
@@ -556,8 +785,14 @@ const ConditionEditor: React.FC<{
   );
 };
 
-export const EffectBuilder: React.FC<EffectBuilderProps> = ({ blocks, onChange, title }) => {
+export const EffectBuilder: React.FC<EffectBuilderProps> = ({
+  blocks,
+  onChange,
+  title,
+  advancedMode = true,
+}) => {
   const [mode, setMode] = useState<'blocks' | 'script'>('blocks');
+  const [graphOpen, setGraphOpen] = useState(false);
   const [scriptText, setScriptText] = useState(() => blocksToScript(blocks));
   const [errors, setErrors] = useState<string[]>([]);
   const [testOutput, setTestOutput] = useState<string[] | null>(null);
@@ -626,13 +861,20 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({ blocks, onChange, 
           </span>
         </div>
 
-        <div style={{ display: 'flex', gap: 6 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={() => setGraphOpen(true)}
+          >
+            <GitBranch size={13} /> Edit Visual Graph
+          </button>
           <button
             type="button"
             className={`btn btn-sm ${mode === 'blocks' ? 'btn-primary' : ''}`}
             onClick={() => setMode('blocks')}
           >
-            <Blocks size={13} /> Visual Blocks
+            <Blocks size={13} /> Blocks
           </button>
           <button
             type="button"
@@ -642,13 +884,23 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({ blocks, onChange, 
               setMode('script');
             }}
           >
-            <Code2 size={13} /> Simple Script
+            <Code2 size={13} /> Script
           </button>
           <button type="button" className="btn btn-sm" onClick={runDryTest}>
-            <Play size={13} /> Test Run
+            <Play size={13} /> Test
           </button>
         </div>
       </div>
+
+      {graphOpen && (
+        <NodeGraphModal
+          title={title ?? 'Visual Script'}
+          blocks={blocks}
+          advancedMode={advancedMode}
+          onSave={onChange}
+          onClose={() => setGraphOpen(false)}
+        />
+      )}
 
       {mode === 'blocks' ? (
         <>

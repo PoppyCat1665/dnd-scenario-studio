@@ -45,6 +45,10 @@ export async function scenarioToZipBlob(scenario: Scenario): Promise<Blob> {
     root.file('variables.json', JSON.stringify(scenario.variables, null, 2));
   }
 
+  if (scenario.rules) {
+    root.file('rules.json', JSON.stringify(scenario.rules, null, 2));
+  }
+
   if (
     (scenario.globalTurnStart && scenario.globalTurnStart.length > 0) ||
     (scenario.globalTurnEnd && scenario.globalTurnEnd.length > 0) ||
@@ -102,6 +106,7 @@ function parseScenarioEntries(entries: RawFileEntry[], fallbackName = 'Imported 
   let map: Scenario['map'] = undefined;
   let maps: Scenario['maps'] = undefined;
   let variables: Scenario['variables'] = undefined;
+  let rules: Scenario['rules'] = undefined;
   let globalTurnStart: Scenario['globalTurnStart'] = undefined;
   let globalTurnEnd: Scenario['globalTurnEnd'] = undefined;
   let globalCombatStart: Scenario['globalCombatStart'] = undefined;
@@ -118,6 +123,7 @@ function parseScenarioEntries(entries: RawFileEntry[], fallbackName = 'Imported 
       parts[0] === 'map.json' ||
       parts[0] === 'maps.json' ||
       parts[0] === 'variables.json' ||
+      parts[0] === 'rules.json' ||
       parts[0] === 'hooks.json' ||
       parts[0] === 'characters' ||
       parts[0] === 'enemies' ||
@@ -138,6 +144,8 @@ function parseScenarioEntries(entries: RawFileEntry[], fallbackName = 'Imported 
       map = JSON.parse(entry.text);
     } else if (joined === 'variables.json') {
       variables = JSON.parse(entry.text);
+    } else if (joined === 'rules.json') {
+      rules = JSON.parse(entry.text);
     } else if (joined === 'hooks.json') {
       const parsed = JSON.parse(entry.text);
       globalTurnStart = parsed.globalTurnStart;
@@ -163,6 +171,7 @@ function parseScenarioEntries(entries: RawFileEntry[], fallbackName = 'Imported 
     map,
     maps,
     variables,
+    rules,
     globalTurnStart,
     globalTurnEnd,
     globalCombatStart,

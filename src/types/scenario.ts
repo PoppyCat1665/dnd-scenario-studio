@@ -61,7 +61,14 @@ export type ConditionExpr =
       field: VarField;
       op: CompareOp;
       value: number;
-    };
+    }
+  | { kind: 'has_item'; itemName: string; minQty: number };
+
+export interface ElifBranch {
+  id: string;
+  condition: ConditionExpr;
+  blocks: EffectBlock[];
+}
 
 export type EffectBlock =
   | { id: string; type: 'damage'; min: number; max: number; formula?: string; scope: TargetScope }
@@ -94,8 +101,30 @@ export type EffectBlock =
       field: VarField;
       targetScope: TargetScope;
     }
+  | {
+      id: string;
+      type: 'coin_flip';
+      coins: number;
+      headsChanceFormula: string;
+      onHeads: EffectBlock[];
+      onTails: EffectBlock[];
+    }
+  | {
+      id: string;
+      type: 'item_mod';
+      op: 'give' | 'take';
+      itemName: string;
+      quantity: number;
+    }
   | { id: string; type: 'repeat'; times: number; children: EffectBlock[] }
-  | { id: string; type: 'if'; condition: ConditionExpr; thenBlocks: EffectBlock[]; elseBlocks: EffectBlock[] }
+  | {
+      id: string;
+      type: 'if';
+      condition: ConditionExpr;
+      thenBlocks: EffectBlock[];
+      elifBranches?: ElifBranch[];
+      elseBlocks: EffectBlock[];
+    }
   | { id: string; type: 'log'; message: string };
 
 export interface Skill {
@@ -208,6 +237,16 @@ export interface ScenarioMeta {
   summary: string;
 }
 
+export interface ScenarioRules {
+  coinHeadsFormula: string; // e.g. "50" or "50 + Sanity * 2"
+  trapDc: number;
+  trapDamageFormula: string; // e.g. "4" or "3 + Doom"
+  turnOrderMode: 'initiative' | 'dex' | 'fixed';
+  critMin: number; // e.g. 20
+  fumbleMax: number; // e.g. 1
+  customDiceSides: number[]; // e.g. [4, 6, 8, 10, 12, 20, 100]
+}
+
 export interface Scenario {
   meta: ScenarioMeta;
   worldMarkdown: string;
@@ -218,6 +257,7 @@ export interface Scenario {
   map?: ScenarioMap;
   maps?: ScenarioMap[];
   variables?: VariableDef[];
+  rules?: ScenarioRules;
   globalTurnStart?: EffectBlock[];
   globalTurnEnd?: EffectBlock[];
   globalCombatStart?: EffectBlock[];

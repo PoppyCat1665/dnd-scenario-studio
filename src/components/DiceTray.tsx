@@ -1,17 +1,19 @@
 import React, { useState } from 'react';
 import { Coins, Dices, Trash2 } from 'lucide-react';
 import { rollDice, tossCoin, type RollMode } from '../engine/dice';
-import type { SessionLogEntry } from '../types/scenario';
+import type { ScenarioRules, SessionLogEntry } from '../types/scenario';
 
 interface DiceTrayProps {
   logs: SessionLogEntry[];
+  rules?: ScenarioRules;
   onLog: (entry: Omit<SessionLogEntry, 'id' | 'timestamp'>) => void;
   onClearLogs: () => void;
 }
 
-const DICE_SIDES = [4, 6, 8, 10, 12, 20, 100];
+const DEFAULT_DICE = [4, 6, 8, 10, 12, 20, 100];
 
-export const DiceTray: React.FC<DiceTrayProps> = ({ logs, onLog, onClearLogs }) => {
+export const DiceTray: React.FC<DiceTrayProps> = ({ logs, rules, onLog, onClearLogs }) => {
+  const diceSides = rules?.customDiceSides && rules.customDiceSides.length > 0 ? rules.customDiceSides : DEFAULT_DICE;
   const [count, setCount] = useState(1);
   const [modifier, setModifier] = useState(0);
   const [mode, setMode] = useState<RollMode>('normal');
@@ -128,7 +130,7 @@ export const DiceTray: React.FC<DiceTrayProps> = ({ logs, onLog, onClearLogs }) 
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
-          {DICE_SIDES.map((s) => (
+          {diceSides.map((s) => (
             <button key={s} type="button" className="btn btn-sm" onClick={() => handleRoll(s)}>
               d{s}
             </button>

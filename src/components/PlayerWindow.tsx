@@ -52,7 +52,7 @@ export const PlayerWindow: React.FC<PlayerWindowProps> = ({
           />
         </main>
 
-        <DiceTray logs={logs} onLog={onLog} onClearLogs={onClearLogs} />
+        <DiceTray logs={logs} rules={scenario.rules} onLog={onLog} onClearLogs={onClearLogs} />
       </div>
     </div>
   );

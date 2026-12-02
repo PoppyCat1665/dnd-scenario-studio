@@ -7,6 +7,7 @@ import { nextBlockId } from '../engine/scriptCodec';
 interface EntityCreatorProps {
   characters: Character[];
   enemies: Enemy[];
+  advancedMode?: boolean;
   onChangeCharacters: (chars: Character[]) => void;
   onChangeEnemies: (enemies: Enemy[]) => void;
 }
@@ -38,6 +39,7 @@ function makeBlankSkill(): Skill {
 export const EntityCreator: React.FC<EntityCreatorProps> = ({
   characters,
   enemies,
+  advancedMode = true,
   onChangeCharacters,
   onChangeEnemies,
 }) => {
@@ -250,29 +252,38 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
               <SkillListEditor
                 title="Character Skills (Auto-Execute)"
                 skills={activeChar.skills}
+                advancedMode={advancedMode}
                 onChange={(skills) => updateChar({ ...activeChar, skills })}
               />
 
-              <EffectBuilder
-                blocks={activeChar.onCombatStart ?? []}
-                onChange={(onCombatStart) => updateChar({ ...activeChar, onCombatStart })}
-                title="Character On Combat Start Script"
-              />
-              <EffectBuilder
-                blocks={activeChar.onCombatEnd ?? []}
-                onChange={(onCombatEnd) => updateChar({ ...activeChar, onCombatEnd })}
-                title="Character On Combat End Script"
-              />
-              <EffectBuilder
-                blocks={activeChar.onTurnStart ?? []}
-                onChange={(onTurnStart) => updateChar({ ...activeChar, onTurnStart })}
-                title="Character On Turn Start Script"
-              />
-              <EffectBuilder
-                blocks={activeChar.onTurnEnd ?? []}
-                onChange={(onTurnEnd) => updateChar({ ...activeChar, onTurnEnd })}
-                title="Character On Turn End Script"
-              />
+              {advancedMode && (
+                <>
+                  <EffectBuilder
+                    blocks={activeChar.onCombatStart ?? []}
+                    advancedMode={advancedMode}
+                    onChange={(onCombatStart) => updateChar({ ...activeChar, onCombatStart })}
+                    title="Character On Combat Start Script"
+                  />
+                  <EffectBuilder
+                    blocks={activeChar.onCombatEnd ?? []}
+                    advancedMode={advancedMode}
+                    onChange={(onCombatEnd) => updateChar({ ...activeChar, onCombatEnd })}
+                    title="Character On Combat End Script"
+                  />
+                  <EffectBuilder
+                    blocks={activeChar.onTurnStart ?? []}
+                    advancedMode={advancedMode}
+                    onChange={(onTurnStart) => updateChar({ ...activeChar, onTurnStart })}
+                    title="Character On Turn Start Script"
+                  />
+                  <EffectBuilder
+                    blocks={activeChar.onTurnEnd ?? []}
+                    advancedMode={advancedMode}
+                    onChange={(onTurnEnd) => updateChar({ ...activeChar, onTurnEnd })}
+                    title="Character On Turn End Script"
+                  />
+                </>
+              )}
             </div>
           ) : (
             <div className="card">No characters yet. Click "Add Character" to create one.</div>
@@ -395,29 +406,38 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
               <SkillListEditor
                 title="Enemy Combat Skills (Auto-Execute)"
                 skills={activeEnemy.combatSkills}
+                advancedMode={advancedMode}
                 onChange={(combatSkills) => updateEnemy({ ...activeEnemy, combatSkills })}
               />
 
-              <EffectBuilder
-                blocks={activeEnemy.onCombatStart ?? []}
-                onChange={(onCombatStart) => updateEnemy({ ...activeEnemy, onCombatStart })}
-                title="Enemy On Combat Start Script"
-              />
-              <EffectBuilder
-                blocks={activeEnemy.onCombatEnd ?? []}
-                onChange={(onCombatEnd) => updateEnemy({ ...activeEnemy, onCombatEnd })}
-                title="Enemy On Combat End Script"
-              />
-              <EffectBuilder
-                blocks={activeEnemy.onTurnStart ?? []}
-                onChange={(onTurnStart) => updateEnemy({ ...activeEnemy, onTurnStart })}
-                title="Enemy On Turn Start Script"
-              />
-              <EffectBuilder
-                blocks={activeEnemy.onTurnEnd ?? []}
-                onChange={(onTurnEnd) => updateEnemy({ ...activeEnemy, onTurnEnd })}
-                title="Enemy On Turn End Script"
-              />
+              {advancedMode && (
+                <>
+                  <EffectBuilder
+                    blocks={activeEnemy.onCombatStart ?? []}
+                    advancedMode={advancedMode}
+                    onChange={(onCombatStart) => updateEnemy({ ...activeEnemy, onCombatStart })}
+                    title="Enemy On Combat Start Script"
+                  />
+                  <EffectBuilder
+                    blocks={activeEnemy.onCombatEnd ?? []}
+                    advancedMode={advancedMode}
+                    onChange={(onCombatEnd) => updateEnemy({ ...activeEnemy, onCombatEnd })}
+                    title="Enemy On Combat End Script"
+                  />
+                  <EffectBuilder
+                    blocks={activeEnemy.onTurnStart ?? []}
+                    advancedMode={advancedMode}
+                    onChange={(onTurnStart) => updateEnemy({ ...activeEnemy, onTurnStart })}
+                    title="Enemy On Turn Start Script"
+                  />
+                  <EffectBuilder
+                    blocks={activeEnemy.onTurnEnd ?? []}
+                    advancedMode={advancedMode}
+                    onChange={(onTurnEnd) => updateEnemy({ ...activeEnemy, onTurnEnd })}
+                    title="Enemy On Turn End Script"
+                  />
+                </>
+              )}
             </div>
           ) : (
             <div className="card">No enemies yet. Click "Add Enemy" to create one.</div>
@@ -431,8 +451,9 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
 const SkillListEditor: React.FC<{
   title: string;
   skills: Skill[];
+  advancedMode?: boolean;
   onChange: (skills: Skill[]) => void;
-}> = ({ title, skills, onChange }) => {
+}> = ({ title, skills, advancedMode = true, onChange }) => {
   const updateSkill = (idx: number, updated: Skill) => {
     const next = [...skills];
     next[idx] = updated;
@@ -488,6 +509,7 @@ const SkillListEditor: React.FC<{
 
           <EffectBuilder
             blocks={skill.blocks}
+            advancedMode={advancedMode}
             onChange={(blocks) => updateSkill(idx, { ...skill, blocks })}
             title="Skill Logic (Auto-Execution)"
           />

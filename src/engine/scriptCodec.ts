@@ -36,7 +36,7 @@ function parseScope(raw: string): TargetScope | null {
   return null;
 }
 
-function formatCondition(cond: ConditionExpr): string {
+export function formatCondition(cond: ConditionExpr): string {
   switch (cond.kind) {
     case 'hp_below_pct':
       return `${cond.subject}.hp < ${cond.percent}%`;
@@ -48,10 +48,12 @@ function formatCondition(cond: ConditionExpr): string {
       return `d${cond.sides} >= ${cond.threshold}`;
     case 'var_cmp':
       return `${cond.subject}.${cond.varName}.${cond.field} ${cond.op} ${cond.value}`;
+    case 'has_item':
+      return `has_item "${cond.itemName.replace(/"/g, '\\"')}" >= ${cond.minQty}`;
   }
 }
 
-function parseCondition(raw: string): ConditionExpr | null {
+export function parseCondition(raw: string): ConditionExpr | null {
   const s = raw.trim();
   let m = s.match(/^(actor|target)\.hp\s*<\s*(\d+)%$/i);
   if (m) {
@@ -93,6 +95,14 @@ function parseCondition(raw: string): ConditionExpr | null {
       field: m[3].toLowerCase() as VarField,
       op: m[4] as CompareOp,
       value: Number(m[5]),
+    };
+  }
+  m = s.match(/^has_item\s+"(.*?)"(?:\s*>=\s*(\d+))?$/i);
+  if (m) {
+    return {
+      kind: 'has_item',
+      itemName: m[1].replace(/\\"/g, '"'),
+      minQty: m[2] ? Math.max(1, Number(m[2])) : 1,
     };
   }
   return null;
@@ -155,6 +165,23 @@ export function blocksToScript(blocks: EffectBlock[], indent = 0): string {
           `${pad}deal ${b.varScope} ${b.varName}.${b.field} damage to ${formatScope(b.targetScope)}`
         );
         break;
+      case 'item_mod':
+        lines.push(`${pad}${b.op} ${b.quantity} "${b.itemName.replace(/"/g, '\\"')}"`);
+        break;
+      case 'coin_flip':
+        lines.push(`${pad}flip ${b.coins} coins (${b.headsChanceFormula})% {`);
+        if (b.onHeads.length > 0) {
+          lines.push(`${pad}  heads {`);
+          lines.push(blocksToScript(b.onHeads, indent + 2));
+          lines.push(`${pad}  }`);
+        }
+        if (b.onTails.length > 0) {
+          lines.push(`${pad}  tails {`);
+          lines.push(blocksToScript(b.onTails, indent + 2));
+          lines.push(`${pad}  }`);
+        }
+        lines.push(`${pad}}`);
+        break;
       case 'log':
         lines.push(`${pad}log "${b.message.replace(/"/g, '\\"')}"`);
         break;
@@ -170,6 +197,12 @@ export function blocksToScript(blocks: EffectBlock[], indent = 0): string {
         if (b.thenBlocks.length > 0) {
           lines.push(blocksToScript(b.thenBlocks, indent + 1));
         }
+        for (const el of b.elifBranches ?? []) {
+          lines.push(`${pad}} elif ${formatCondition(el.condition)} {`);
+          if (el.blocks.length > 0) {
+            lines.push(blocksToScript(el.blocks, indent + 1));
+          }
+        }
         if (b.elseBlocks.length > 0) {
           lines.push(`${pad}} else {`);
           lines.push(blocksToScript(b.elseBlocks, indent + 1));
@@ -183,7 +216,7 @@ export function blocksToScript(blocks: EffectBlock[], indent = 0): string {
 }
 
 interface ParseFrame {
-  kind: 'root' | 'repeat' | 'if_then' | 'if_else';
+  kind: 'root' | 'repeat' | 'if_then' | 'if_elif' | 'if_else' | 'coin_root' | 'coin_heads' | 'coin_tails';
   blocks: EffectBlock[];
   node?: EffectBlock;
 }
@@ -203,8 +236,29 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
 
     const top = stack[stack.length - 1];
 
+    // } elif <cond> {
+    let m = raw.match(/^\}\s*(?:elif|else\s+if)\s+(.+?)\s*\{$/i);
+    if (m) {
+      if ((top.kind !== 'if_then' && top.kind !== 'if_elif') || top.node?.type !== 'if') {
+        errors.push(`Line ${lineNum}: Unexpected "} elif" without an open "if" block.`);
+        continue;
+      }
+      const cond = parseCondition(m[1]);
+      if (!cond) {
+        errors.push(`Line ${lineNum}: Invalid elif condition "${m[1]}".`);
+        continue;
+      }
+      top.node.elifBranches = top.node.elifBranches ?? [];
+      const branch = { id: nextBlockId('elif'), condition: cond, blocks: [] as EffectBlock[] };
+      top.node.elifBranches.push(branch);
+      stack.pop();
+      stack.push({ kind: 'if_elif', blocks: branch.blocks, node: top.node });
+      continue;
+    }
+
+    // } else {
     if (/^\}\s*else\s*\{$/i.test(raw)) {
-      if (top.kind !== 'if_then' || top.node?.type !== 'if') {
+      if ((top.kind !== 'if_then' && top.kind !== 'if_elif') || top.node?.type !== 'if') {
         errors.push(`Line ${lineNum}: Unexpected "} else {" without a matching "if" block.`);
         continue;
       }
@@ -222,7 +276,39 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       continue;
     }
 
-    let m = raw.match(/^repeat\s+(\d+)\s*\{$/i);
+    // flip N coins (formula)% {
+    m = raw.match(/^flip\s+(\d+)\s+coins?\s+\((.+)\)%?\s*\{$/i);
+    if (m) {
+      const fErr = validateFormula(m[2]);
+      if (fErr) {
+        errors.push(`Line ${lineNum}: Invalid coin chance formula "${m[2]}" (${fErr}).`);
+        continue;
+      }
+      const node: EffectBlock = {
+        id: nextBlockId('coin'),
+        type: 'coin_flip',
+        coins: Math.max(1, Math.min(10, Number(m[1]))),
+        headsChanceFormula: m[2].trim(),
+        onHeads: [],
+        onTails: [],
+      };
+      top.blocks.push(node);
+      stack.push({ kind: 'coin_root', blocks: [], node });
+      continue;
+    }
+
+    if (top.kind === 'coin_root' && top.node?.type === 'coin_flip') {
+      if (/^heads\s*\{$/i.test(raw)) {
+        stack.push({ kind: 'coin_heads', blocks: top.node.onHeads, node: top.node });
+        continue;
+      }
+      if (/^tails\s*\{$/i.test(raw)) {
+        stack.push({ kind: 'coin_tails', blocks: top.node.onTails, node: top.node });
+        continue;
+      }
+    }
+
+    m = raw.match(/^repeat\s+(\d+)\s*\{$/i);
     if (m) {
       const times = Math.max(1, Math.min(10, Number(m[1])));
       const node: EffectBlock = { id: nextBlockId('rep'), type: 'repeat', times, children: [] };
@@ -236,7 +322,7 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       const cond = parseCondition(m[1]);
       if (!cond) {
         errors.push(
-          `Line ${lineNum}: Invalid condition "${m[1]}". Try "target.hp < 50%", "target.Burn.count > 0", "global.Doom >= 3", "coin == Heads", or "d20 >= 12".`
+          `Line ${lineNum}: Invalid condition "${m[1]}". Try "target.hp < 50%", "has_item \\"Key\\" >= 1", "target.Burn.count > 0", or "coin == Heads".`
         );
         continue;
       }
@@ -245,10 +331,24 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
         type: 'if',
         condition: cond,
         thenBlocks: [],
+        elifBranches: [],
         elseBlocks: [],
       };
       top.blocks.push(node);
       stack.push({ kind: 'if_then', blocks: node.thenBlocks, node });
+      continue;
+    }
+
+    // give / take N "Item"
+    m = raw.match(/^(give|take)\s+(\d+)\s+"(.*)"$/i);
+    if (m) {
+      top.blocks.push({
+        id: nextBlockId('itm'),
+        type: 'item_mod',
+        op: m[1].toLowerCase() as 'give' | 'take',
+        quantity: Math.max(1, Number(m[2])),
+        itemName: m[3].replace(/\\"/g, '"'),
+      });
       continue;
     }
 
@@ -529,8 +629,10 @@ export function summarizeOutcomeRange(blocks: EffectBlock[]): string {
           shieldMin += b.min * mult;
           shieldMax += b.max * mult;
         }
-      } else if (b.type === 'stack_mod' || b.type === 'var_mod' || b.type === 'var_damage') {
+      } else if (b.type === 'stack_mod' || b.type === 'var_mod' || b.type === 'var_damage' || b.type === 'item_mod') {
         hasStacks = true;
+      } else if (b.type === 'coin_flip') {
+        hasConditional = true;
       } else if (b.type === 'repeat') {
         walk(b.children, mult * b.times);
       } else if (b.type === 'if') {
@@ -560,10 +662,16 @@ export function validateBlocks(blocks: EffectBlock[]): string[] {
         if (err) errors.push(`${b.type.toUpperCase()} formula "${b.formula}": ${err}`);
       } else if ((b.type === 'damage' || b.type === 'heal' || b.type === 'shield') && b.min > b.max) {
         errors.push(`${b.type.toUpperCase()} min (${b.min}) is greater than max (${b.max}).`);
+      } else if (b.type === 'coin_flip') {
+        const err = validateFormula(b.headsChanceFormula);
+        if (err) errors.push(`Coin Flip formula "${b.headsChanceFormula}": ${err}`);
+        walk(b.onHeads);
+        walk(b.onTails);
       } else if (b.type === 'repeat') {
         walk(b.children);
       } else if (b.type === 'if') {
         walk(b.thenBlocks);
+        for (const el of b.elifBranches ?? []) walk(el.blocks);
         walk(b.elseBlocks);
       }
     }

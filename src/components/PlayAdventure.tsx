@@ -28,6 +28,7 @@ import type {
 import { executeEffectBlocks } from '../engine/scriptRunner';
 import { summarizeOutcomeRange } from '../engine/scriptCodec';
 import { randomInt, rollDice, tossCoin } from '../engine/dice';
+import { evaluateFormula } from '../engine/formula';
 import { openChest } from '../engine/loot';
 
 interface PlayAdventureProps {
@@ -389,7 +390,8 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
         target.instanceId,
         combatants,
         Math.random,
-        globalVars
+        globalVars,
+        inventory
       );
 
       onLog({
@@ -416,7 +418,8 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
       target?.instanceId,
       combatants,
       Math.random,
-      globalVars
+      globalVars,
+      inventory
     );
     onLog({
       category: 'auto_skill',
@@ -701,12 +704,21 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     }
 
     if (choice.checkType === 'coin_toss') {
-      const flip = tossCoin();
+      const leadHero = livingHeroes[0] ?? heroes[0];
+      const pct =
+        scenario.rules?.coinHeadsFormula && leadHero
+          ? evaluateFormula(scenario.rules.coinHeadsFormula, {
+              actor: leadHero,
+              target: leadHero,
+              globalVars,
+            }).value
+          : 50;
+      const flip = tossCoin(Math.random, pct);
       const expected = choice.expectedCoin ?? 'Heads';
       const succeeded = flip === expected;
       onLog({
         category: 'coin_toss',
-        title: `Fate Coin Toss: ${flip}`,
+        title: `Fate Coin Toss (${Math.max(0, Math.min(100, pct))}% Heads): ${flip}`,
         details: [`Needed ${expected}, got ${flip} -> ${succeeded ? 'SUCCESS' : 'FAIL'}`],
       });
       triggerAnimatedCheck(

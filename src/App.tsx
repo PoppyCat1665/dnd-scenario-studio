@@ -14,7 +14,7 @@ import {
   Upload,
   Users,
 } from 'lucide-react';
-import type { AwardedItem, Scenario, SessionLogEntry } from './types/scenario';
+import type { AwardedItem, Scenario, ScenarioRules, SessionLogEntry } from './types/scenario';
 import { STARTER_SCENARIO } from './data/starterScenario';
 import { exportScenarioZip, importScenarioFolder, importScenarioZip } from './engine/scenarioIO';
 import { FileManager } from './components/FileManager';
@@ -83,6 +83,16 @@ function createBlankScenario(): Scenario {
   };
 }
 
+const DEFAULT_RULES: ScenarioRules = {
+  coinHeadsFormula: '50',
+  trapDc: 12,
+  trapDamageFormula: '4',
+  turnOrderMode: 'initiative',
+  critMin: 20,
+  fumbleMax: 1,
+  customDiceSides: [4, 6, 8, 10, 12, 20, 100],
+};
+
 export function App() {
   const [library, setLibrary] = useState<Scenario[]>(() => {
     try {
@@ -113,6 +123,7 @@ export function App() {
   });
 
   const [view, setView] = useState<'home' | 'studio'>('home');
+  const [advancedMode, setAdvancedMode] = useState<boolean>(true);
   const [tab, setTab] = useState<ActiveTab>('map');
   const [logs, setLogs] = useState<SessionLogEntry[]>([]);
   const [partyGold, setPartyGold] = useState(25);
@@ -346,6 +357,14 @@ export function App() {
               e.target.value = '';
             }}
           />
+          <button
+            type="button"
+            className={`btn btn-sm ${advancedMode ? 'btn-primary' : ''}`}
+            onClick={() => setAdvancedMode((m) => !m)}
+            title="Toggle between Simple and Advanced Creator Mode"
+          >
+            Mode: {advancedMode ? 'Advanced' : 'Simple'}
+          </button>
           <button type="button" className="btn btn-sm btn-primary" onClick={() => handleStartScenario(scenario)}>
             <Play size={14} /> Start Scenario
           </button>
@@ -386,13 +405,15 @@ export function App() {
             >
               <MapIcon size={15} /> Map Editor
             </button>
-            <button
-              type="button"
-              className={`tab-btn ${tab === 'variables' ? 'active' : ''}`}
-              onClick={() => setTab('variables')}
-            >
-              <Flame size={15} /> Variables &amp; Hooks
-            </button>
+            {advancedMode && (
+              <button
+                type="button"
+                className={`tab-btn ${tab === 'variables' ? 'active' : ''}`}
+                onClick={() => setTab('variables')}
+              >
+                <Flame size={15} /> Rules, Vars &amp; Hooks
+              </button>
+            )}
             <button
               type="button"
               className={`tab-btn ${tab === 'encounter' ? 'active' : ''}`}
@@ -459,14 +480,16 @@ export function App() {
             />
           )}
 
-          {tab === 'variables' && (
+          {tab === 'variables' && advancedMode && (
             <VariablesEditor
               variables={scenario.variables ?? []}
+              rules={scenario.rules ?? DEFAULT_RULES}
               globalTurnStart={scenario.globalTurnStart ?? []}
               globalTurnEnd={scenario.globalTurnEnd ?? []}
               globalCombatStart={scenario.globalCombatStart ?? []}
               globalCombatEnd={scenario.globalCombatEnd ?? []}
               onChangeVariables={(variables) => setScenario((s) => ({ ...s, variables }))}
+              onChangeRules={(rules) => setScenario((s) => ({ ...s, rules }))}
               onChangeGlobalTurnStart={(globalTurnStart) => setScenario((s) => ({ ...s, globalTurnStart }))}
               onChangeGlobalTurnEnd={(globalTurnEnd) => setScenario((s) => ({ ...s, globalTurnEnd }))}
               onChangeGlobalCombatStart={(globalCombatStart) => setScenario((s) => ({ ...s, globalCombatStart }))}
@@ -488,6 +511,7 @@ export function App() {
             <EntityCreator
               characters={scenario.characters}
               enemies={scenario.enemies}
+              advancedMode={advancedMode}
               onChangeCharacters={(characters) => setScenario((s) => ({ ...s, characters }))}
               onChangeEnemies={(enemies) => setScenario((s) => ({ ...s, enemies }))}
             />
@@ -514,7 +538,7 @@ export function App() {
           )}
         </main>
 
-        <DiceTray logs={logs} onLog={addLog} onClearLogs={() => setLogs([])} />
+        <DiceTray logs={logs} rules={scenario.rules} onLog={addLog} onClearLogs={() => setLogs([])} />
       </div>
     </div>
   );
