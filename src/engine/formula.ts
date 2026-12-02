@@ -115,23 +115,29 @@ export function evaluateFormula(expr: string, ctx: FormulaContext): { value: num
 
   let pos = 0;
 
+  const peek = (): Token | undefined => tokens[pos];
+
   const parseExpr = (): number => {
     let left = parseTerm();
-    while (pos < tokens.length && tokens[pos].type === 'op' && (tokens[pos].op === '+' || tokens[pos].op === '-')) {
-      const op = (tokens[pos++] as { type: 'op'; op: '+' | '-' }).op;
+    let tok = peek();
+    while (tok && tok.type === 'op' && (tok.op === '+' || tok.op === '-')) {
+      pos++;
       const right = parseTerm();
-      left = op === '+' ? left + right : left - right;
+      left = tok.op === '+' ? left + right : left - right;
+      tok = peek();
     }
     return left;
   };
 
   const parseTerm = (): number => {
     let left = parseFactor();
-    while (pos < tokens.length && tokens[pos].type === 'op' && (tokens[pos].op === '*' || tokens[pos].op === '/')) {
-      const op = (tokens[pos++] as { type: 'op'; op: '*' | '/' }).op;
+    let tok = peek();
+    while (tok && tok.type === 'op' && (tok.op === '*' || tok.op === '/')) {
+      pos++;
       const right = parseFactor();
-      if (op === '/' && right === 0) throw new Error('Division by zero');
-      left = op === '*' ? left * right : left / right;
+      if (tok.op === '/' && right === 0) throw new Error('Division by zero');
+      left = tok.op === '*' ? left * right : left / right;
+      tok = peek();
     }
     return left;
   };
