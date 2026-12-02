@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   BookOpen,
   Compass,
   Download,
@@ -16,6 +17,7 @@ import {
 import type { AwardedItem, Scenario, SessionLogEntry } from './types/scenario';
 import { STARTER_SCENARIO } from './data/starterScenario';
 import { exportScenarioZip, importScenarioFolder, importScenarioZip } from './engine/scenarioIO';
+import { FileManager } from './components/FileManager';
 import { PlayAdventure } from './components/PlayAdventure';
 import { PlayerWindow } from './components/PlayerWindow';
 import { MapEditor } from './components/MapEditor';
@@ -26,26 +28,92 @@ import { ChestManager } from './components/ChestManager';
 import { EncounterRunner } from './components/EncounterRunner';
 import { DiceTray } from './components/DiceTray';
 
-const STORAGE_KEY = 'dnd_scenario_studio_v6';
+const LIBRARY_KEY = 'dnd_scenario_studio_library_v1';
+const ACTIVE_KEY = 'dnd_scenario_studio_active_v1';
 
 type ActiveTab = 'play' | 'map' | 'variables' | 'encounter' | 'creator' | 'chests' | 'world';
 
+function createBlankScenario(): Scenario {
+  const id = `scn_${Date.now().toString(36)}`;
+  return {
+    meta: {
+      id,
+      name: 'Untitled Scenario',
+      author: 'Creator',
+      version: '1.0.0',
+      summary: 'A fresh blank D&D scenario.',
+    },
+    worldMarkdown: '# New World\n\nDescribe your world background, factions, and rules here.',
+    characters: [
+      {
+        id: `char_${Date.now().toString(36)}`,
+        name: 'Adventurer',
+        role: 'Fighter',
+        level: 1,
+        maxHp: 24,
+        ac: 14,
+        stats: { str: 14, dex: 12, con: 14, int: 10, wis: 10, cha: 10 },
+        backstory: '',
+        skills: [
+          {
+            id: `sk_${Date.now().toString(36)}`,
+            name: 'Strike',
+            description: 'Reliable weapon strike.',
+            target: 'single_enemy',
+            blocks: [{ id: 'b_init', type: 'damage', min: 5, max: 8, scope: 'target' }],
+          },
+        ],
+      },
+    ],
+    enemies: [],
+    chests: [],
+    maps: [
+      {
+        id: `map_${Date.now().toString(36)}`,
+        name: 'Starting Area',
+        width: 10,
+        height: 8,
+        tiles: Array(80).fill('stone'),
+        placements: [],
+      },
+    ],
+    variables: [],
+    globalTurnStart: [],
+    globalTurnEnd: [],
+  };
+}
+
 export function App() {
-  const [scenario, setScenario] = useState<Scenario>(() => {
+  const [library, setLibrary] = useState<Scenario[]>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) return JSON.parse(saved);
+      const saved = localStorage.getItem(LIBRARY_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
     } catch {
       // ignore corrupt storage
     }
-    return STARTER_SCENARIO;
+    return [STARTER_SCENARIO];
+  });
+
+  const [activeId, setActiveId] = useState<string>(() => {
+    try {
+      const savedActive = localStorage.getItem(ACTIVE_KEY);
+      if (savedActive) return savedActive;
+    } catch {
+      // ignore
+    }
+    return STARTER_SCENARIO.meta.id;
   });
 
   const [isPlayerMode, setIsPlayerMode] = useState<boolean>(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('mode') === 'play';
   });
-  const [tab, setTab] = useState<ActiveTab>('play');
+
+  const [view, setView] = useState<'home' | 'studio'>('home');
+  const [tab, setTab] = useState<ActiveTab>('map');
   const [logs, setLogs] = useState<SessionLogEntry[]>([]);
   const [partyGold, setPartyGold] = useState(25);
   const [inventory, setInventory] = useState<AwardedItem[]>([]);
@@ -54,13 +122,27 @@ export function App() {
   const zipInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
 
+  const scenario = library.find((s) => s.meta.id === activeId) ?? library[0] ?? STARTER_SCENARIO;
+
+  const setScenario = (updater: Scenario | ((prev: Scenario) => Scenario)) => {
+    setLibrary((prevLib) => {
+      const idx = prevLib.findIndex((s) => s.meta.id === scenario.meta.id);
+      const nextScn = typeof updater === 'function' ? updater(scenario) : updater;
+      if (idx === -1) return [nextScn, ...prevLib];
+      const copy = [...prevLib];
+      copy[idx] = nextScn;
+      return copy;
+    });
+  };
+
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(scenario));
+      localStorage.setItem(LIBRARY_KEY, JSON.stringify(library));
+      localStorage.setItem(ACTIVE_KEY, activeId);
     } catch {
       // ignore quota errors
     }
-  }, [scenario]);
+  }, [library, activeId]);
 
   const addLog = (entry: Omit<SessionLogEntry, 'id' | 'timestamp'>) => {
     const now = new Date();
@@ -100,54 +182,72 @@ export function App() {
     );
   };
 
-  const handleImportZip = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const addOrReplaceImported = (loaded: Scenario, sourceLabel: string) => {
+    const uniqueId = loaded.meta.id || `scn_${Date.now().toString(36)}`;
+    const normalized: Scenario = { ...loaded, meta: { ...loaded.meta, id: uniqueId } };
+    setLibrary((prev) => {
+      const exists = prev.some((s) => s.meta.id === uniqueId);
+      return exists ? prev.map((s) => (s.meta.id === uniqueId ? normalized : s)) : [normalized, ...prev];
+    });
+    setActiveId(uniqueId);
+    setStatusMsg(`Imported "${normalized.meta.name}" from ${sourceLabel}.`);
+    setView('studio');
+  };
+
+  const handleImportZipFile = async (file: File) => {
     try {
       const loaded = await importScenarioZip(file);
-      setScenario(loaded);
-      setStatusMsg(`Imported "${loaded.meta.name}" from ZIP.`);
-      addLog({
-        category: 'system',
-        title: `Imported Scenario: ${loaded.meta.name}`,
-        details: [
-          `${loaded.characters.length} character(s), ${loaded.enemies.length} enemy(ies), ${loaded.chests.length} chest(s)`,
-        ],
-      });
+      addOrReplaceImported(loaded, 'ZIP');
     } catch (err) {
       setStatusMsg(`Failed to import ZIP: ${(err as Error).message}`);
     }
-    e.target.value = '';
   };
 
-  const handleImportFolder = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
+  const handleImportFolderFiles = async (files: FileList) => {
     try {
       const loaded = await importScenarioFolder(files);
-      setScenario(loaded);
-      setStatusMsg(`Imported "${loaded.meta.name}" from folder.`);
-      addLog({
-        category: 'system',
-        title: `Imported Folder: ${loaded.meta.name}`,
-        details: [
-          `${loaded.characters.length} character(s), ${loaded.enemies.length} enemy(ies), ${loaded.chests.length} chest(s)`,
-        ],
-      });
+      addOrReplaceImported(loaded, 'folder');
     } catch (err) {
       setStatusMsg(`Failed to import folder: ${(err as Error).message}`);
     }
-    e.target.value = '';
   };
 
-  const handleReset = () => {
-    setScenario(STARTER_SCENARIO);
-    setStatusMsg('Reset to starter scenario "Shadow over Eldervale".');
+  const handleCreateBlank = () => {
+    const blank = createBlankScenario();
+    setLibrary((prev) => [blank, ...prev]);
+    setActiveId(blank.meta.id);
+    setTab('world');
+    setView('studio');
   };
 
-  const handleStartScenario = () => {
+  const handleCreateFromStarter = () => {
+    const id = `scn_${Date.now().toString(36)}`;
+    const clone: Scenario = {
+      ...JSON.parse(JSON.stringify(STARTER_SCENARIO)),
+      meta: {
+        ...STARTER_SCENARIO.meta,
+        id,
+        name: `${STARTER_SCENARIO.meta.name} (Copy)`,
+      },
+    };
+    setLibrary((prev) => [clone, ...prev]);
+    setActiveId(id);
+    setView('studio');
+  };
+
+  const handleDeleteScenario = (id: string) => {
+    setLibrary((prev) => {
+      const next = prev.filter((s) => s.meta.id !== id);
+      if (activeId === id && next[0]) setActiveId(next[0].meta.id);
+      return next;
+    });
+  };
+
+  const handleStartScenario = (target: Scenario = scenario) => {
+    setActiveId(target.meta.id);
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(scenario));
+      localStorage.setItem(LIBRARY_KEY, JSON.stringify(library));
+      localStorage.setItem(ACTIVE_KEY, target.meta.id);
     } catch {
       // ignore
     }
@@ -155,7 +255,6 @@ export function App() {
     url.searchParams.set('mode', 'play');
     const win = window.open(url.toString(), '_blank');
     if (!win) {
-      // Fallback if popup blocker prevents opening new window
       setIsPlayerMode(true);
     }
   };
@@ -186,10 +285,35 @@ export function App() {
     );
   }
 
+  if (view === 'home') {
+    return (
+      <div style={{ minHeight: '100vh', background: 'var(--bg)' }}>
+        <FileManager
+          scenarios={library}
+          activeScenarioId={scenario.meta.id}
+          onSelectStudio={(scn) => {
+            setActiveId(scn.meta.id);
+            setView('studio');
+          }}
+          onStartPlay={(scn) => handleStartScenario(scn)}
+          onCreateBlank={handleCreateBlank}
+          onCreateFromStarter={handleCreateFromStarter}
+          onImportZip={handleImportZipFile}
+          onImportFolder={handleImportFolderFiles}
+          onExportZip={(scn) => exportScenarioZip(scn)}
+          onDelete={handleDeleteScenario}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell">
       <header className="topbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <button type="button" className="btn btn-sm" onClick={() => setView('home')}>
+            <ArrowLeft size={14} /> Scenarios
+          </button>
           <span className="badge badge-gold">D&amp;D Scenario Studio</span>
           <strong style={{ fontSize: '1.05rem' }}>{scenario.meta.name}</strong>
           {statusMsg && (
@@ -203,7 +327,11 @@ export function App() {
             type="file"
             accept=".zip"
             style={{ display: 'none' }}
-            onChange={handleImportZip}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) handleImportZipFile(f);
+              e.target.value = '';
+            }}
           />
           <input
             ref={folderInputRef}
@@ -211,9 +339,14 @@ export function App() {
             webkitdirectory=""
             multiple
             style={{ display: 'none' }}
-            onChange={handleImportFolder}
+            onChange={(e) => {
+              if (e.target.files && e.target.files.length > 0) {
+                handleImportFolderFiles(e.target.files);
+              }
+              e.target.value = '';
+            }}
           />
-          <button type="button" className="btn btn-sm btn-primary" onClick={handleStartScenario}>
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => handleStartScenario(scenario)}>
             <Play size={14} /> Start Scenario
           </button>
           <button type="button" className="btn btn-sm" onClick={() => folderInputRef.current?.click()}>
@@ -225,7 +358,12 @@ export function App() {
           <button type="button" className="btn btn-sm" onClick={() => exportScenarioZip(scenario)}>
             <Download size={14} /> Export Scenario ZIP
           </button>
-          <button type="button" className="btn btn-sm" onClick={handleReset} title="Reset to starter scenario">
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setScenario(STARTER_SCENARIO)}
+            title="Reset to starter scenario"
+          >
             <RotateCcw size={14} /> Reset
           </button>
         </div>
@@ -239,7 +377,7 @@ export function App() {
               className={`tab-btn ${tab === 'play' ? 'active' : ''}`}
               onClick={() => setTab('play')}
             >
-              <Compass size={15} /> Play Adventure
+              <Compass size={15} /> Play Preview
             </button>
             <button
               type="button"

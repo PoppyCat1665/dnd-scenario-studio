@@ -1,0 +1,180 @@
+import React, { useRef } from 'react';
+import {
+  CopyPlus,
+  Download,
+  FilePlus2,
+  FolderOpen,
+  Play,
+  Sparkles,
+  Trash2,
+  Upload,
+  Wrench,
+} from 'lucide-react';
+import type { Scenario } from '../types/scenario';
+
+interface FileManagerProps {
+  scenarios: Scenario[];
+  activeScenarioId: string;
+  onSelectStudio: (scenario: Scenario) => void;
+  onStartPlay: (scenario: Scenario) => void;
+  onCreateBlank: () => void;
+  onCreateFromStarter: () => void;
+  onImportZip: (file: File) => void;
+  onImportFolder: (files: FileList) => void;
+  onExportZip: (scenario: Scenario) => void;
+  onDelete: (id: string) => void;
+}
+
+export const FileManager: React.FC<FileManagerProps> = ({
+  scenarios,
+  activeScenarioId,
+  onSelectStudio,
+  onStartPlay,
+  onCreateBlank,
+  onCreateFromStarter,
+  onImportZip,
+  onImportFolder,
+  onExportZip,
+  onDelete,
+}) => {
+  const zipRef = useRef<HTMLInputElement>(null);
+  const folderRef = useRef<HTMLInputElement>(null);
+
+  return (
+    <div style={{ maxWidth: 1080, margin: '0 auto', padding: '28px 20px', display: 'flex', flexDirection: 'column', gap: 20 }}>
+      {/* Hero Banner */}
+      <div
+        className="card"
+        style={{
+          background: 'linear-gradient(135deg, #1b1528 0%, #161b22 60%, #1f1a10 100%)',
+          border: '1px solid rgba(234, 179, 8, 0.35)',
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 16,
+          padding: 22,
+        }}
+      >
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+            <span className="badge badge-gold">D&amp;D Scenario Studio</span>
+            <span className="badge badge-purple">Scenario File Manager</span>
+          </div>
+          <h1 style={{ margin: '0 0 6px 0', fontSize: '1.55rem' }}>Your Tabletop Scenarios</h1>
+          <div style={{ fontSize: '0.9rem', color: 'var(--muted)' }}>
+            Create a blank scenario template, import a scenario folder/ZIP, edit in Studio, or launch straight into Play Mode.
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <input
+            ref={zipRef}
+            type="file"
+            accept=".zip"
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) onImportZip(f);
+              e.target.value = '';
+            }}
+          />
+          <input
+            ref={folderRef}
+            type="file"
+            webkitdirectory=""
+            multiple
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              if (e.target.files && e.target.files.length > 0) {
+                onImportFolder(e.target.files);
+              }
+              e.target.value = '';
+            }}
+          />
+
+          <button type="button" className="btn btn-primary" onClick={onCreateBlank}>
+            <FilePlus2 size={15} /> New Blank Template
+          </button>
+          <button type="button" className="btn" onClick={onCreateFromStarter}>
+            <CopyPlus size={15} /> New from Starter
+          </button>
+          <button type="button" className="btn" onClick={() => folderRef.current?.click()}>
+            <FolderOpen size={15} /> Import Folder
+          </button>
+          <button type="button" className="btn" onClick={() => zipRef.current?.click()}>
+            <Upload size={15} /> Import ZIP
+          </button>
+        </div>
+      </div>
+
+      {/* Scenarios Grid */}
+      {scenarios.length === 0 ? (
+        <div className="card" style={{ textAlign: 'center', padding: 40, color: 'var(--muted)' }}>
+          <Sparkles size={28} color="var(--gold)" style={{ marginBottom: 8 }} />
+          <div>No scenarios saved yet. Click <strong>New Blank Template</strong> or <strong>New from Starter</strong> above!</div>
+        </div>
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(310px, 1fr))', gap: 14 }}>
+          {scenarios.map((scn) => {
+            const areaCount = scn.maps?.length ?? (scn.map ? 1 : 0);
+            const isActive = scn.meta.id === activeScenarioId;
+
+            return (
+              <div
+                key={scn.meta.id}
+                className="card"
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  borderColor: isActive ? 'rgba(234, 179, 8, 0.55)' : undefined,
+                }}
+              >
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                    <h3 style={{ margin: 0, fontSize: '1.1rem', color: 'var(--gold)' }}>{scn.meta.name}</h3>
+                    <span className="badge">v{scn.meta.version}</span>
+                  </div>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--muted)', marginTop: 2 }}>
+                    by {scn.meta.author}
+                  </div>
+                  <p style={{ fontSize: '0.84rem', color: '#d0d7de', margin: '8px 0' }}>
+                    {scn.meta.summary || 'No summary provided.'}
+                  </p>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    <span className="badge badge-emerald">{scn.characters.length} Heroes</span>
+                    <span className="badge badge-crimson">{scn.enemies.length} Enemies</span>
+                    <span className="badge badge-purple">{areaCount} Map Area(s)</span>
+                    <span className="badge badge-cyan">{scn.chests.length} Chests</span>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, paddingTop: 8, borderTop: '1px solid var(--border)' }}>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => onStartPlay(scn)}>
+                    <Play size={13} /> Start
+                  </button>
+                  <button type="button" className="btn btn-sm" onClick={() => onSelectStudio(scn)}>
+                    <Wrench size={13} /> Edit in Studio
+                  </button>
+                  <button type="button" className="btn btn-sm" onClick={() => onExportZip(scn)} title="Export ZIP">
+                    <Download size={13} /> ZIP
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    onClick={() => onDelete(scn.meta.id)}
+                    title="Delete Scenario"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
