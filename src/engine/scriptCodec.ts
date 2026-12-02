@@ -1,4 +1,12 @@
-import type { ConditionExpr, EffectBlock, StatKey, TargetScope } from '../types/scenario';
+import type {
+  CompareOp,
+  ConditionExpr,
+  EffectBlock,
+  StatKey,
+  TargetScope,
+  VarField,
+  VarSubject,
+} from '../types/scenario';
 
 let blockCounter = 0;
 export function nextBlockId(prefix = 'blk'): string {
@@ -37,6 +45,8 @@ function formatCondition(cond: ConditionExpr): string {
       return `coin == ${cond.expected}`;
     case 'dice_gte':
       return `d${cond.sides} >= ${cond.threshold}`;
+    case 'var_cmp':
+      return `${cond.subject}.${cond.varName}.${cond.field} ${cond.op} ${cond.value}`;
   }
 }
 
@@ -73,6 +83,17 @@ function parseCondition(raw: string): ConditionExpr | null {
       threshold: Number(m[2]),
     };
   }
+  m = s.match(/^(global|actor|target)\.([A-Za-z0-9_]+)\.(value|potency|count)\s*(>=|<=|==|>|<)\s*(-?\d+)$/i);
+  if (m) {
+    return {
+      kind: 'var_cmp',
+      subject: m[1].toLowerCase() as VarSubject,
+      varName: m[2],
+      field: m[3].toLowerCase() as VarField,
+      op: m[4] as CompareOp,
+      value: Number(m[5]),
+    };
+  }
   return null;
 }
 
@@ -96,6 +117,31 @@ export function blocksToScript(blocks: EffectBlock[], indent = 0): string {
         lines.push(`${pad}buff ${b.stat} ${sign} for ${b.turns} turns on ${formatScope(b.scope)}`);
         break;
       }
+      case 'var_mod':
+        if (b.varScope === 'global') {
+          lines.push(
+            b.op === 'add'
+              ? `${pad}add ${b.amount} to global ${b.varName}`
+              : `${pad}set global ${b.varName} = ${b.amount}`
+          );
+        } else {
+          lines.push(
+            b.op === 'add'
+              ? `${pad}add ${b.amount} to local ${b.varName} on ${formatScope(b.targetScope)}`
+              : `${pad}set local ${b.varName} = ${b.amount} on ${formatScope(b.targetScope)}`
+          );
+        }
+        break;
+      case 'stack_mod':
+        lines.push(
+          `${pad}${b.op} ${b.potencyDelta} potency ${b.countDelta} count of ${b.varName} to ${formatScope(b.targetScope)}`
+        );
+        break;
+      case 'var_damage':
+        lines.push(
+          `${pad}deal ${b.varScope} ${b.varName}.${b.field} damage to ${formatScope(b.targetScope)}`
+        );
+        break;
       case 'log':
         lines.push(`${pad}log "${b.message.replace(/"/g, '\\"')}"`);
         break;
@@ -144,7 +190,6 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
 
     const top = stack[stack.length - 1];
 
-    // Closing brace with optional else
     if (/^\}\s*else\s*\{$/i.test(raw)) {
       if (top.kind !== 'if_then' || top.node?.type !== 'if') {
         errors.push(`Line ${lineNum}: Unexpected "} else {" without a matching "if" block.`);
@@ -164,7 +209,6 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       continue;
     }
 
-    // repeat N {
     let m = raw.match(/^repeat\s+(\d+)\s*\{$/i);
     if (m) {
       const times = Math.max(1, Math.min(10, Number(m[1])));
@@ -174,13 +218,12 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       continue;
     }
 
-    // if <cond> {
     m = raw.match(/^if\s+(.+?)\s*\{$/i);
     if (m) {
       const cond = parseCondition(m[1]);
       if (!cond) {
         errors.push(
-          `Line ${lineNum}: Invalid condition "${m[1]}". Try "target.hp < 50%", "actor.hp > 30%", "coin == Heads", or "d20 >= 12".`
+          `Line ${lineNum}: Invalid condition "${m[1]}". Try "target.hp < 50%", "target.Burn.count > 0", "global.Doom >= 3", "coin == Heads", or "d20 >= 12".`
         );
         continue;
       }
@@ -201,12 +244,121 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
     if (m) {
       const scope = parseScope(m[3]);
       if (!scope) {
-        errors.push(`Line ${lineNum}: Unknown target "${m[3]}". Use target, self, all enemies, or all allies.`);
+        errors.push(`Line ${lineNum}: Unknown target "${m[3]}".`);
         continue;
       }
       const min = Number(m[1]);
       const max = Math.max(min, Number(m[2]));
       top.blocks.push({ id: nextBlockId('dmg'), type: 'damage', min, max, scope });
+      continue;
+    }
+
+    // deal (global|local) Name.(value|potency|count) damage to <scope>
+    m = raw.match(/^deal\s+(global|local)\s+([A-Za-z0-9_]+)\.(value|potency|count)\s+damage\s+to\s+(.+)$/i);
+    if (m) {
+      const scope = parseScope(m[4]);
+      if (!scope) {
+        errors.push(`Line ${lineNum}: Unknown target "${m[4]}".`);
+        continue;
+      }
+      top.blocks.push({
+        id: nextBlockId('vdmg'),
+        type: 'var_damage',
+        varScope: m[1].toLowerCase() as 'global' | 'local',
+        varName: m[2],
+        field: m[3].toLowerCase() as VarField,
+        targetScope: scope,
+      });
+      continue;
+    }
+
+    // add/set P potency C count of Name to <scope>
+    m = raw.match(/^(add|set)\s+(-?\d+)\s+potency\s+(-?\d+)\s+count\s+of\s+([A-Za-z0-9_]+)\s+(?:to|on)\s+(.+)$/i);
+    if (m) {
+      const scope = parseScope(m[5]);
+      if (!scope) {
+        errors.push(`Line ${lineNum}: Unknown target "${m[5]}".`);
+        continue;
+      }
+      top.blocks.push({
+        id: nextBlockId('stk'),
+        type: 'stack_mod',
+        op: m[1].toLowerCase() as 'add' | 'set',
+        potencyDelta: Number(m[2]),
+        countDelta: Number(m[3]),
+        varName: m[4],
+        targetScope: scope,
+      });
+      continue;
+    }
+
+    // add N to global Name
+    m = raw.match(/^add\s+(-?\d+)\s+to\s+global\s+([A-Za-z0-9_]+)$/i);
+    if (m) {
+      top.blocks.push({
+        id: nextBlockId('vmod'),
+        type: 'var_mod',
+        varScope: 'global',
+        varName: m[2],
+        op: 'add',
+        amount: Number(m[1]),
+        targetScope: 'self',
+      });
+      continue;
+    }
+
+    // set global Name = N
+    m = raw.match(/^set\s+global\s+([A-Za-z0-9_]+)\s*=\s*(-?\d+)$/i);
+    if (m) {
+      top.blocks.push({
+        id: nextBlockId('vmod'),
+        type: 'var_mod',
+        varScope: 'global',
+        varName: m[1],
+        op: 'set',
+        amount: Number(m[2]),
+        targetScope: 'self',
+      });
+      continue;
+    }
+
+    // add N to local Name on <scope>
+    m = raw.match(/^add\s+(-?\d+)\s+to\s+local\s+([A-Za-z0-9_]+)\s+(?:on|to)\s+(.+)$/i);
+    if (m) {
+      const scope = parseScope(m[3]);
+      if (!scope) {
+        errors.push(`Line ${lineNum}: Unknown target "${m[3]}".`);
+        continue;
+      }
+      top.blocks.push({
+        id: nextBlockId('vmod'),
+        type: 'var_mod',
+        varScope: 'local',
+        varName: m[2],
+        op: 'add',
+        amount: Number(m[1]),
+        targetScope: scope,
+      });
+      continue;
+    }
+
+    // set local Name = N on <scope>
+    m = raw.match(/^set\s+local\s+([A-Za-z0-9_]+)\s*=\s*(-?\d+)\s+(?:on|to)\s+(.+)$/i);
+    if (m) {
+      const scope = parseScope(m[3]);
+      if (!scope) {
+        errors.push(`Line ${lineNum}: Unknown target "${m[3]}".`);
+        continue;
+      }
+      top.blocks.push({
+        id: nextBlockId('vmod'),
+        type: 'var_mod',
+        varScope: 'local',
+        varName: m[1],
+        op: 'set',
+        amount: Number(m[2]),
+        targetScope: scope,
+      });
       continue;
     }
 
@@ -244,7 +396,7 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       const stat = m[1].toLowerCase() as StatKey;
       const scope = parseScope(m[4]);
       if (!VALID_STATS.includes(stat)) {
-        errors.push(`Line ${lineNum}: Unknown stat "${m[1]}". Use str, dex, con, int, wis, cha, or ac.`);
+        errors.push(`Line ${lineNum}: Unknown stat "${m[1]}".`);
         continue;
       }
       if (!scope) {
@@ -291,6 +443,7 @@ export function summarizeOutcomeRange(blocks: EffectBlock[]): string {
   let shieldMin = 0;
   let shieldMax = 0;
   let hasConditional = false;
+  let hasStacks = false;
 
   const walk = (list: EffectBlock[], mult: number) => {
     for (const b of list) {
@@ -303,6 +456,8 @@ export function summarizeOutcomeRange(blocks: EffectBlock[]): string {
       } else if (b.type === 'shield') {
         shieldMin += b.min * mult;
         shieldMax += b.max * mult;
+      } else if (b.type === 'stack_mod' || b.type === 'var_mod' || b.type === 'var_damage') {
+        hasStacks = true;
       } else if (b.type === 'repeat') {
         walk(b.children, mult * b.times);
       } else if (b.type === 'if') {
@@ -317,6 +472,7 @@ export function summarizeOutcomeRange(blocks: EffectBlock[]): string {
   if (dmgMax > 0) parts.push(`${dmgMin}–${dmgMax} DMG`);
   if (healMax > 0) parts.push(`${healMin}–${healMax} HEAL`);
   if (shieldMax > 0) parts.push(`${shieldMin}–${shieldMax} SHIELD`);
+  if (hasStacks) parts.push('Stacks/Vars');
   if (parts.length === 0) parts.push('Utility / Buff');
   if (hasConditional) parts.push('+ conditional');
   return parts.join(' • ');

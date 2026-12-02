@@ -35,6 +35,28 @@ export async function scenarioToZipBlob(scenario: Scenario): Promise<Blob> {
     root.file('scenes.json', JSON.stringify(scenario.scenes, null, 2));
   }
 
+  if (scenario.map) {
+    root.file('map.json', JSON.stringify(scenario.map, null, 2));
+  }
+
+  if (scenario.variables && scenario.variables.length > 0) {
+    root.file('variables.json', JSON.stringify(scenario.variables, null, 2));
+  }
+
+  if ((scenario.globalTurnStart && scenario.globalTurnStart.length > 0) || (scenario.globalTurnEnd && scenario.globalTurnEnd.length > 0)) {
+    root.file(
+      'hooks.json',
+      JSON.stringify(
+        {
+          globalTurnStart: scenario.globalTurnStart ?? [],
+          globalTurnEnd: scenario.globalTurnEnd ?? [],
+        },
+        null,
+        2
+      )
+    );
+  }
+
   return zip.generateAsync({ type: 'blob' });
 }
 
@@ -68,6 +90,10 @@ function parseScenarioEntries(entries: RawFileEntry[], fallbackName = 'Imported 
   const enemies: Enemy[] = [];
   const chests: Chest[] = [];
   let scenes: Scenario['scenes'] = undefined;
+  let map: Scenario['map'] = undefined;
+  let variables: Scenario['variables'] = undefined;
+  let globalTurnStart: Scenario['globalTurnStart'] = undefined;
+  let globalTurnEnd: Scenario['globalTurnEnd'] = undefined;
 
   for (const entry of entries) {
     const norm = entry.path.replace(/\\/g, '/');
@@ -77,6 +103,9 @@ function parseScenarioEntries(entries: RawFileEntry[], fallbackName = 'Imported 
       parts[0] === 'scenario.json' ||
       parts[0] === 'world.md' ||
       parts[0] === 'scenes.json' ||
+      parts[0] === 'map.json' ||
+      parts[0] === 'variables.json' ||
+      parts[0] === 'hooks.json' ||
       parts[0] === 'characters' ||
       parts[0] === 'enemies' ||
       parts[0] === 'chests'
@@ -90,6 +119,14 @@ function parseScenarioEntries(entries: RawFileEntry[], fallbackName = 'Imported 
       worldMarkdown = entry.text;
     } else if (joined === 'scenes.json') {
       scenes = JSON.parse(entry.text);
+    } else if (joined === 'map.json') {
+      map = JSON.parse(entry.text);
+    } else if (joined === 'variables.json') {
+      variables = JSON.parse(entry.text);
+    } else if (joined === 'hooks.json') {
+      const parsed = JSON.parse(entry.text);
+      globalTurnStart = parsed.globalTurnStart;
+      globalTurnEnd = parsed.globalTurnEnd;
     } else if (rel[0] === 'characters' && joined.endsWith('.json')) {
       characters.push(JSON.parse(entry.text));
     } else if (rel[0] === 'enemies' && joined.endsWith('.json')) {
@@ -99,7 +136,7 @@ function parseScenarioEntries(entries: RawFileEntry[], fallbackName = 'Imported 
     }
   }
 
-  return { meta, worldMarkdown, characters, enemies, chests, scenes };
+  return { meta, worldMarkdown, characters, enemies, chests, scenes, map, variables, globalTurnStart, globalTurnEnd };
 }
 
 export async function importScenarioZip(data: Blob | ArrayBuffer | Uint8Array): Promise<Scenario> {

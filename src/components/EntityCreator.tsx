@@ -11,6 +11,20 @@ interface EntityCreatorProps {
   onChangeEnemies: (enemies: Enemy[]) => void;
 }
 
+const STAT_INFO: Record<keyof AbilityStats, { label: string; desc: string }> = {
+  str: { label: 'Strength', desc: 'Melee power, athletics & carrying capacity' },
+  dex: { label: 'Dexterity', desc: 'Initiative order, stealth, acrobatics & dodging' },
+  con: { label: 'Constitution', desc: 'Max HP, stamina & resisting poison/fatigue' },
+  int: { label: 'Intelligence', desc: 'Arcana, investigation & tactical knowledge' },
+  wis: { label: 'Wisdom', desc: 'Perception, insight, survival & willpower' },
+  cha: { label: 'Charisma', desc: 'Persuasion, intimidation & leadership' },
+};
+
+function formatStatMod(score: number): string {
+  const mod = Math.floor((score - 10) / 2);
+  return mod >= 0 ? `+${mod}` : `${mod}`;
+}
+
 function makeBlankSkill(): Skill {
   return {
     id: `sk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
@@ -187,10 +201,24 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                 </div>
               </div>
 
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
                 {(['str', 'dex', 'con', 'int', 'wis', 'cha'] as (keyof AbilityStats)[]).map((stat) => (
-                  <div key={stat} style={{ width: 72 }}>
-                    <label style={{ fontSize: '0.72rem', color: 'var(--muted)', textTransform: 'uppercase' }}>{stat}</label>
+                  <div
+                    key={stat}
+                    style={{
+                      padding: 8,
+                      borderRadius: 6,
+                      background: 'var(--surface-2)',
+                      border: '1px solid var(--border)',
+                    }}
+                    title={STAT_INFO[stat].desc}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                      <label style={{ fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase' }}>
+                        {stat} <span style={{ color: 'var(--muted)', fontWeight: 400 }}>({STAT_INFO[stat].label})</span>
+                      </label>
+                      <span className="badge badge-gold">{formatStatMod(activeChar.stats[stat])}</span>
+                    </div>
                     <input
                       type="number"
                       style={{ width: '100%' }}
@@ -202,6 +230,9 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                         })
                       }
                     />
+                    <div style={{ fontSize: '0.7rem', color: 'var(--muted)', marginTop: 4 }}>
+                      {STAT_INFO[stat].desc}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -220,6 +251,17 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                 title="Character Skills (Auto-Execute)"
                 skills={activeChar.skills}
                 onChange={(skills) => updateChar({ ...activeChar, skills })}
+              />
+
+              <EffectBuilder
+                blocks={activeChar.onTurnStart ?? []}
+                onChange={(onTurnStart) => updateChar({ ...activeChar, onTurnStart })}
+                title="Character On Turn Start Script"
+              />
+              <EffectBuilder
+                blocks={activeChar.onTurnEnd ?? []}
+                onChange={(onTurnEnd) => updateChar({ ...activeChar, onTurnEnd })}
+                title="Character On Turn End Script"
               />
             </div>
           ) : (
@@ -328,6 +370,17 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                 title="Enemy Combat Skills (Auto-Execute)"
                 skills={activeEnemy.combatSkills}
                 onChange={(combatSkills) => updateEnemy({ ...activeEnemy, combatSkills })}
+              />
+
+              <EffectBuilder
+                blocks={activeEnemy.onTurnStart ?? []}
+                onChange={(onTurnStart) => updateEnemy({ ...activeEnemy, onTurnStart })}
+                title="Enemy On Turn Start Script"
+              />
+              <EffectBuilder
+                blocks={activeEnemy.onTurnEnd ?? []}
+                onChange={(onTurnEnd) => updateEnemy({ ...activeEnemy, onTurnEnd })}
+                title="Enemy On Turn End Script"
               />
             </div>
           ) : (

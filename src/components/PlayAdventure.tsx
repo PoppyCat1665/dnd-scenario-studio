@@ -3,7 +3,9 @@ import {
   Coins,
   Compass,
   Dices,
+  Flame,
   Heart,
+  Map as MapIcon,
   PackageOpen,
   RotateCcw,
   Skull,
@@ -19,11 +21,14 @@ import type {
   SceneNode,
   SessionLogEntry,
   Skill,
+  VariableDef,
+  VariableState,
 } from '../types/scenario';
 import { executeEffectBlocks } from '../engine/scriptRunner';
 import { summarizeOutcomeRange } from '../engine/scriptCodec';
-import { rollDice, tossCoin } from '../engine/dice';
+import { randomInt, rollDice, tossCoin } from '../engine/dice';
 import { openChest } from '../engine/loot';
+import { TERRAIN_COLORS } from './MapEditor';
 
 interface PlayAdventureProps {
   scenario: Scenario;
@@ -32,6 +37,36 @@ interface PlayAdventureProps {
   onAwardLoot: (gold: number, items: AwardedItem[]) => void;
   onConsumeItem: (itemId: string) => void;
   onLog: (entry: Omit<SessionLogEntry, 'id' | 'timestamp'>) => void;
+}
+
+function buildInitialGlobalVars(defs: VariableDef[] = []): Record<string, VariableState> {
+  const out: Record<string, VariableState> = {};
+  for (const d of defs) {
+    if (d.scope === 'global') {
+      out[d.name] = {
+        mode: d.mode,
+        value: d.initialValue ?? 0,
+        potency: d.initialPotency ?? 0,
+        count: d.initialCount ?? 0,
+      };
+    }
+  }
+  return out;
+}
+
+function buildInitialLocalVars(defs: VariableDef[] = []): Record<string, VariableState> {
+  const out: Record<string, VariableState> = {};
+  for (const d of defs) {
+    if (d.scope === 'local') {
+      out[d.name] = {
+        mode: d.mode,
+        value: d.initialValue ?? 0,
+        potency: d.initialPotency ?? 0,
+        count: d.initialCount ?? 0,
+      };
+    }
+  }
+  return out;
 }
 
 function buildHeroCombatants(scenario: Scenario): CombatantState[] {
@@ -47,7 +82,29 @@ function buildHeroCombatants(scenario: Scenario): CombatantState[] {
     initiative: rollDice(20, 1, Math.floor((ch.stats.dex - 10) / 2)).total,
     buffs: [],
     skills: ch.skills,
+    onTurnStart: ch.onTurnStart,
+    onTurnEnd: ch.onTurnEnd,
+    localVars: buildInitialLocalVars(scenario.variables),
   }));
+}
+
+function renderVarBadges(vars: Record<string, VariableState> | undefined) {
+  if (!vars) return null;
+  const active = Object.entries(vars).filter(([, v]) =>
+    v.mode === 'potency_count' ? v.potency > 0 || v.count > 0 : v.value !== 0
+  );
+  if (active.length === 0) return null;
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+      {active.map(([name, v]) => (
+        <span key={name} className="badge badge-purple">
+          {v.mode === 'potency_count'
+            ? `${name}: ${v.potency}P / ${v.count}C`
+            : `${name}: ${v.value}`}
+        </span>
+      ))}
+    </div>
+  );
 }
 
 export const PlayAdventure: React.FC<PlayAdventureProps> = ({
@@ -75,15 +132,21 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
 
   const [currentSceneId, setCurrentSceneId] = useState<string>(scenes[0].id);
   const [heroes, setHeroes] = useState<CombatantState[]>(() => buildHeroCombatants(scenario));
+  const [globalVars, setGlobalVars] = useState<Record<string, VariableState>>(() =>
+    buildInitialGlobalVars(scenario.variables)
+  );
   const [combatants, setCombatants] = useState<CombatantState[]>([]);
   const [turnIndex, setTurnIndex] = useState(0);
   const [selectedTargetId, setSelectedTargetId] = useState<string>('');
   const [openedChestIds, setOpenedChestIds] = useState<string[]>([]);
   const [banner, setBanner] = useState<string | null>(null);
+  const [partyPos, setPartyPos] = useState<{ x: number; y: number }>(() => {
+    const heroPlc = scenario.map?.placements.find((p) => p.kind === 'hero');
+    return heroPlc ? { x: heroPlc.x, y: heroPlc.y } : { x: 1, y: 3 };
+  });
 
   const currentScene = scenes.find((s) => s.id === currentSceneId) ?? scenes[0];
 
-  // Initialize combat whenever entering a scene with enemies
   useEffect(() => {
     if (currentScene.enemyIds.length === 0) {
       setCombatants([]);
@@ -107,6 +170,9 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
           initiative: rollDice(20, 1, tmpl.initiativeBonus).total,
           buffs: [],
           skills: tmpl.combatSkills,
+          onTurnStart: tmpl.onTurnStart,
+          onTurnEnd: tmpl.onTurnEnd,
+          localVars: buildInitialLocalVars(scenario.variables),
         };
       })
       .filter((x): x is CombatantState => x !== null);
@@ -133,18 +199,77 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
 
   const activeActor = combatants[turnIndex];
 
-  const advanceTurn = (updated: CombatantState[]) => {
-    // Sync persistent hero HP/shield
-    setHeroes(updated.filter((c) => c.kind === 'character'));
-    if (updated.length === 0) return;
+  const runLifecycleAndAdvance = (
+    endingActor: CombatantState,
+    baseCombatants: CombatantState[],
+    baseGlobalVars: Record<string, VariableState>
+  ) => {
+    let curCombatants = baseCombatants;
+    let curGlobal = baseGlobalVars;
+    const hookLogs: string[] = [];
 
-    for (let step = 1; step <= updated.length; step++) {
-      const nextIdx = (turnIndex + step) % updated.length;
-      if (updated[nextIdx].currentHp > 0) {
-        setTurnIndex(nextIdx);
-        return;
+    // 1. Run Turn End hooks for endingActor
+    const endBlocks = [
+      ...(endingActor.onTurnEnd ?? []),
+      ...(scenario.globalTurnEnd ?? []),
+    ];
+    if (endBlocks.length > 0 && endingActor.currentHp > 0) {
+      const endRes = executeEffectBlocks(
+        endBlocks,
+        endingActor.instanceId,
+        undefined,
+        curCombatants,
+        Math.random,
+        curGlobal
+      );
+      curCombatants = endRes.updatedCombatants;
+      curGlobal = endRes.updatedGlobalVars;
+      hookLogs.push(...endRes.logs);
+    }
+
+    // Find next living combatant
+    let nextIdx = turnIndex;
+    for (let step = 1; step <= curCombatants.length; step++) {
+      const cand = (turnIndex + step) % curCombatants.length;
+      if (curCombatants[cand].currentHp > 0) {
+        nextIdx = cand;
+        break;
       }
     }
+
+    const nextActor = curCombatants[nextIdx];
+    if (nextActor && nextActor.currentHp > 0) {
+      const startBlocks = [
+        ...(nextActor.onTurnStart ?? []),
+        ...(scenario.globalTurnStart ?? []),
+      ];
+      if (startBlocks.length > 0) {
+        const startRes = executeEffectBlocks(
+          startBlocks,
+          nextActor.instanceId,
+          undefined,
+          curCombatants,
+          Math.random,
+          curGlobal
+        );
+        curCombatants = startRes.updatedCombatants;
+        curGlobal = startRes.updatedGlobalVars;
+        hookLogs.push(...startRes.logs);
+      }
+    }
+
+    if (hookLogs.length > 0) {
+      onLog({
+        category: 'system',
+        title: `Turn Hooks (${endingActor.name} -> ${nextActor?.name ?? ''})`,
+        details: hookLogs,
+      });
+    }
+
+    setCombatants(curCombatants);
+    setGlobalVars(curGlobal);
+    setHeroes(curCombatants.filter((c) => c.kind === 'character'));
+    setTurnIndex(nextIdx);
   };
 
   // Auto-AI for Enemy Turns
@@ -173,16 +298,17 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
         chosenSkill.blocks,
         activeActor.instanceId,
         target.instanceId,
-        combatants
+        combatants,
+        Math.random,
+        globalVars
       );
 
-      setCombatants(res.updatedCombatants);
       onLog({
         category: 'auto_skill',
         title: `[Enemy AI] ${activeActor.name} used "${chosenSkill.name}"`,
         details: res.logs.length > 0 ? res.logs : ['Executed.'],
       });
-      advanceTurn(res.updatedCombatants);
+      runLifecycleAndAdvance(activeActor, res.updatedCombatants, res.updatedGlobalVars);
     }, 550);
 
     return () => clearTimeout(timer);
@@ -199,15 +325,16 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
       skill.blocks,
       activeActor.instanceId,
       target?.instanceId,
-      combatants
+      combatants,
+      Math.random,
+      globalVars
     );
-    setCombatants(res.updatedCombatants);
     onLog({
       category: 'auto_skill',
       title: `${activeActor.name} auto-executed "${skill.name}"`,
       details: res.logs.length > 0 ? res.logs : ['Executed.'],
     });
-    advanceTurn(res.updatedCombatants);
+    runLifecycleAndAdvance(activeActor, res.updatedCombatants, res.updatedGlobalVars);
   };
 
   const handleUseItem = (awarded: AwardedItem) => {
@@ -229,7 +356,8 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
         : pool.find((c) => c.kind === 'character' && c.currentHp > 0) ?? pool[0];
     if (!actor) return;
 
-    const res = executeEffectBlocks(blocks, actor.instanceId, actor.instanceId, pool);
+    const res = executeEffectBlocks(blocks, actor.instanceId, actor.instanceId, pool, Math.random, globalVars);
+    setGlobalVars(res.updatedGlobalVars);
     if (combatants.length > 0) {
       setCombatants(res.updatedCombatants);
       setHeroes(res.updatedCombatants.filter((c) => c.kind === 'character'));
@@ -244,19 +372,15 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     onConsumeItem(awarded.item.id);
   };
 
-  const sceneChest = currentScene.chestId
-    ? scenario.chests.find((c) => c.id === currentScene.chestId)
-    : undefined;
-  const chestAlreadyOpened = sceneChest ? openedChestIds.includes(sceneChest.id) : false;
-
-  const handleSceneChestOpen = (bypassLock = false) => {
-    if (!sceneChest || chestAlreadyOpened) return;
-    if (sceneChest.locked && !bypassLock) {
-      const dc = sceneChest.lockDc ?? 12;
+  const openSpecificChest = (chestId: string, bypassLock = false) => {
+    const chest = scenario.chests.find((c) => c.id === chestId);
+    if (!chest || openedChestIds.includes(chest.id)) return;
+    if (chest.locked && !bypassLock) {
+      const dc = chest.lockDc ?? 12;
       const roll = rollDice(20, 1, 0, 'normal', dc);
       onLog({
         category: 'dice_luck',
-        title: `Lockpick Luck Check: ${sceneChest.name}`,
+        title: `Lockpick Luck Check: ${chest.name}`,
         details: [`Rolled d20: ${roll.total} vs DC ${dc} -> ${roll.success ? 'UNLOCKED!' : 'FAILED'}`],
       });
       if (!roll.success) {
@@ -265,19 +389,79 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
       }
     }
 
-    const res = openChest(sceneChest);
+    const res = openChest(chest);
     onAwardLoot(res.gold, res.items);
-    setOpenedChestIds((prev) => [...prev, sceneChest.id]);
+    setOpenedChestIds((prev) => [...prev, chest.id]);
     const itemLines =
       res.items.length > 0
         ? res.items.map((it) => `+${it.quantity}x ${it.item.name}`)
         : ['No items dropped.'];
-    setBanner(`Looted ${sceneChest.name}: +${res.gold} Gold, ${itemLines.join(', ')}`);
+    setBanner(`Looted ${chest.name}: +${res.gold} Gold, ${itemLines.join(', ')}`);
     onLog({
       category: 'loot_chest',
-      title: `Looted ${sceneChest.name}`,
+      title: `Looted ${chest.name}`,
       details: [`+${res.gold} Gold`, ...itemLines],
     });
+  };
+
+  const handleMapTileClick = (x: number, y: number) => {
+    const map = scenario.map;
+    if (!map) return;
+    const tile = map.tiles[y * map.width + x];
+    const token = map.placements.find((p) => p.x === x && p.y === y);
+
+    // Clicking an enemy token in combat targets it
+    if (token && token.kind === 'enemy' && inCombat) {
+      const match = livingEnemies.find((e) => e.sourceId === token.refId);
+      if (match) {
+        setSelectedTargetId(match.instanceId);
+        setBanner(`Targeted ${match.name} on the map!`);
+        return;
+      }
+    }
+
+    if (tile === 'wall' || tile === 'water') {
+      setBanner(`Blocked by ${tile}.`);
+      return;
+    }
+
+    setPartyPos({ x, y });
+
+    if (tile === 'trap') {
+      const roll = rollDice(20, 1, 0, 'normal', 12);
+      if (roll.success) {
+        setBanner(`Trap triggered at (${x},${y}) — Luck Roll ${roll.total} (DC 12) dodged it!`);
+        onLog({
+          category: 'dice_luck',
+          title: `Trap Dodge (d20 vs DC 12)`,
+          details: [`Rolled ${roll.total} -> DODGED!`],
+        });
+      } else {
+        const dmg = randomInt(3, 5);
+        setBanner(`Trap hit at (${x},${y})! Luck Roll ${roll.total} failed — Party takes ${dmg} damage.`);
+        const hitFirst = (list: CombatantState[]) => {
+          let applied = false;
+          return list.map((c) => {
+            if (!applied && c.kind === 'character' && c.currentHp > 0) {
+              applied = true;
+              return { ...c, currentHp: Math.max(0, c.currentHp - dmg) };
+            }
+            return c;
+          });
+        };
+        setHeroes(hitFirst);
+        if (combatants.length > 0) setCombatants(hitFirst);
+        onLog({
+          category: 'dice_luck',
+          title: `Trap Triggered!`,
+          details: [`Rolled ${roll.total} vs DC 12 -> FAIL, took ${dmg} damage.`],
+        });
+      }
+    }
+
+    if (token && token.kind === 'chest' && !openedChestIds.includes(token.refId)) {
+      openSpecificChest(token.refId, false);
+    }
   };
 
   const handleChoice = (choice: SceneChoice) => {
@@ -315,6 +499,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
 
   const restartAdventure = () => {
     setHeroes(buildHeroCombatants(scenario));
+    setGlobalVars(buildInitialGlobalVars(scenario.variables));
     setOpenedChestIds([]);
     setBanner('Adventure restarted!');
     setCurrentSceneId(scenes[0].id);
@@ -322,10 +507,14 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
 
   const displayHeroes =
     combatants.length > 0 ? combatants.filter((c) => c.kind === 'character') : heroes;
+  const sceneChest = currentScene.chestId
+    ? scenario.chests.find((c) => c.id === currentScene.chestId)
+    : undefined;
+  const chestAlreadyOpened = sceneChest ? openedChestIds.includes(sceneChest.id) : false;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* Party Status Bar */}
+      {/* Party Status & Global Vars */}
       <div className="card" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
           {displayHeroes.map((h) => (
@@ -337,7 +526,12 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
             </div>
           ))}
         </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          {Object.entries(globalVars).map(([name, v]) => (
+            <span key={name} className="badge badge-purple">
+              <Flame size={12} /> {name}: {v.mode === 'potency_count' ? `${v.potency}P/${v.count}C` : v.value}
+            </span>
+          ))}
           <span className="badge badge-gold"><Coins size={13} /> {partyGold} Gold</span>
           <button type="button" className="btn btn-sm" onClick={restartAdventure}>
             <RotateCcw size={13} /> Restart
@@ -362,7 +556,82 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
         </p>
       </div>
 
-      {/* Party Inventory (usable anytime) */}
+      {/* Playable Map */}
+      {scenario.map && (
+        <div className="card" style={{ overflowX: 'auto' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <MapIcon size={15} color="var(--gold)" /> {scenario.map.name}
+            </strong>
+            <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
+              Click walkable tiles to move Party • Click Chests to loot • Click Enemies to target
+            </span>
+          </div>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: `repeat(${scenario.map.width}, 38px)`,
+              gap: 2,
+            }}
+          >
+            {scenario.map.tiles.map((tile, idx) => {
+              const x = idx % scenario.map!.width;
+              const y = Math.floor(idx / scenario.map!.width);
+              const isParty = partyPos.x === x && partyPos.y === y;
+              const token = scenario.map!.placements.find(
+                (p) => p.x === x && p.y === y && p.kind !== 'hero'
+              );
+              const chestOpened = token?.kind === 'chest' && openedChestIds.includes(token.refId);
+
+              return (
+                <button
+                  key={`${x}_${y}`}
+                  type="button"
+                  onClick={() => handleMapTileClick(x, y)}
+                  title={`(${x},${y}) ${tile}${token ? ` • ${token.label ?? token.kind}` : ''}`}
+                  style={{
+                    width: 38,
+                    height: 38,
+                    padding: 0,
+                    background: TERRAIN_COLORS[tile],
+                    border: isParty ? '2px solid var(--gold)' : '1px solid rgba(255,255,255,0.12)',
+                    borderRadius: 4,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                    fontSize: '0.68rem',
+                    fontWeight: 700,
+                  }}
+                >
+                  {isParty ? (
+                    <span style={{ background: '#059669', color: '#fff', padding: '2px 4px', borderRadius: 4 }}>
+                      YOU
+                    </span>
+                  ) : token && !chestOpened ? (
+                    <span
+                      style={{
+                        background: token.kind === 'enemy' ? '#dc2626' : '#ca8a04',
+                        color: '#fff',
+                        padding: '2px 4px',
+                        borderRadius: 4,
+                      }}
+                    >
+                      {(token.label ?? token.kind).slice(0, 4)}
+                    </span>
+                  ) : tile === 'trap' ? (
+                    <span style={{ color: '#e9d5ff' }}>⚠</span>
+                  ) : tile === 'door' ? (
+                    <span>🚪</span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Party Inventory */}
       {inventory.length > 0 && (
         <div className="card" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
           <strong style={{ fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: 5 }}>
@@ -428,6 +697,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                       }}
                     />
                   </div>
+                  {renderVarBadges(c.localVars)}
                 </div>
               );
             })}
@@ -438,7 +708,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
               <>
                 <h3 style={{ margin: 0 }}>{activeActor.name}'s Turn</h3>
                 <div style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
-                  Click an enemy on the left to target, then auto-execute a skill:
+                  Click an enemy (list or map) to target, then auto-execute a skill:
                 </div>
                 {activeActor.skills.map((skill) => (
                   <div
@@ -490,7 +760,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
         </div>
       )}
 
-      {/* Post-Combat or Exploration: Chest & Story Choices */}
+      {/* Post-Combat or Exploration */}
       {!inCombat && !isDefeat && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {isVictory && (
@@ -508,11 +778,11 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                 <div style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>{sceneChest.description}</div>
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
-                <button type="button" className="btn btn-primary btn-sm" onClick={() => handleSceneChestOpen(false)}>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => openSpecificChest(sceneChest.id, false)}>
                   <Dices size={14} /> {sceneChest.locked ? `Roll d20 (DC ${sceneChest.lockDc ?? 12}) & Open` : 'Open Chest'}
                 </button>
                 {sceneChest.locked && (
-                  <button type="button" className="btn btn-sm" onClick={() => handleSceneChestOpen(true)}>
+                  <button type="button" className="btn btn-sm" onClick={() => openSpecificChest(sceneChest.id, true)}>
                     Force Open
                   </button>
                 )}

@@ -10,10 +10,13 @@ import {
 } from 'lucide-react';
 import type {
   CombatantState,
+  CompareOp,
   ConditionExpr,
   EffectBlock,
   StatKey,
   TargetScope,
+  VarField,
+  VarSubject,
 } from '../types/scenario';
 import {
   blocksToScript,
@@ -56,6 +59,35 @@ function makeDefaultBlock(type: EffectBlock['type']): EffectBlock {
       };
     case 'log':
       return { id: nextBlockId('log'), type: 'log', message: 'Special effect triggered!' };
+    case 'stack_mod':
+      return {
+        id: nextBlockId('stk'),
+        type: 'stack_mod',
+        varName: 'Burn',
+        potencyDelta: 3,
+        countDelta: 2,
+        op: 'add',
+        targetScope: 'target',
+      };
+    case 'var_mod':
+      return {
+        id: nextBlockId('vmod'),
+        type: 'var_mod',
+        varScope: 'global',
+        varName: 'Doom',
+        op: 'add',
+        amount: 1,
+        targetScope: 'self',
+      };
+    case 'var_damage':
+      return {
+        id: nextBlockId('vdmg'),
+        type: 'var_damage',
+        varScope: 'local',
+        varName: 'Burn',
+        field: 'potency',
+        targetScope: 'target',
+      };
   }
 }
 
@@ -169,6 +201,122 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                 />
               )}
 
+              {block.type === 'stack_mod' && (
+                <>
+                  <select
+                    value={block.op}
+                    onChange={(e) => updateAt(idx, { ...block, op: e.target.value as 'add' | 'set' })}
+                  >
+                    <option value="add">add</option>
+                    <option value="set">set</option>
+                  </select>
+                  <input
+                    type="number"
+                    style={{ width: 54 }}
+                    value={block.potencyDelta}
+                    onChange={(e) => updateAt(idx, { ...block, potencyDelta: Number(e.target.value) })}
+                  />
+                  <span style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>potency</span>
+                  <input
+                    type="number"
+                    style={{ width: 54 }}
+                    value={block.countDelta}
+                    onChange={(e) => updateAt(idx, { ...block, countDelta: Number(e.target.value) })}
+                  />
+                  <span style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>count of</span>
+                  <input
+                    style={{ width: 90 }}
+                    value={block.varName}
+                    onChange={(e) => updateAt(idx, { ...block, varName: e.target.value })}
+                  />
+                  <select
+                    value={block.targetScope}
+                    onChange={(e) => updateAt(idx, { ...block, targetScope: e.target.value as TargetScope })}
+                  >
+                    <option value="target">to target</option>
+                    <option value="self">to self</option>
+                    <option value="all_enemies">to all enemies</option>
+                    <option value="all_allies">to all allies</option>
+                  </select>
+                </>
+              )}
+
+              {block.type === 'var_mod' && (
+                <>
+                  <select
+                    value={block.op}
+                    onChange={(e) => updateAt(idx, { ...block, op: e.target.value as 'add' | 'set' })}
+                  >
+                    <option value="add">add</option>
+                    <option value="set">set</option>
+                  </select>
+                  <input
+                    type="number"
+                    style={{ width: 56 }}
+                    value={block.amount}
+                    onChange={(e) => updateAt(idx, { ...block, amount: Number(e.target.value) })}
+                  />
+                  <select
+                    value={block.varScope}
+                    onChange={(e) => updateAt(idx, { ...block, varScope: e.target.value as 'global' | 'local' })}
+                  >
+                    <option value="global">global</option>
+                    <option value="local">local</option>
+                  </select>
+                  <input
+                    style={{ width: 90 }}
+                    value={block.varName}
+                    onChange={(e) => updateAt(idx, { ...block, varName: e.target.value })}
+                  />
+                  {block.varScope === 'local' && (
+                    <select
+                      value={block.targetScope}
+                      onChange={(e) => updateAt(idx, { ...block, targetScope: e.target.value as TargetScope })}
+                    >
+                      <option value="self">on self</option>
+                      <option value="target">on target</option>
+                      <option value="all_enemies">on all enemies</option>
+                      <option value="all_allies">on all allies</option>
+                    </select>
+                  )}
+                </>
+              )}
+
+              {block.type === 'var_damage' && (
+                <>
+                  <select
+                    value={block.varScope}
+                    onChange={(e) => updateAt(idx, { ...block, varScope: e.target.value as 'global' | 'local' })}
+                  >
+                    <option value="local">local</option>
+                    <option value="global">global</option>
+                  </select>
+                  <input
+                    style={{ width: 90 }}
+                    value={block.varName}
+                    onChange={(e) => updateAt(idx, { ...block, varName: e.target.value })}
+                  />
+                  <select
+                    value={block.field}
+                    onChange={(e) => updateAt(idx, { ...block, field: e.target.value as VarField })}
+                  >
+                    <option value="potency">.potency</option>
+                    <option value="count">.count</option>
+                    <option value="value">.value</option>
+                  </select>
+                  <span style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>dmg</span>
+                  <select
+                    value={block.targetScope}
+                    onChange={(e) => updateAt(idx, { ...block, targetScope: e.target.value as TargetScope })}
+                  >
+                    <option value="target">to target</option>
+                    <option value="self">to self</option>
+                    <option value="all_enemies">to all enemies</option>
+                    <option value="all_allies">to all allies</option>
+                  </select>
+                </>
+              )}
+
               {block.type === 'repeat' && (
                 <>
                   <input
@@ -245,14 +393,14 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
 
       {depth === 0 && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-          {(['damage', 'heal', 'shield', 'buff', 'if', 'repeat', 'log'] as EffectBlock['type'][]).map((t) => (
+          {(['damage', 'heal', 'shield', 'buff', 'stack_mod', 'var_mod', 'var_damage', 'if', 'repeat', 'log'] as EffectBlock['type'][]).map((t) => (
             <button
               key={t}
               type="button"
               className="btn btn-sm"
               onClick={() => onChange([...blocks, makeDefaultBlock(t)])}
             >
-              <Plus size={12} /> {t}
+              <Plus size={12} /> {t === 'stack_mod' ? 'stack (pot/cnt)' : t === 'var_mod' ? 'var' : t === 'var_damage' ? 'var dmg' : t}
             </button>
           ))}
         </div>
@@ -274,14 +422,58 @@ const ConditionEditor: React.FC<{
           if (kind === 'hp_below_pct') onChange({ kind, subject: 'target', percent: 50 });
           else if (kind === 'hp_above_pct') onChange({ kind, subject: 'actor', percent: 50 });
           else if (kind === 'coin_toss') onChange({ kind, expected: 'Heads' });
-          else onChange({ kind, sides: 20, threshold: 12 });
+          else if (kind === 'dice_gte') onChange({ kind, sides: 20, threshold: 12 });
+          else onChange({ kind: 'var_cmp', subject: 'target', varName: 'Burn', field: 'count', op: '>', value: 0 });
         }}
       >
         <option value="hp_below_pct">HP &lt; %</option>
         <option value="hp_above_pct">HP &gt; %</option>
+        <option value="var_cmp">Variable Check</option>
         <option value="coin_toss">Coin Toss ==</option>
         <option value="dice_gte">Dice Roll &gt;=</option>
       </select>
+
+      {condition.kind === 'var_cmp' && (
+        <>
+          <select
+            value={condition.subject}
+            onChange={(e) => onChange({ ...condition, subject: e.target.value as VarSubject })}
+          >
+            <option value="target">target</option>
+            <option value="actor">actor</option>
+            <option value="global">global</option>
+          </select>
+          <input
+            style={{ width: 80 }}
+            value={condition.varName}
+            onChange={(e) => onChange({ ...condition, varName: e.target.value })}
+          />
+          <select
+            value={condition.field}
+            onChange={(e) => onChange({ ...condition, field: e.target.value as VarField })}
+          >
+            <option value="potency">.potency</option>
+            <option value="count">.count</option>
+            <option value="value">.value</option>
+          </select>
+          <select
+            value={condition.op}
+            onChange={(e) => onChange({ ...condition, op: e.target.value as CompareOp })}
+          >
+            <option value=">">&gt;</option>
+            <option value=">=">&gt;=</option>
+            <option value="<">&lt;</option>
+            <option value="<=">&lt;=</option>
+            <option value="==">==</option>
+          </select>
+          <input
+            type="number"
+            style={{ width: 54 }}
+            value={condition.value}
+            onChange={(e) => onChange({ ...condition, value: Number(e.target.value) })}
+          />
+        </>
+      )}
 
       {(condition.kind === 'hp_below_pct' || condition.kind === 'hp_above_pct') && (
         <>

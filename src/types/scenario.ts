@@ -2,17 +2,92 @@ export type TargetScope = 'target' | 'self' | 'all_enemies' | 'all_allies';
 
 export type StatKey = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha' | 'ac';
 
+export type TerrainType = 'grass' | 'stone' | 'wall' | 'water' | 'lava' | 'door' | 'trap';
+
+export interface MapPlacement {
+  id: string;
+  kind: 'hero' | 'enemy' | 'chest' | 'portal';
+  refId: string;
+  x: number;
+  y: number;
+  label?: string;
+}
+
+export interface ScenarioMap {
+  name: string;
+  width: number;
+  height: number;
+  tiles: TerrainType[];
+  placements: MapPlacement[];
+}
+
+export interface VariableDef {
+  id: string;
+  name: string;
+  scope: 'global' | 'local';
+  mode: 'single' | 'potency_count';
+  initialValue?: number;
+  initialPotency?: number;
+  initialCount?: number;
+  description?: string;
+}
+
+export interface VariableState {
+  mode: 'single' | 'potency_count';
+  value: number;
+  potency: number;
+  count: number;
+}
+
+export type VarSubject = 'global' | 'actor' | 'target';
+export type VarField = 'value' | 'potency' | 'count';
+export type CompareOp = '>=' | '>' | '<=' | '<' | '==';
+
 export type ConditionExpr =
   | { kind: 'hp_below_pct'; subject: 'actor' | 'target'; percent: number }
   | { kind: 'hp_above_pct'; subject: 'actor' | 'target'; percent: number }
   | { kind: 'coin_toss'; expected: 'Heads' | 'Tails' }
-  | { kind: 'dice_gte'; sides: number; threshold: number };
+  | { kind: 'dice_gte'; sides: number; threshold: number }
+  | {
+      kind: 'var_cmp';
+      subject: VarSubject;
+      varName: string;
+      field: VarField;
+      op: CompareOp;
+      value: number;
+    };
 
 export type EffectBlock =
   | { id: string; type: 'damage'; min: number; max: number; scope: TargetScope }
   | { id: string; type: 'heal'; min: number; max: number; scope: TargetScope }
   | { id: string; type: 'shield'; min: number; max: number; scope: TargetScope }
   | { id: string; type: 'buff'; stat: StatKey; amount: number; turns: number; scope: TargetScope }
+  | {
+      id: string;
+      type: 'var_mod';
+      varScope: 'global' | 'local';
+      varName: string;
+      op: 'add' | 'set';
+      amount: number;
+      targetScope: TargetScope;
+    }
+  | {
+      id: string;
+      type: 'stack_mod';
+      varName: string;
+      potencyDelta: number;
+      countDelta: number;
+      op: 'add' | 'set';
+      targetScope: TargetScope;
+    }
+  | {
+      id: string;
+      type: 'var_damage';
+      varScope: 'global' | 'local';
+      varName: string;
+      field: VarField;
+      targetScope: TargetScope;
+    }
   | { id: string; type: 'repeat'; times: number; children: EffectBlock[] }
   | { id: string; type: 'if'; condition: ConditionExpr; thenBlocks: EffectBlock[]; elseBlocks: EffectBlock[] }
   | { id: string; type: 'log'; message: string };
@@ -45,6 +120,8 @@ export interface Character {
   stats: AbilityStats;
   backstory: string;
   skills: Skill[];
+  onTurnStart?: EffectBlock[];
+  onTurnEnd?: EffectBlock[];
 }
 
 export interface Enemy {
@@ -56,6 +133,8 @@ export interface Enemy {
   initiativeBonus: number;
   description: string;
   combatSkills: Skill[];
+  onTurnStart?: EffectBlock[];
+  onTurnEnd?: EffectBlock[];
 }
 
 export type ItemType = 'weapon' | 'armor' | 'consumable' | 'treasure' | 'quest';
@@ -69,7 +148,7 @@ export interface LootItem {
   description: string;
   quantityMin: number;
   quantityMax: number;
-  dropChance: number; // 0-100
+  dropChance: number;
   useBlocks?: EffectBlock[];
 }
 
@@ -81,14 +160,6 @@ export interface Chest {
   lockDc?: number;
   goldRange: { min: number; max: number };
   items: LootItem[];
-}
-
-export interface ScenarioMeta {
-  id: string;
-  name: string;
-  author: string;
-  version: string;
-  summary: string;
 }
 
 export interface SceneChoice {
@@ -113,6 +184,14 @@ export interface SceneNode {
   choices: SceneChoice[];
 }
 
+export interface ScenarioMeta {
+  id: string;
+  name: string;
+  author: string;
+  version: string;
+  summary: string;
+}
+
 export interface Scenario {
   meta: ScenarioMeta;
   worldMarkdown: string;
@@ -120,6 +199,10 @@ export interface Scenario {
   enemies: Enemy[];
   chests: Chest[];
   scenes?: SceneNode[];
+  map?: ScenarioMap;
+  variables?: VariableDef[];
+  globalTurnStart?: EffectBlock[];
+  globalTurnEnd?: EffectBlock[];
 }
 
 export interface CombatantBuff {
@@ -140,6 +223,9 @@ export interface CombatantState {
   initiative: number;
   buffs: CombatantBuff[];
   skills: Skill[];
+  onTurnStart?: EffectBlock[];
+  onTurnEnd?: EffectBlock[];
+  localVars?: Record<string, VariableState>;
 }
 
 export interface AwardedItem {

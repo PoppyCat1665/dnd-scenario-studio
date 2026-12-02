@@ -1,14 +1,32 @@
 import type {
   CombatantState,
+  CompareOp,
   ConditionExpr,
   EffectBlock,
   TargetScope,
+  VariableState,
 } from '../types/scenario';
 import { randomInt, rollDice, tossCoin } from './dice';
 
 export interface ScriptExecutionResult {
   updatedCombatants: CombatantState[];
+  updatedGlobalVars: Record<string, VariableState>;
   logs: string[];
+}
+
+function getVarEntry(map: Record<string, VariableState> | undefined, name: string, mode: 'single' | 'potency_count' = 'single'): VariableState {
+  if (map && map[name]) return { ...map[name] };
+  return { mode, value: 0, potency: 0, count: 0 };
+}
+
+function compareNum(actual: number, op: CompareOp, target: number): boolean {
+  switch (op) {
+    case '>=': return actual >= target;
+    case '>': return actual > target;
+    case '<=': return actual <= target;
+    case '<': return actual < target;
+    case '==': return actual === target;
+  }
 }
 
 function resolveTargets(
@@ -33,6 +51,7 @@ function evaluateCondition(
   cond: ConditionExpr,
   actor: CombatantState,
   primaryTarget: CombatantState | undefined,
+  globalVars: Record<string, VariableState>,
   logs: string[],
   rng: () => number
 ): boolean {
@@ -63,6 +82,21 @@ function evaluateCondition(
       logs.push(`Luck Roll d${cond.sides}: ${roll.total} >= ${cond.threshold} -> ${pass ? 'TRUE' : 'FALSE'}`);
       return pass;
     }
+    case 'var_cmp': {
+      const source =
+        cond.subject === 'global'
+          ? globalVars
+          : cond.subject === 'actor'
+          ? actor.localVars
+          : (primaryTarget ?? actor).localVars;
+      const entry = getVarEntry(source, cond.varName);
+      const actual = entry[cond.field];
+      const pass = compareNum(actual, cond.op, cond.value);
+      logs.push(
+        `Var ${cond.subject}.${cond.varName}.${cond.field} (${actual}) ${cond.op} ${cond.value} -> ${pass ? 'TRUE' : 'FALSE'}`
+      );
+      return pass;
+    }
   }
 }
 
@@ -71,18 +105,41 @@ export function executeEffectBlocks(
   actorInstanceId: string,
   primaryTargetId: string | undefined,
   combatants: CombatantState[],
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  initialGlobalVars: Record<string, VariableState> = {}
 ): ScriptExecutionResult {
   const stateMap = new Map<string, CombatantState>(
     combatants.map((c) => [
       c.instanceId,
-      { ...c, buffs: c.buffs.map((b) => ({ ...b })) },
+      {
+        ...c,
+        buffs: c.buffs.map((b) => ({ ...b })),
+        localVars: c.localVars ? { ...c.localVars } : {},
+      },
     ])
   );
+  const globalVars: Record<string, VariableState> = {};
+  for (const [k, v] of Object.entries(initialGlobalVars)) {
+    globalVars[k] = { ...v };
+  }
   const logs: string[] = [];
 
   const getActor = () => stateMap.get(actorInstanceId)!;
   const getTarget = () => (primaryTargetId ? stateMap.get(primaryTargetId) : undefined);
+
+  const applyDamage = (t: CombatantState, raw: number, label: string) => {
+    const safeDmg = Math.max(0, raw);
+    let remaining = safeDmg;
+    const absorbed = Math.min(t.shield, remaining);
+    t.shield -= absorbed;
+    remaining -= absorbed;
+    t.currentHp = Math.max(0, t.currentHp - remaining);
+    logs.push(
+      `${t.name} takes ${safeDmg} damage (${label})${
+        absorbed > 0 ? ` [${absorbed} absorbed by shield]` : ''
+      } -> ${t.currentHp}/${t.maxHp} HP`
+    );
+  };
 
   const runBlocks = (list: EffectBlock[]) => {
     for (const block of list) {
@@ -95,16 +152,19 @@ export function executeEffectBlocks(
           const targets = resolveTargets(block.scope, actor, target, allList);
           for (const t of targets) {
             const raw = randomInt(block.min, block.max, rng);
-            let remaining = raw;
-            const absorbed = Math.min(t.shield, remaining);
-            t.shield -= absorbed;
-            remaining -= absorbed;
-            t.currentHp = Math.max(0, t.currentHp - remaining);
-            logs.push(
-              `${t.name} takes ${raw} damage (range ${block.min}–${block.max})${
-                absorbed > 0 ? ` [${absorbed} absorbed by shield]` : ''
-              } -> ${t.currentHp}/${t.maxHp} HP`
-            );
+            applyDamage(t, raw, `range ${block.min}–${block.max}`);
+          }
+          break;
+        }
+        case 'var_damage': {
+          const targets = resolveTargets(block.targetScope, actor, target, allList);
+          for (const t of targets) {
+            const source = block.varScope === 'global' ? globalVars : t.localVars;
+            const entry = getVarEntry(source, block.varName);
+            const raw = entry[block.field];
+            if (raw > 0) {
+              applyDamage(t, raw, `${block.varScope} ${block.varName}.${block.field}`);
+            }
           }
           break;
         }
@@ -144,6 +204,45 @@ export function executeEffectBlocks(
           }
           break;
         }
+        case 'var_mod': {
+          if (block.varScope === 'global') {
+            const cur = getVarEntry(globalVars, block.varName, 'single');
+            cur.value = block.op === 'add' ? cur.value + block.amount : block.amount;
+            globalVars[block.varName] = cur;
+            logs.push(`Global ${block.varName} = ${cur.value}`);
+          } else {
+            const targets = resolveTargets(block.targetScope, actor, target, allList);
+            for (const t of targets) {
+              t.localVars = t.localVars ?? {};
+              const cur = getVarEntry(t.localVars, block.varName, 'single');
+              cur.value = block.op === 'add' ? cur.value + block.amount : block.amount;
+              t.localVars[block.varName] = cur;
+              logs.push(`${t.name}'s ${block.varName} = ${cur.value}`);
+            }
+          }
+          break;
+        }
+        case 'stack_mod': {
+          const targets = resolveTargets(block.targetScope, actor, target, allList);
+          for (const t of targets) {
+            t.localVars = t.localVars ?? {};
+            const cur = getVarEntry(t.localVars, block.varName, 'potency_count');
+            cur.mode = 'potency_count';
+            if (block.op === 'add') {
+              cur.potency = Math.max(0, cur.potency + block.potencyDelta);
+              cur.count = Math.max(0, cur.count + block.countDelta);
+            } else {
+              cur.potency = Math.max(0, block.potencyDelta);
+              cur.count = Math.max(0, block.countDelta);
+            }
+            if (cur.count === 0) cur.potency = 0;
+            t.localVars[block.varName] = cur;
+            logs.push(
+              `${t.name} ${block.varName}: ${cur.potency} Potency / ${cur.count} Count`
+            );
+          }
+          break;
+        }
         case 'log': {
           logs.push(block.message);
           break;
@@ -155,7 +254,7 @@ export function executeEffectBlocks(
           break;
         }
         case 'if': {
-          const pass = evaluateCondition(block.condition, actor, target, logs, rng);
+          const pass = evaluateCondition(block.condition, actor, target, globalVars, logs, rng);
           runBlocks(pass ? block.thenBlocks : block.elseBlocks);
           break;
         }
@@ -167,6 +266,7 @@ export function executeEffectBlocks(
 
   return {
     updatedCombatants: Array.from(stateMap.values()),
+    updatedGlobalVars: globalVars,
     logs,
   };
 }

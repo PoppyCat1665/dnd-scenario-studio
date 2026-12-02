@@ -1,4 +1,15 @@
-import type { Scenario } from '../types/scenario';
+import type { Scenario, TerrainType } from '../types/scenario';
+
+const STARTER_TILES: TerrainType[] = [
+  'grass', 'grass', 'water', 'water', 'wall', 'wall', 'wall', 'wall', 'wall', 'wall', 'grass', 'grass',
+  'grass', 'grass', 'water', 'grass', 'wall', 'stone', 'stone', 'stone', 'stone', 'wall', 'grass', 'grass',
+  'grass', 'grass', 'grass', 'grass', 'door', 'stone', 'stone', 'trap', 'stone', 'wall', 'grass', 'grass',
+  'grass', 'grass', 'grass', 'grass', 'wall', 'stone', 'stone', 'stone', 'stone', 'wall', 'grass', 'grass',
+  'grass', 'grass', 'grass', 'grass', 'wall', 'stone', 'stone', 'stone', 'stone', 'door', 'stone', 'grass',
+  'grass', 'grass', 'water', 'grass', 'wall', 'stone', 'stone', 'stone', 'stone', 'wall', 'grass', 'grass',
+  'grass', 'grass', 'water', 'water', 'wall', 'wall', 'wall', 'wall', 'wall', 'wall', 'grass', 'grass',
+  'grass', 'grass', 'grass', 'grass', 'grass', 'grass', 'grass', 'grass', 'grass', 'grass', 'grass', 'grass',
+];
 
 export const STARTER_SCENARIO: Scenario = {
   meta: {
@@ -259,6 +270,59 @@ Eldervale is a misty frontier valley bordered by the **Ashen Spine Mountains**. 
           nextSceneId: 'scene_outskirts',
         },
       ],
+    },
+  ],
+  map: {
+    name: 'Sunken Watchtower',
+    width: 12,
+    height: 8,
+    tiles: STARTER_TILES,
+    placements: [
+      { id: 'p_kael', kind: 'hero', refId: 'char_kael', x: 2, y: 3, label: 'Kaelen' },
+      { id: 'p_lyra', kind: 'hero', refId: 'char_lyra', x: 1, y: 4, label: 'Lyra' },
+      { id: 'p_raider', kind: 'enemy', refId: 'en_raider', x: 6, y: 2, label: 'Raider' },
+      { id: 'p_shaman', kind: 'enemy', refId: 'en_shaman', x: 8, y: 4, label: 'Shaman' },
+      { id: 'p_chest', kind: 'chest', refId: 'chest_watchtower', x: 8, y: 1, label: 'Iron Chest' },
+    ],
+  },
+  variables: [
+    {
+      id: 'var_burn',
+      name: 'Burn',
+      scope: 'local',
+      mode: 'potency_count',
+      initialPotency: 0,
+      initialCount: 0,
+      description: 'Deals Potency damage at Turn End, then Count decreases by 1.',
+    },
+    {
+      id: 'var_charge',
+      name: 'Charge',
+      scope: 'local',
+      mode: 'single',
+      initialValue: 0,
+      description: 'Personal resource stack built by skills or turn hooks.',
+    },
+    {
+      id: 'var_doom',
+      name: 'Doom',
+      scope: 'global',
+      mode: 'single',
+      initialValue: 0,
+      description: 'Global scenario tension counter.',
+    },
+  ],
+  globalTurnStart: [],
+  globalTurnEnd: [
+    {
+      id: 'hk_burn_tick',
+      type: 'if',
+      condition: { kind: 'var_cmp', subject: 'actor', varName: 'Burn', field: 'count', op: '>', value: 0 },
+      thenBlocks: [
+        { id: 'hk_burn_dmg', type: 'var_damage', varScope: 'local', varName: 'Burn', field: 'potency', targetScope: 'self' },
+        { id: 'hk_burn_dec', type: 'stack_mod', varName: 'Burn', potencyDelta: 0, countDelta: -1, op: 'add', targetScope: 'self' },
+      ],
+      elseBlocks: [],
     },
   ],
 };

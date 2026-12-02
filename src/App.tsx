@@ -3,7 +3,9 @@ import {
   BookOpen,
   Compass,
   Download,
+  Flame,
   FolderOpen,
+  Map as MapIcon,
   Package,
   RotateCcw,
   Swords,
@@ -14,15 +16,17 @@ import type { AwardedItem, Scenario, SessionLogEntry } from './types/scenario';
 import { STARTER_SCENARIO } from './data/starterScenario';
 import { exportScenarioZip, importScenarioFolder, importScenarioZip } from './engine/scenarioIO';
 import { PlayAdventure } from './components/PlayAdventure';
+import { MapEditor } from './components/MapEditor';
+import { VariablesEditor } from './components/VariablesEditor';
 import { WorldEditor } from './components/WorldEditor';
 import { EntityCreator } from './components/EntityCreator';
 import { ChestManager } from './components/ChestManager';
 import { EncounterRunner } from './components/EncounterRunner';
 import { DiceTray } from './components/DiceTray';
 
-const STORAGE_KEY = 'dnd_scenario_studio_v2';
+const STORAGE_KEY = 'dnd_scenario_studio_v3';
 
-type ActiveTab = 'play' | 'encounter' | 'creator' | 'chests' | 'world';
+type ActiveTab = 'play' | 'map' | 'variables' | 'encounter' | 'creator' | 'chests' | 'world';
 
 export function App() {
   const [scenario, setScenario] = useState<Scenario>(() => {
@@ -189,6 +193,20 @@ export function App() {
             </button>
             <button
               type="button"
+              className={`tab-btn ${tab === 'map' ? 'active' : ''}`}
+              onClick={() => setTab('map')}
+            >
+              <MapIcon size={15} /> Map Editor
+            </button>
+            <button
+              type="button"
+              className={`tab-btn ${tab === 'variables' ? 'active' : ''}`}
+              onClick={() => setTab('variables')}
+            >
+              <Flame size={15} /> Variables &amp; Hooks
+            </button>
+            <button
+              type="button"
               className={`tab-btn ${tab === 'encounter' ? 'active' : ''}`}
               onClick={() => setTab('encounter')}
             >
@@ -225,6 +243,35 @@ export function App() {
               onAwardLoot={handleAwardLoot}
               onConsumeItem={handleConsumeItem}
               onLog={addLog}
+            />
+          )}
+
+          {tab === 'map' && (
+            <MapEditor
+              map={
+                scenario.map ?? {
+                  name: 'Custom Map',
+                  width: 10,
+                  height: 8,
+                  tiles: Array(80).fill('stone'),
+                  placements: [],
+                }
+              }
+              characters={scenario.characters}
+              enemies={scenario.enemies}
+              chests={scenario.chests}
+              onChange={(map) => setScenario((s) => ({ ...s, map }))}
+            />
+          )}
+
+          {tab === 'variables' && (
+            <VariablesEditor
+              variables={scenario.variables ?? []}
+              globalTurnStart={scenario.globalTurnStart ?? []}
+              globalTurnEnd={scenario.globalTurnEnd ?? []}
+              onChangeVariables={(variables) => setScenario((s) => ({ ...s, variables }))}
+              onChangeGlobalTurnStart={(globalTurnStart) => setScenario((s) => ({ ...s, globalTurnStart }))}
+              onChangeGlobalTurnEnd={(globalTurnEnd) => setScenario((s) => ({ ...s, globalTurnEnd }))}
             />
           )}
 
