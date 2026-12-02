@@ -10,7 +10,6 @@ import {
   Heart,
   Map as MapIcon,
   RotateCcw,
-  Skull,
   Sparkles,
   Swords,
   Trophy,
