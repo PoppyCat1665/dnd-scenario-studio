@@ -1,5 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   Coins,
   Compass,
   Dices,
@@ -404,33 +408,25 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     });
   };
 
-  const handleMapTileClick = (x: number, y: number) => {
+  const movePartyBy = (dx: number, dy: number) => {
     const map = scenario.map;
     if (!map) return;
-    const tile = map.tiles[y * map.width + x];
-    const token = map.placements.find((p) => p.x === x && p.y === y);
+    const nx = partyPos.x + dx;
+    const ny = partyPos.y + dy;
+    if (nx < 0 || nx >= map.width || ny < 0 || ny >= map.height) return;
 
-    // Clicking an enemy token in combat targets it
-    if (token && token.kind === 'enemy' && inCombat) {
-      const match = livingEnemies.find((e) => e.sourceId === token.refId);
-      if (match) {
-        setSelectedTargetId(match.instanceId);
-        setBanner(`Targeted ${match.name} on the map!`);
-        return;
-      }
-    }
-
+    const tile = map.tiles[ny * map.width + nx];
     if (tile === 'wall' || tile === 'water') {
       setBanner(`Blocked by ${tile}.`);
       return;
     }
 
-    setPartyPos({ x, y });
+    setPartyPos({ x: nx, y: ny });
 
     if (tile === 'trap') {
       const roll = rollDice(20, 1, 0, 'normal', 12);
       if (roll.success) {
-        setBanner(`Trap triggered at (${x},${y}) — Luck Roll ${roll.total} (DC 12) dodged it!`);
+        setBanner(`Trap at (${nx},${ny}) — Luck Roll ${roll.total} (DC 12) dodged it!`);
         onLog({
           category: 'dice_luck',
           title: `Trap Dodge (d20 vs DC 12)`,
@@ -438,7 +434,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
         });
       } else {
         const dmg = randomInt(3, 5);
-        setBanner(`Trap hit at (${x},${y})! Luck Roll ${roll.total} failed — Party takes ${dmg} damage.`);
+        setBanner(`Trap hit at (${nx},${ny})! Luck Roll ${roll.total} failed — Party takes ${dmg} damage.`);
         const hitFirst = (list: CombatantState[]) => {
           let applied = false;
           return list.map((c) => {
@@ -459,8 +455,48 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
       }
     }
 
+    const token = map.placements.find((p) => p.x === nx && p.y === ny);
     if (token && token.kind === 'chest' && !openedChestIds.includes(token.refId)) {
       openSpecificChest(token.refId, false);
+    }
+  };
+
+  // WASD / Arrow Key movement
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      if (e.key === 'w' || e.key === 'W' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        movePartyBy(0, -1);
+      } else if (e.key === 's' || e.key === 'S' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        movePartyBy(0, 1);
+      } else if (e.key === 'a' || e.key === 'A' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        movePartyBy(-1, 0);
+      } else if (e.key === 'd' || e.key === 'D' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        movePartyBy(1, 0);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  const handleMapTileClick = (x: number, y: number) => {
+    const map = scenario.map;
+    if (!map) return;
+    const token = map.placements.find((p) => p.x === x && p.y === y);
+
+    // Clicking an enemy token in combat targets it
+    if (token && token.kind === 'enemy' && inCombat) {
+      const match = livingEnemies.find((e) => e.sourceId === token.refId);
+      if (match) {
+        setSelectedTargetId(match.instanceId);
+        setBanner(`Targeted ${match.name} on the map!`);
+      }
     }
   };
 
@@ -559,13 +595,19 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
       {/* Playable Map */}
       {scenario.map && (
         <div className="card" style={{ overflowX: 'auto' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 }}>
             <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <MapIcon size={15} color="var(--gold)" /> {scenario.map.name}
             </strong>
-            <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
-              Click walkable tiles to move Party • Click Chests to loot • Click Enemies to target
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
+                Use WASD / Arrow Keys to move • Click Enemies to target
+              </span>
+              <button type="button" className="btn btn-sm" onClick={() => movePartyBy(0, -1)} title="Move North (W)"><ArrowUp size={13} /></button>
+              <button type="button" className="btn btn-sm" onClick={() => movePartyBy(-1, 0)} title="Move West (A)"><ArrowLeft size={13} /></button>
+              <button type="button" className="btn btn-sm" onClick={() => movePartyBy(0, 1)} title="Move South (S)"><ArrowDown size={13} /></button>
+              <button type="button" className="btn btn-sm" onClick={() => movePartyBy(1, 0)} title="Move East (D)"><ArrowRight size={13} /></button>
+            </div>
           </div>
           <div
             style={{

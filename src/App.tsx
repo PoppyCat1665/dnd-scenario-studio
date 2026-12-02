@@ -7,6 +7,7 @@ import {
   FolderOpen,
   Map as MapIcon,
   Package,
+  Play,
   RotateCcw,
   Swords,
   Upload,
@@ -16,6 +17,7 @@ import type { AwardedItem, Scenario, SessionLogEntry } from './types/scenario';
 import { STARTER_SCENARIO } from './data/starterScenario';
 import { exportScenarioZip, importScenarioFolder, importScenarioZip } from './engine/scenarioIO';
 import { PlayAdventure } from './components/PlayAdventure';
+import { PlayerWindow } from './components/PlayerWindow';
 import { MapEditor } from './components/MapEditor';
 import { VariablesEditor } from './components/VariablesEditor';
 import { WorldEditor } from './components/WorldEditor';
@@ -39,6 +41,10 @@ export function App() {
     return STARTER_SCENARIO;
   });
 
+  const [isPlayerMode, setIsPlayerMode] = useState<boolean>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('mode') === 'play';
+  });
   const [tab, setTab] = useState<ActiveTab>('play');
   const [logs, setLogs] = useState<SessionLogEntry[]>([]);
   const [partyGold, setPartyGold] = useState(25);
@@ -139,6 +145,47 @@ export function App() {
     setStatusMsg('Reset to starter scenario "Shadow over Eldervale".');
   };
 
+  const handleStartScenario = () => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(scenario));
+    } catch {
+      // ignore
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set('mode', 'play');
+    const win = window.open(url.toString(), '_blank');
+    if (!win) {
+      // Fallback if popup blocker prevents opening new window
+      setIsPlayerMode(true);
+    }
+  };
+
+  const handleExitPlayerMode = () => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('mode') === 'play') {
+      url.searchParams.delete('mode');
+      window.location.href = url.toString();
+    } else {
+      setIsPlayerMode(false);
+    }
+  };
+
+  if (isPlayerMode) {
+    return (
+      <PlayerWindow
+        scenario={scenario}
+        partyGold={partyGold}
+        inventory={inventory}
+        logs={logs}
+        onAwardLoot={handleAwardLoot}
+        onConsumeItem={handleConsumeItem}
+        onLog={addLog}
+        onClearLogs={() => setLogs([])}
+        onExitToStudio={handleExitPlayerMode}
+      />
+    );
+  }
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -166,13 +213,16 @@ export function App() {
             style={{ display: 'none' }}
             onChange={handleImportFolder}
           />
+          <button type="button" className="btn btn-sm btn-primary" onClick={handleStartScenario}>
+            <Play size={14} /> Start Scenario
+          </button>
           <button type="button" className="btn btn-sm" onClick={() => folderInputRef.current?.click()}>
             <FolderOpen size={14} /> Import Folder
           </button>
           <button type="button" className="btn btn-sm" onClick={() => zipInputRef.current?.click()}>
             <Upload size={14} /> Import ZIP
           </button>
-          <button type="button" className="btn btn-sm btn-primary" onClick={() => exportScenarioZip(scenario)}>
+          <button type="button" className="btn btn-sm" onClick={() => exportScenarioZip(scenario)}>
             <Download size={14} /> Export Scenario ZIP
           </button>
           <button type="button" className="btn btn-sm" onClick={handleReset} title="Reset to starter scenario">
