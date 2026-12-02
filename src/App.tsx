@@ -26,7 +26,7 @@ import { ChestManager } from './components/ChestManager';
 import { EncounterRunner } from './components/EncounterRunner';
 import { DiceTray } from './components/DiceTray';
 
-const STORAGE_KEY = 'dnd_scenario_studio_v3';
+const STORAGE_KEY = 'dnd_scenario_studio_v4';
 
 type ActiveTab = 'play' | 'map' | 'variables' | 'encounter' | 'creator' | 'chests' | 'world';
 
@@ -298,19 +298,26 @@ export function App() {
 
           {tab === 'map' && (
             <MapEditor
-              map={
-                scenario.map ?? {
-                  name: 'Custom Map',
-                  width: 10,
-                  height: 8,
-                  tiles: Array(80).fill('stone'),
-                  placements: [],
-                }
+              maps={
+                scenario.maps && scenario.maps.length > 0
+                  ? scenario.maps
+                  : scenario.map
+                  ? [scenario.map]
+                  : [
+                      {
+                        id: 'map_default',
+                        name: 'Main Area',
+                        width: 10,
+                        height: 8,
+                        tiles: Array(80).fill('stone'),
+                        placements: [],
+                      },
+                    ]
               }
               characters={scenario.characters}
               enemies={scenario.enemies}
               chests={scenario.chests}
-              onChange={(map) => setScenario((s) => ({ ...s, map }))}
+              onChangeMaps={(maps) => setScenario((s) => ({ ...s, maps }))}
             />
           )}
 

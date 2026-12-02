@@ -22,7 +22,7 @@ describe('loot & scenarioIO', () => {
     expect(reimported.characters).toHaveLength(STARTER_SCENARIO.characters.length);
     expect(reimported.enemies).toHaveLength(STARTER_SCENARIO.enemies.length);
     expect(reimported.chests).toHaveLength(STARTER_SCENARIO.chests.length);
-    expect(reimported.map?.name).toBe(STARTER_SCENARIO.map?.name);
+    expect(reimported.maps).toHaveLength(STARTER_SCENARIO.maps!.length);
     expect(reimported.variables).toHaveLength(STARTER_SCENARIO.variables!.length);
   });
 });

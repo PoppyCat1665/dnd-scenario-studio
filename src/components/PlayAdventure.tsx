@@ -32,7 +32,6 @@ import { executeEffectBlocks } from '../engine/scriptRunner';
 import { summarizeOutcomeRange } from '../engine/scriptCodec';
 import { randomInt, rollDice, tossCoin } from '../engine/dice';
 import { openChest } from '../engine/loot';
-import { TERRAIN_COLORS } from './MapEditor';
 
 interface PlayAdventureProps {
   scenario: Scenario;
@@ -134,6 +133,15 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
           },
         ];
 
+  const maps = scenario.maps && scenario.maps.length > 0
+    ? scenario.maps
+    : scenario.map
+    ? [scenario.map]
+    : [];
+
+  const [currentMapId, setCurrentMapId] = useState<string>(maps[0]?.id ?? '');
+  const activeMap = maps.find((m) => m.id === currentMapId) ?? maps[0];
+
   const [currentSceneId, setCurrentSceneId] = useState<string>(scenes[0].id);
   const [heroes, setHeroes] = useState<CombatantState[]>(() => buildHeroCombatants(scenario));
   const [globalVars, setGlobalVars] = useState<Record<string, VariableState>>(() =>
@@ -145,8 +153,8 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
   const [openedChestIds, setOpenedChestIds] = useState<string[]>([]);
   const [banner, setBanner] = useState<string | null>(null);
   const [partyPos, setPartyPos] = useState<{ x: number; y: number }>(() => {
-    const heroPlc = scenario.map?.placements.find((p) => p.kind === 'hero');
-    return heroPlc ? { x: heroPlc.x, y: heroPlc.y } : { x: 1, y: 3 };
+    const heroPlc = activeMap?.placements.find((p) => p.kind === 'hero');
+    return heroPlc ? { x: heroPlc.x, y: heroPlc.y } : { x: 1, y: 2 };
   });
 
   const currentScene = scenes.find((s) => s.id === currentSceneId) ?? scenes[0];
@@ -408,8 +416,25 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     });
   };
 
+  const switchMapArea = (targetMapId: string, entryX?: number, entryY?: number) => {
+    const targetMap = maps.find((m) => m.id === targetMapId);
+    if (!targetMap) return;
+    setCurrentMapId(targetMap.id);
+    const heroPlc = targetMap.placements.find((p) => p.kind === 'hero');
+    setPartyPos({
+      x: entryX ?? heroPlc?.x ?? 1,
+      y: entryY ?? heroPlc?.y ?? Math.floor(targetMap.height / 2),
+    });
+    setBanner(`Entered area: ${targetMap.name}`);
+    onLog({
+      category: 'system',
+      title: `Entered Map Area: ${targetMap.name}`,
+      details: [`Moved to ${targetMap.name}.`],
+    });
+  };
+
   const movePartyBy = (dx: number, dy: number) => {
-    const map = scenario.map;
+    const map = activeMap;
     if (!map) return;
     const nx = partyPos.x + dx;
     const ny = partyPos.y + dy;
@@ -458,6 +483,8 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     const token = map.placements.find((p) => p.x === nx && p.y === ny);
     if (token && token.kind === 'chest' && !openedChestIds.includes(token.refId)) {
       openSpecificChest(token.refId, false);
+    } else if (token && token.kind === 'portal') {
+      switchMapArea(token.refId, token.targetX, token.targetY);
     }
   };
 
@@ -486,7 +513,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
   });
 
   const handleMapTileClick = (x: number, y: number) => {
-    const map = scenario.map;
+    const map = activeMap;
     if (!map) return;
     const token = map.placements.find((p) => p.x === x && p.y === y);
 
@@ -592,16 +619,30 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
         </p>
       </div>
 
-      {/* Playable Map */}
-      {scenario.map && (
+      {/* Seamless 2D Game World Map (No Grid Lines) */}
+      {activeMap && (
         <div className="card" style={{ overflowX: 'auto' }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-            <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <MapIcon size={15} color="var(--gold)" /> {scenario.map.name}
-            </strong>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+              <MapIcon size={15} color="var(--gold)" />
+              <strong>{activeMap.name}</strong>
+              {maps.length > 1 && (
+                <select
+                  value={activeMap.id}
+                  onChange={(e) => switchMapArea(e.target.value)}
+                  style={{ fontSize: '0.8rem', padding: '3px 8px' }}
+                >
+                  {maps.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      Area: {m.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
-                Use WASD / Arrow Keys to move • Click Enemies to target
+                WASD / Arrows to walk • Walk into portals/chests
               </span>
               <button type="button" className="btn btn-sm" onClick={() => movePartyBy(0, -1)} title="Move North (W)"><ArrowUp size={13} /></button>
               <button type="button" className="btn btn-sm" onClick={() => movePartyBy(-1, 0)} title="Move West (A)"><ArrowLeft size={13} /></button>
@@ -609,66 +650,134 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
               <button type="button" className="btn btn-sm" onClick={() => movePartyBy(1, 0)} title="Move East (D)"><ArrowRight size={13} /></button>
             </div>
           </div>
+
           <div
             style={{
-              display: 'grid',
-              gridTemplateColumns: `repeat(${scenario.map.width}, 38px)`,
-              gap: 2,
+              position: 'relative',
+              width: activeMap.width * 44,
+              height: activeMap.height * 44,
+              borderRadius: 10,
+              overflow: 'hidden',
+              boxShadow: 'inset 0 0 28px rgba(0,0,0,0.65)',
+              border: '2px solid var(--border)',
             }}
           >
-            {scenario.map.tiles.map((tile, idx) => {
-              const x = idx % scenario.map!.width;
-              const y = Math.floor(idx / scenario.map!.width);
-              const isParty = partyPos.x === x && partyPos.y === y;
-              const token = scenario.map!.placements.find(
-                (p) => p.x === x && p.y === y && p.kind !== 'hero'
-              );
-              const chestOpened = token?.kind === 'chest' && openedChestIds.includes(token.refId);
+            {/* Seamless Terrain Layer (zero borders, zero gaps) */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: `repeat(${activeMap.width}, 44px)`,
+                gridTemplateRows: `repeat(${activeMap.height}, 44px)`,
+                gap: 0,
+              }}
+            >
+              {activeMap.tiles.map((tile, idx) => {
+                const x = idx % activeMap.width;
+                const y = Math.floor(idx / activeMap.width);
+                const bg =
+                  tile === 'wall'
+                    ? 'linear-gradient(145deg, #1f2937, #0f172a)'
+                    : tile === 'water'
+                    ? 'linear-gradient(145deg, #1d4ed8, #1e3a8a)'
+                    : tile === 'lava'
+                    ? 'linear-gradient(145deg, #dc2626, #991b1b)'
+                    : tile === 'grass'
+                    ? '#1b4332'
+                    : tile === 'stone'
+                    ? '#2b3445'
+                    : tile === 'door'
+                    ? '#78350f'
+                    : '#3b2d54';
 
-              return (
-                <button
-                  key={`${x}_${y}`}
-                  type="button"
-                  onClick={() => handleMapTileClick(x, y)}
-                  title={`(${x},${y}) ${tile}${token ? ` • ${token.label ?? token.kind}` : ''}`}
-                  style={{
-                    width: 38,
-                    height: 38,
-                    padding: 0,
-                    background: TERRAIN_COLORS[tile],
-                    border: isParty ? '2px solid var(--gold)' : '1px solid rgba(255,255,255,0.12)',
-                    borderRadius: 4,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    cursor: 'pointer',
-                    fontSize: '0.68rem',
-                    fontWeight: 700,
-                  }}
-                >
-                  {isParty ? (
-                    <span style={{ background: '#059669', color: '#fff', padding: '2px 4px', borderRadius: 4 }}>
-                      YOU
-                    </span>
-                  ) : token && !chestOpened ? (
-                    <span
-                      style={{
-                        background: token.kind === 'enemy' ? '#dc2626' : '#ca8a04',
-                        color: '#fff',
-                        padding: '2px 4px',
-                        borderRadius: 4,
-                      }}
-                    >
-                      {(token.label ?? token.kind).slice(0, 4)}
-                    </span>
-                  ) : tile === 'trap' ? (
-                    <span style={{ color: '#e9d5ff' }}>⚠</span>
-                  ) : tile === 'door' ? (
-                    <span>🚪</span>
-                  ) : null}
-                </button>
-              );
-            })}
+                return (
+                  <div
+                    key={`${x}_${y}`}
+                    onClick={() => handleMapTileClick(x, y)}
+                    style={{
+                      width: 44,
+                      height: 44,
+                      background: bg,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: '0.9rem',
+                    }}
+                  >
+                    {tile === 'trap' ? <span title="Suspicious floor" style={{ opacity: 0.55 }}>⚠</span> : null}
+                    {tile === 'door' ? <span>🚪</span> : null}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Interactive 2D Entities Overlay */}
+            {activeMap.placements
+              .filter((p) => p.kind !== 'hero')
+              .map((p) => {
+                const chestOpened = p.kind === 'chest' && openedChestIds.includes(p.refId);
+                if (chestOpened) return null;
+
+                return (
+                  <div
+                    key={p.id}
+                    onClick={() => handleMapTileClick(p.x, p.y)}
+                    title={p.label ?? p.kind}
+                    style={{
+                      position: 'absolute',
+                      left: p.x * 44 + 4,
+                      top: p.y * 44 + 4,
+                      width: 36,
+                      height: 36,
+                      borderRadius: p.kind === 'portal' ? '50%' : 8,
+                      background:
+                        p.kind === 'enemy'
+                          ? 'radial-gradient(circle, #ef4444, #991b1b)'
+                          : p.kind === 'portal'
+                          ? 'radial-gradient(circle, #38bdf8, #0369a1)'
+                          : 'radial-gradient(circle, #facc15, #a16207)',
+                      boxShadow:
+                        p.kind === 'portal'
+                          ? '0 0 12px rgba(56, 189, 248, 0.8)'
+                          : '0 3px 8px rgba(0,0,0,0.55)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: '#fff',
+                      fontSize: '0.68rem',
+                      fontWeight: 800,
+                      cursor: p.kind === 'enemy' ? 'pointer' : 'default',
+                      border: '2px solid rgba(255,255,255,0.5)',
+                    }}
+                  >
+                    {p.kind === 'portal' ? '🌀' : (p.label ?? p.kind).slice(0, 4)}
+                  </div>
+                );
+              })}
+
+            {/* Smoothly Animated Party Sprite */}
+            <div
+              style={{
+                position: 'absolute',
+                left: partyPos.x * 44 + 4,
+                top: partyPos.y * 44 + 4,
+                width: 36,
+                height: 36,
+                borderRadius: '50%',
+                background: 'radial-gradient(circle, #34d399, #047857)',
+                border: '2px solid #fef08a',
+                boxShadow: '0 0 14px rgba(16, 185, 129, 0.8)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#fff',
+                fontSize: '0.7rem',
+                fontWeight: 800,
+                transition: 'left 0.14s ease, top 0.14s ease',
+                pointerEvents: 'none',
+              }}
+            >
+              YOU
+            </div>
           </div>
         </div>
       )}

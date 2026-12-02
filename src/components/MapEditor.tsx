@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eraser, Map as MapIcon, Package, Shield, Skull } from 'lucide-react';
+import { DoorOpen, Eraser, Map as MapIcon, Package, Plus, Shield, Skull, Trash2 } from 'lucide-react';
 import type {
   Character,
   Chest,
@@ -10,11 +10,11 @@ import type {
 } from '../types/scenario';
 
 interface MapEditorProps {
-  map: ScenarioMap;
+  maps: ScenarioMap[];
   characters: Character[];
   enemies: Enemy[];
   chests: Chest[];
-  onChange: (map: ScenarioMap) => void;
+  onChangeMaps: (maps: ScenarioMap[]) => void;
 }
 
 const TERRAIN_META: { type: TerrainType; label: string; color: string }[] = [
@@ -33,18 +33,55 @@ export const TERRAIN_COLORS: Record<TerrainType, string> = Object.fromEntries(
 
 type BrushMode =
   | { kind: 'terrain'; terrain: TerrainType }
-  | { kind: 'place'; placementKind: 'hero' | 'enemy' | 'chest'; refId: string; label: string }
+  | {
+      kind: 'place';
+      placementKind: 'hero' | 'enemy' | 'chest' | 'portal';
+      refId: string;
+      label: string;
+      targetX?: number;
+      targetY?: number;
+    }
   | { kind: 'erase_token' };
 
 export const MapEditor: React.FC<MapEditorProps> = ({
-  map,
+  maps,
   characters,
   enemies,
   chests,
-  onChange,
+  onChangeMaps,
 }) => {
+  const [selectedMapId, setSelectedMapId] = useState<string>(maps[0]?.id ?? '');
   const [brush, setBrush] = useState<BrushMode>({ kind: 'terrain', terrain: 'stone' });
   const [painting, setPainting] = useState(false);
+
+  const map = maps.find((m) => m.id === selectedMapId) ?? maps[0];
+
+  const updateCurrentMap = (updated: ScenarioMap) => {
+    onChangeMaps(maps.map((m) => (m.id === updated.id ? updated : m)));
+  };
+
+  const addNewArea = () => {
+    const id = `map_${Date.now().toString(36)}`;
+    const next: ScenarioMap = {
+      id,
+      name: `New Area ${maps.length + 1}`,
+      width: 10,
+      height: 8,
+      tiles: Array(80).fill('stone'),
+      placements: [],
+    };
+    onChangeMaps([...maps, next]);
+    setSelectedMapId(id);
+  };
+
+  const deleteArea = (id: string) => {
+    if (maps.length <= 1) return;
+    const filtered = maps.filter((m) => m.id !== id);
+    onChangeMaps(filtered);
+    setSelectedMapId(filtered[0].id);
+  };
+
+  if (!map) return null;
 
   const applyAt = (x: number, y: number) => {
     const idx = y * map.width + x;
@@ -52,19 +89,18 @@ export const MapEditor: React.FC<MapEditorProps> = ({
       if (map.tiles[idx] === brush.terrain) return;
       const nextTiles = [...map.tiles];
       nextTiles[idx] = brush.terrain;
-      onChange({ ...map, tiles: nextTiles });
+      updateCurrentMap({ ...map, tiles: nextTiles });
       return;
     }
 
     if (brush.kind === 'erase_token') {
       const filtered = map.placements.filter((p) => !(p.x === x && p.y === y));
       if (filtered.length !== map.placements.length) {
-        onChange({ ...map, placements: filtered });
+        updateCurrentMap({ ...map, placements: filtered });
       }
       return;
     }
 
-    // Place token (replace any existing token at same cell)
     const withoutCell = map.placements.filter((p) => !(p.x === x && p.y === y));
     const nextPlacement: MapPlacement = {
       id: `plc_${Date.now().toString(36)}_${x}_${y}`,
@@ -72,9 +108,11 @@ export const MapEditor: React.FC<MapEditorProps> = ({
       refId: brush.refId,
       x,
       y,
+      targetX: brush.targetX,
+      targetY: brush.targetY,
       label: brush.label,
     };
-    onChange({ ...map, placements: [...withoutCell, nextPlacement] });
+    updateCurrentMap({ ...map, placements: [...withoutCell, nextPlacement] });
   };
 
   const resizeMap = (newW: number, newH: number) => {
@@ -91,18 +129,44 @@ export const MapEditor: React.FC<MapEditorProps> = ({
       }
     }
     const placements = map.placements.filter((p) => p.x < w && p.y < h);
-    onChange({ ...map, width: w, height: h, tiles, placements });
+    updateCurrentMap({ ...map, width: w, height: h, tiles, placements });
   };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }} onMouseUp={() => setPainting(false)}>
+      {/* Area Switcher */}
+      <div className="card" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+          <strong style={{ fontSize: '0.85rem', marginRight: 4 }}>Map Areas:</strong>
+          {maps.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className={`btn btn-sm ${m.id === map.id ? 'btn-primary' : ''}`}
+              onClick={() => setSelectedMapId(m.id)}
+            >
+              {m.name}
+            </button>
+          ))}
+          <button type="button" className="btn btn-sm" onClick={addNewArea}>
+            <Plus size={13} /> New Area
+          </button>
+        </div>
+        {maps.length > 1 && (
+          <button type="button" className="btn btn-sm btn-danger" onClick={() => deleteArea(map.id)}>
+            <Trash2 size={13} /> Delete Area
+          </button>
+        )}
+      </div>
+
+      {/* Area Dimensions & Name */}
       <div className="card" style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           <MapIcon size={17} color="var(--gold)" />
           <input
             value={map.name}
-            onChange={(e) => onChange({ ...map, name: e.target.value })}
-            placeholder="Map Name"
+            onChange={(e) => updateCurrentMap({ ...map, name: e.target.value })}
+            placeholder="Area Name"
             style={{ fontWeight: 600 }}
           />
           <label style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
@@ -129,7 +193,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
           </label>
         </div>
         <div style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
-          Click or drag to paint terrain, or select a Hero/Enemy/Chest token to place.
+          Tile Grid Editor (Play Mode renders seamlessly without grid lines).
         </div>
       </div>
 
@@ -208,6 +272,34 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                 </button>
               );
             })}
+
+            <strong style={{ fontSize: '0.82rem', marginTop: 6 }}>Area Portals</strong>
+            {maps
+              .filter((other) => other.id !== map.id)
+              .map((other) => {
+                const active =
+                  brush.kind === 'place' && brush.placementKind === 'portal' && brush.refId === other.id;
+                return (
+                  <button
+                    key={other.id}
+                    type="button"
+                    className={`btn btn-sm ${active ? 'btn-primary' : ''}`}
+                    onClick={() =>
+                      setBrush({
+                        kind: 'place',
+                        placementKind: 'portal',
+                        refId: other.id,
+                        label: `To ${other.name}`,
+                        targetX: 1,
+                        targetY: Math.floor(other.height / 2),
+                      })
+                    }
+                  >
+                    <DoorOpen size={12} color="var(--cyan)" /> Portal → {other.name}
+                  </button>
+                );
+              })}
+
             <button
               type="button"
               className={`btn btn-sm ${brush.kind === 'erase_token' ? 'btn-danger' : ''}`}
@@ -258,12 +350,8 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                     fontWeight: 700,
                   }}
                 >
-                  {tile === 'trap' && !token && (
-                    <span style={{ color: '#e9d5ff' }}>⚠</span>
-                  )}
-                  {tile === 'door' && !token && (
-                    <span style={{ color: '#fef08a' }}>🚪</span>
-                  )}
+                  {tile === 'trap' && !token && <span style={{ color: '#e9d5ff' }}>⚠</span>}
+                  {tile === 'door' && !token && <span style={{ color: '#fef08a' }}>🚪</span>}
                   {token && (
                     <span
                       style={{
@@ -274,6 +362,8 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                             ? '#059669'
                             : token.kind === 'enemy'
                             ? '#dc2626'
+                            : token.kind === 'portal'
+                            ? '#0284c7'
                             : '#ca8a04',
                         color: '#fff',
                         maxWidth: 38,

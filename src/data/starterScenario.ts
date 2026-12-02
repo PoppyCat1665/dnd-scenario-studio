@@ -1,5 +1,23 @@
 import type { Scenario, TerrainType } from '../types/scenario';
 
+const OUTSKIRTS_TILES: TerrainType[] = [
+  'grass', 'grass', 'grass', 'water', 'water', 'grass', 'grass', 'grass', 'grass', 'wall', 'wall', 'wall',
+  'grass', 'grass', 'grass', 'water', 'grass', 'grass', 'stone', 'stone', 'grass', 'wall', 'stone', 'wall',
+  'grass', 'stone', 'stone', 'door', 'stone', 'stone', 'stone', 'trap', 'stone', 'door', 'stone', 'wall',
+  'grass', 'grass', 'grass', 'water', 'grass', 'grass', 'stone', 'stone', 'grass', 'wall', 'stone', 'wall',
+  'grass', 'grass', 'grass', 'water', 'water', 'grass', 'grass', 'grass', 'grass', 'wall', 'wall', 'wall',
+  'grass', 'grass', 'grass', 'grass', 'grass', 'grass', 'grass', 'grass', 'grass', 'grass', 'grass', 'grass',
+];
+
+const VAULT_TILES: TerrainType[] = [
+  'wall', 'wall', 'wall', 'wall', 'wall', 'wall', 'wall', 'wall', 'wall', 'wall',
+  'wall', 'stone', 'stone', 'stone', 'wall', 'stone', 'stone', 'stone', 'stone', 'wall',
+  'wall', 'stone', 'lava', 'stone', 'door', 'stone', 'trap', 'stone', 'stone', 'wall',
+  'wall', 'stone', 'lava', 'stone', 'wall', 'stone', 'stone', 'stone', 'stone', 'wall',
+  'wall', 'stone', 'stone', 'stone', 'wall', 'stone', 'stone', 'stone', 'stone', 'wall',
+  'wall', 'wall', 'wall', 'wall', 'wall', 'wall', 'wall', 'wall', 'wall', 'wall',
+];
+
 const STARTER_TILES: TerrainType[] = [
   'grass', 'grass', 'water', 'water', 'wall', 'wall', 'wall', 'wall', 'wall', 'wall', 'grass', 'grass',
   'grass', 'grass', 'water', 'grass', 'wall', 'stone', 'stone', 'stone', 'stone', 'wall', 'grass', 'grass',
@@ -272,19 +290,46 @@ Eldervale is a misty frontier valley bordered by the **Ashen Spine Mountains**. 
       ],
     },
   ],
-  map: {
-    name: 'Sunken Watchtower',
-    width: 12,
-    height: 8,
-    tiles: STARTER_TILES,
-    placements: [
-      { id: 'p_kael', kind: 'hero', refId: 'char_kael', x: 2, y: 3, label: 'Kaelen' },
-      { id: 'p_lyra', kind: 'hero', refId: 'char_lyra', x: 1, y: 4, label: 'Lyra' },
-      { id: 'p_raider', kind: 'enemy', refId: 'en_raider', x: 6, y: 2, label: 'Raider' },
-      { id: 'p_shaman', kind: 'enemy', refId: 'en_shaman', x: 8, y: 4, label: 'Shaman' },
-      { id: 'p_chest', kind: 'chest', refId: 'chest_watchtower', x: 8, y: 1, label: 'Iron Chest' },
-    ],
-  },
+  maps: [
+    {
+      id: 'map_outskirts',
+      name: 'Oakhaven Outskirts',
+      width: 12,
+      height: 6,
+      tiles: OUTSKIRTS_TILES,
+      placements: [
+        { id: 'po_kael', kind: 'hero', refId: 'char_kael', x: 1, y: 2, label: 'Kaelen' },
+        { id: 'po_to_wt', kind: 'portal', refId: 'map_watchtower', x: 10, y: 2, targetX: 1, targetY: 3, label: 'To Watchtower' },
+      ],
+    },
+    {
+      id: 'map_watchtower',
+      name: 'Sunken Watchtower',
+      width: 12,
+      height: 8,
+      tiles: STARTER_TILES,
+      placements: [
+        { id: 'p_kael', kind: 'hero', refId: 'char_kael', x: 2, y: 3, label: 'Kaelen' },
+        { id: 'p_lyra', kind: 'hero', refId: 'char_lyra', x: 1, y: 4, label: 'Lyra' },
+        { id: 'p_raider', kind: 'enemy', refId: 'en_raider', x: 6, y: 2, label: 'Raider' },
+        { id: 'p_shaman', kind: 'enemy', refId: 'en_shaman', x: 8, y: 4, label: 'Shaman' },
+        { id: 'p_chest', kind: 'chest', refId: 'chest_watchtower', x: 8, y: 1, label: 'Iron Chest' },
+        { id: 'p_back_out', kind: 'portal', refId: 'map_outskirts', x: 0, y: 3, targetX: 9, targetY: 2, label: 'Outskirts' },
+        { id: 'p_to_vault', kind: 'portal', refId: 'map_vault', x: 10, y: 4, targetX: 1, targetY: 2, label: 'Vault Stairs' },
+      ],
+    },
+    {
+      id: 'map_vault',
+      name: 'The Vault Beneath',
+      width: 10,
+      height: 6,
+      tiles: VAULT_TILES,
+      placements: [
+        { id: 'pv_back_wt', kind: 'portal', refId: 'map_watchtower', x: 1, y: 2, targetX: 9, targetY: 4, label: 'Upstairs' },
+        { id: 'pv_chest', kind: 'chest', refId: 'chest_watchtower', x: 8, y: 2, label: 'Vault Chest' },
+      ],
+    },
+  ],
   variables: [
     {
       id: 'var_burn',

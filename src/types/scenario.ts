@@ -10,10 +10,13 @@ export interface MapPlacement {
   refId: string;
   x: number;
   y: number;
+  targetX?: number;
+  targetY?: number;
   label?: string;
 }
 
 export interface ScenarioMap {
+  id: string;
   name: string;
   width: number;
   height: number;
@@ -200,6 +203,7 @@ export interface Scenario {
   chests: Chest[];
   scenes?: SceneNode[];
   map?: ScenarioMap;
+  maps?: ScenarioMap[];
   variables?: VariableDef[];
   globalTurnStart?: EffectBlock[];
   globalTurnEnd?: EffectBlock[];

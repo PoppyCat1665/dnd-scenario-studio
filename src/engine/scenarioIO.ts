@@ -35,7 +35,9 @@ export async function scenarioToZipBlob(scenario: Scenario): Promise<Blob> {
     root.file('scenes.json', JSON.stringify(scenario.scenes, null, 2));
   }
 
-  if (scenario.map) {
+  if (scenario.maps && scenario.maps.length > 0) {
+    root.file('maps.json', JSON.stringify(scenario.maps, null, 2));
+  } else if (scenario.map) {
     root.file('map.json', JSON.stringify(scenario.map, null, 2));
   }
 
@@ -91,6 +93,7 @@ function parseScenarioEntries(entries: RawFileEntry[], fallbackName = 'Imported 
   const chests: Chest[] = [];
   let scenes: Scenario['scenes'] = undefined;
   let map: Scenario['map'] = undefined;
+  let maps: Scenario['maps'] = undefined;
   let variables: Scenario['variables'] = undefined;
   let globalTurnStart: Scenario['globalTurnStart'] = undefined;
   let globalTurnEnd: Scenario['globalTurnEnd'] = undefined;
@@ -104,6 +107,7 @@ function parseScenarioEntries(entries: RawFileEntry[], fallbackName = 'Imported 
       parts[0] === 'world.md' ||
       parts[0] === 'scenes.json' ||
       parts[0] === 'map.json' ||
+      parts[0] === 'maps.json' ||
       parts[0] === 'variables.json' ||
       parts[0] === 'hooks.json' ||
       parts[0] === 'characters' ||
@@ -119,6 +123,8 @@ function parseScenarioEntries(entries: RawFileEntry[], fallbackName = 'Imported 
       worldMarkdown = entry.text;
     } else if (joined === 'scenes.json') {
       scenes = JSON.parse(entry.text);
+    } else if (joined === 'maps.json') {
+      maps = JSON.parse(entry.text);
     } else if (joined === 'map.json') {
       map = JSON.parse(entry.text);
     } else if (joined === 'variables.json') {
@@ -136,7 +142,7 @@ function parseScenarioEntries(entries: RawFileEntry[], fallbackName = 'Imported 
     }
   }
 
-  return { meta, worldMarkdown, characters, enemies, chests, scenes, map, variables, globalTurnStart, globalTurnEnd };
+  return { meta, worldMarkdown, characters, enemies, chests, scenes, map, maps, variables, globalTurnStart, globalTurnEnd };
 }
 
 export async function importScenarioZip(data: Blob | ArrayBuffer | Uint8Array): Promise<Scenario> {
