@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.1.0';
+export const APP_VERSION = 'v2.2.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -9,6 +9,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.2.0',
+    date: '2026-12-03',
+    type: 'mini',
+    title: '8-Area Extended Campaign & New Script Functions (cure, revive, give_gold)',
+    highlights: [
+      'Added cure("var"|"all", scope), revive(hp, scope), and give_gold(n)/take_gold(n) to the Python script engine, visual blocks, autocomplete, and API Docs.',
+      'Expanded Chronicles of Emberfall into an 8-area campaign (Oakhaven Outpost, Whispering Woods, Moonlit Ruins, Ashen Crossroads, Obsidian Cavern, Sunken Foundry, Inner Forge, Emberfall Sanctum) with 8 enemy types and 6 chests.',
+    ],
+  },
   {
     version: 'v2.1.0',
     date: '2026-12-03',

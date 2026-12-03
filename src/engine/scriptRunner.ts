@@ -14,6 +14,7 @@ export interface ScriptExecutionResult {
   updatedCombatants: CombatantState[];
   updatedGlobalVars: Record<string, VariableState>;
   updatedInventory: AwardedItem[];
+  goldDelta: number;
   logs: string[];
 }
 
@@ -140,6 +141,7 @@ export function executeEffectBlocks(
     globalVars[k] = { ...v };
   }
   let inventory: AwardedItem[] = initialInventory.map((e) => ({ ...e }));
+  let goldDelta = 0;
   const logs: string[] = [];
 
   const getActor = () => stateMap.get(actorInstanceId)!;
@@ -321,6 +323,41 @@ export function executeEffectBlocks(
           }
           break;
         }
+        case 'gold_mod': {
+          const delta = block.op === 'give' ? block.amount : -block.amount;
+          goldDelta += delta;
+          logs.push(`${block.op === 'give' ? '+' : '-'}${block.amount} Gold`);
+          break;
+        }
+        case 'cure': {
+          const targets = resolveTargets(block.scope, actor, target, Array.from(stateMap.values()));
+          for (const t of targets) {
+            if (!t.localVars) continue;
+            if (block.varName.toLowerCase() === 'all') {
+              t.localVars = {};
+              logs.push(`Cured all status stacks on ${t.name}`);
+            } else if (t.localVars[block.varName]) {
+              t.localVars[block.varName] = { ...t.localVars[block.varName], value: 0, potency: 0, count: 0 };
+              logs.push(`Cured ${block.varName} on ${t.name}`);
+            }
+          }
+          break;
+        }
+        case 'revive': {
+          const allUnits = Array.from(stateMap.values());
+          const fallen = allUnits.filter((c) => {
+            if (c.currentHp > 0) return false;
+            if (block.scope === 'self') return c.instanceId === actor.instanceId;
+            if (block.scope === 'target') return c.instanceId === target?.instanceId;
+            if (block.scope === 'all_allies') return c.kind === actor.kind;
+            return c.kind !== actor.kind;
+          });
+          for (const t of fallen) {
+            t.currentHp = Math.min(t.maxHp, Math.max(1, block.hp));
+            logs.push(`Revived ${t.name} with ${t.currentHp} HP!`);
+          }
+          break;
+        }
         case 'log': {
           logs.push(block.message);
           break;
@@ -360,6 +397,7 @@ export function executeEffectBlocks(
     updatedCombatants: Array.from(stateMap.values()),
     updatedGlobalVars: globalVars,
     updatedInventory: inventory,
+    goldDelta,
     logs,
   };
 }

@@ -78,6 +78,10 @@ const FN_SIGNATURES: Record<string, string[]> = {
   has_item: ['"itemName"', 'minQty'],
   give_item: ['"itemName"', 'qty'],
   take_item: ['"itemName"', 'qty'],
+  give_gold: ['amount'],
+  take_gold: ['amount'],
+  cure: ['"varName"|"all"', 'scope'],
+  revive: ['hp', 'scope'],
   flip_coins: ['coins', '"chanceFormula"'],
   log: ['"message"'],
 };
@@ -169,6 +173,10 @@ const BASE_PY_SUGGESTIONS: AutocompleteItem[] = [
   { label: 'has_item("...", qty)', insert: 'has_item()', detail: 'Check if party has item >= qty', cursorBack: 1 },
   { label: 'give_item("...", qty)', insert: 'give_item()', detail: 'Give item to party bag', cursorBack: 1 },
   { label: 'take_item("...", qty)', insert: 'take_item()', detail: 'Take item from party bag', cursorBack: 1 },
+  { label: 'give_gold(amount)', insert: 'give_gold()', detail: 'Award Gold to the party', cursorBack: 1 },
+  { label: 'take_gold(amount)', insert: 'take_gold()', detail: 'Spend/remove Gold from the party', cursorBack: 1 },
+  { label: 'cure("var"|"all", scope)', insert: 'cure()', detail: 'Cleanse a status stack or "all"', cursorBack: 1 },
+  { label: 'revive(hp, scope)', insert: 'revive()', detail: 'Revive fallen allies with HP', cursorBack: 1 },
   { label: 'buff("stat", delta, turns, scope)', insert: 'buff()', detail: 'Temporary stat/AC buff', cursorBack: 1 },
   { label: 'add_stack("var", potency, count, scope)', insert: 'add_stack()', detail: 'Add Potency & Count stack', cursorBack: 1 },
   { label: 'set_stack("var", potency, count, scope)', insert: 'set_stack()', detail: 'Set Potency & Count stack', cursorBack: 1 },
@@ -217,6 +225,12 @@ function makeDefaultBlock(type: EffectBlock['type']): EffectBlock {
         itemName: 'Crimson Vitality Vial',
         quantity: 1,
       };
+    case 'gold_mod':
+      return { id: nextBlockId('gld'), type: 'gold_mod', op: 'give', amount: 25 };
+    case 'cure':
+      return { id: nextBlockId('cur'), type: 'cure', varName: 'Burn', scope: 'all_allies' };
+    case 'revive':
+      return { id: nextBlockId('rev'), type: 'revive', hp: 15, scope: 'all_allies' };
     case 'coin_flip':
       return {
         id: nextBlockId('coin'),
@@ -550,6 +564,66 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                     onChange={(e) => updateAt(idx, { ...block, itemName: e.target.value })}
                     placeholder="Item Name"
                   />
+                </>
+              )}
+              {block.type === 'gold_mod' && (
+                <>
+                  <select
+                    value={block.op}
+                    onChange={(e) => updateAt(idx, { ...block, op: e.target.value as 'give' | 'take' })}
+                  >
+                    <option value="give">Give Gold</option>
+                    <option value="take">Take Gold</option>
+                  </select>
+                  <input
+                    type="number"
+                    min={1}
+                    style={{ width: 70 }}
+                    value={block.amount}
+                    onChange={(e) => updateAt(idx, { ...block, amount: Math.max(1, Number(e.target.value)) })}
+                  />
+                </>
+              )}
+              {block.type === 'cure' && (
+                <>
+                  <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>Cure</span>
+                  <input
+                    type="text"
+                    style={{ width: 100 }}
+                    value={block.varName}
+                    onChange={(e) => updateAt(idx, { ...block, varName: e.target.value })}
+                    placeholder="Var or all"
+                  />
+                  <select
+                    value={block.scope}
+                    onChange={(e) => updateAt(idx, { ...block, scope: e.target.value as TargetScope })}
+                  >
+                    <option value="target">to target</option>
+                    <option value="self">to self</option>
+                    <option value="all_enemies">to all enemies</option>
+                    <option value="all_allies">to all allies</option>
+                  </select>
+                </>
+              )}
+              {block.type === 'revive' && (
+                <>
+                  <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>Revive HP</span>
+                  <input
+                    type="number"
+                    min={1}
+                    style={{ width: 64 }}
+                    value={block.hp}
+                    onChange={(e) => updateAt(idx, { ...block, hp: Math.max(1, Number(e.target.value)) })}
+                  />
+                  <select
+                    value={block.scope}
+                    onChange={(e) => updateAt(idx, { ...block, scope: e.target.value as TargetScope })}
+                  >
+                    <option value="target">to target</option>
+                    <option value="self">to self</option>
+                    <option value="all_enemies">to all enemies</option>
+                    <option value="all_allies">to all allies</option>
+                  </select>
                 </>
               )}
 
@@ -1089,6 +1163,34 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
             { label: '5', insert: '5', detail: 'Quantity 5' },
           ];
         }
+        return [];
+      }
+      if (fn === 'give_gold' || fn === 'take_gold') {
+        if (arg === 0) {
+          return [
+            { label: '10', insert: '10', detail: '10 Gold' },
+            { label: '25', insert: '25', detail: '25 Gold' },
+            { label: '50', insert: '50', detail: '50 Gold' },
+          ];
+        }
+        return [];
+      }
+      if (fn === 'cure') {
+        if (arg === 0) {
+          return [{ label: '"all"', insert: '"all"', detail: 'Cleanse all status stacks' }, ...varQuoted];
+        }
+        if (arg === 1) return SCOPE_SUGGESTIONS;
+        return [];
+      }
+      if (fn === 'revive') {
+        if (arg === 0) {
+          return [
+            { label: '10', insert: '10', detail: 'Revive with 10 HP' },
+            { label: '15', insert: '15', detail: 'Revive with 15 HP' },
+            { label: '25', insert: '25', detail: 'Revive with 25 HP' },
+          ];
+        }
+        if (arg === 1) return SCOPE_SUGGESTIONS;
         return [];
       }
       if (fn === 'flip_coins') {

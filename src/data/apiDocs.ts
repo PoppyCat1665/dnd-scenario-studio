@@ -174,6 +174,47 @@ export const API_DOCS: ApiEntry[] = [
     examples: ['if has_item("Sunstone Shard", 1):\n  take_item("Sunstone Shard", 1)\n  dmg(25, target)'],
   },
   {
+    id: 'give_gold_take_gold',
+    name: 'give_gold / take_gold',
+    category: 'Items & Inventory',
+    signature: 'give_gold(amount: number) | take_gold(amount: number)',
+    summary: 'Awards Gold to or deducts Gold from the party purse.',
+    params: [
+      { name: 'amount', type: 'number', description: 'Gold amount to add or subtract' },
+    ],
+    examples: [
+      'give_gold(25)',
+      'take_gold(10)',
+    ],
+  },
+  {
+    id: 'cure',
+    name: 'cure',
+    category: 'Combat & Actions',
+    signature: 'cure(varName: string | "all", scope: Scope)',
+    summary: 'Clears a specific status stack (e.g. "Burn", "Bleed") or "all" local status stacks on the target(s).',
+    params: [
+      { name: 'varName', type: 'string', description: 'Variable name to cleanse, or "all"' },
+      { name: 'scope', type: 'Scope', description: 'self, target, all_allies, or all_enemies' },
+    ],
+    examples: [
+      'cure("Burn", all_allies)',
+      'cure("all", self)',
+    ],
+  },
+  {
+    id: 'revive',
+    name: 'revive',
+    category: 'Combat & Actions',
+    signature: 'revive(hp: number, scope: Scope)',
+    summary: 'Revives defeated (0 HP) units in the target scope with the specified HP.',
+    params: [
+      { name: 'hp', type: 'number', description: 'HP restored on revival (clamped to maxHp)' },
+      { name: 'scope', type: 'Scope', description: 'all_allies, target, self, or all_enemies' },
+    ],
+    examples: ['revive(18, all_allies)'],
+  },
+  {
     id: 'give_take_item',
     name: 'give_item / take_item',
     category: 'Items & Inventory',

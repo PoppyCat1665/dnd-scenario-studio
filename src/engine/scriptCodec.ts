@@ -176,6 +176,15 @@ export function blocksToScript(blocks: EffectBlock[], indent = 0): string {
       case 'item_mod':
         lines.push(`${pad}${b.op}_item("${b.itemName.replace(/"/g, '\\"')}", ${b.quantity})`);
         break;
+      case 'gold_mod':
+        lines.push(`${pad}${b.op}_gold(${b.amount})`);
+        break;
+      case 'cure':
+        lines.push(`${pad}cure("${b.varName.replace(/"/g, '\\"')}", ${formatScope(b.scope)})`);
+        break;
+      case 'revive':
+        lines.push(`${pad}revive(${b.hp}, ${formatScope(b.scope)})`);
+        break;
       case 'coin_flip':
         lines.push(`${pad}flip_coins(${b.coins}, "${b.headsChanceFormula}"):`);
         if (b.onHeads.length > 0) {
@@ -482,6 +491,52 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
         op: m[1].toLowerCase() as 'give' | 'take',
         itemName: m[2].replace(/\\"/g, '"'),
         quantity: m[3] ? Math.max(1, Number(m[3])) : 1,
+      });
+      continue;
+    }
+
+    // give_gold(25) / take_gold(10)
+    m = trimmed.match(/^(give|take)_gold\(\s*(\d+)\s*\)$/i);
+    if (m) {
+      top.blocks.push({
+        id: nextBlockId('gld'),
+        type: 'gold_mod',
+        op: m[1].toLowerCase() as 'give' | 'take',
+        amount: Math.max(1, Number(m[2])),
+      });
+      continue;
+    }
+
+    // cure("Burn", self) / cure("all", all_allies)
+    m = trimmed.match(/^cure\(\s*["']([A-Za-z0-9_]+)["']\s*,\s*([^)]+)\s*\)$/i);
+    if (m) {
+      const scope = parseScope(m[2]);
+      if (!scope) {
+        errors.push(`Line ${lineNum}: Unknown target "${m[2]}".`);
+        continue;
+      }
+      top.blocks.push({
+        id: nextBlockId('cur'),
+        type: 'cure',
+        varName: m[1],
+        scope,
+      });
+      continue;
+    }
+
+    // revive(15, all_allies)
+    m = trimmed.match(/^revive\(\s*(\d+)\s*,\s*([^)]+)\s*\)$/i);
+    if (m) {
+      const scope = parseScope(m[2]);
+      if (!scope) {
+        errors.push(`Line ${lineNum}: Unknown target "${m[2]}".`);
+        continue;
+      }
+      top.blocks.push({
+        id: nextBlockId('rev'),
+        type: 'revive',
+        hp: Math.max(1, Number(m[1])),
+        scope,
       });
       continue;
     }

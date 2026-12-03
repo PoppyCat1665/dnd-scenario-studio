@@ -118,6 +118,24 @@ export type EffectBlock =
       itemName: string;
       quantity: number;
     }
+  | {
+      id: string;
+      type: 'gold_mod';
+      op: 'give' | 'take';
+      amount: number;
+    }
+  | {
+      id: string;
+      type: 'cure';
+      varName: string;
+      scope: TargetScope;
+    }
+  | {
+      id: string;
+      type: 'revive';
+      hp: number;
+      scope: TargetScope;
+    }
   | { id: string; type: 'repeat'; times: number; children: EffectBlock[] }
   | {
       id: string;

@@ -624,6 +624,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
         inventory
       );
       spawnPopupsFromDiff(combatants, res.updatedCombatants);
+      if (res.goldDelta !== 0) onAwardLoot(res.goldDelta, []);
       const summary = res.logs[0] ?? 'Executed.';
       setBanner(`${activeActor.name} used "${skill.name}" → ${summary}`);
       onLog({

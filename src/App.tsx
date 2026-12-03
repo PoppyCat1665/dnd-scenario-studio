@@ -105,10 +105,11 @@ export function App() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const seededFlag = localStorage.getItem('dnd_showcase_seeded_v1');
-          if (!seededFlag && !parsed.some((s: Scenario) => s.meta?.id === SHOWCASE_CAMPAIGN.meta.id)) {
-            localStorage.setItem('dnd_showcase_seeded_v1', '1');
-            return [...parsed, SHOWCASE_CAMPAIGN];
+          const seededFlag = localStorage.getItem('dnd_showcase_seeded_v2');
+          if (!seededFlag) {
+            localStorage.setItem('dnd_showcase_seeded_v2', '1');
+            const filtered = parsed.filter((s: Scenario) => s.meta?.id !== SHOWCASE_CAMPAIGN.meta.id);
+            return [...filtered, SHOWCASE_CAMPAIGN];
           }
           return parsed;
         }
