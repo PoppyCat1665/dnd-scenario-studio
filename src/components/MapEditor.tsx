@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { DoorOpen, Eraser, Map as MapIcon, MessageSquareWarning, Package, Plus, Shield, Skull, Trash2 } from 'lucide-react';
+import { DoorOpen, Eraser, GitBranch, Map as MapIcon, MessageSquareWarning, Package, Plus, Shield, Skull, Trash2 } from 'lucide-react';
 import type {
   Character,
   Chest,
@@ -8,6 +8,7 @@ import type {
   ScenarioMap,
   TerrainType,
 } from '../types/scenario';
+import { WorldPortalGraphModal } from './WorldPortalGraphModal';
 
 interface MapEditorProps {
   maps: ScenarioMap[];
@@ -52,6 +53,8 @@ export const MapEditor: React.FC<MapEditorProps> = ({
 }) => {
   const [selectedMapId, setSelectedMapId] = useState<string>(maps[0]?.id ?? '');
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const [selectedPortalId, setSelectedPortalId] = useState<string | null>(null);
+  const [portalGraphOpen, setPortalGraphOpen] = useState(false);
   const [brush, setBrush] = useState<BrushMode>({ kind: 'terrain', terrain: 'stone' });
   const [painting, setPainting] = useState(false);
 
@@ -103,6 +106,16 @@ export const MapEditor: React.FC<MapEditorProps> = ({
     }
 
     const withoutCell = map.placements.filter((p) => !(p.x === x && p.y === y));
+    let finalLabel = brush.label;
+    if (brush.placementKind === 'portal') {
+      const existingNames = new Set(
+        withoutCell.filter((p) => p.kind === 'portal').map((p) => (p.label ?? '').toLowerCase())
+      );
+      let num = 1;
+      while (existingNames.has(`portal ${num}`)) num++;
+      finalLabel = `Portal ${num}`;
+    }
+
     const nextPlacement: MapPlacement = {
       id: `plc_${Date.now().toString(36)}_${x}_${y}`,
       kind: brush.placementKind,
@@ -111,7 +124,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
       y,
       targetX: brush.targetX,
       targetY: brush.targetY,
-      label: brush.label,
+      label: finalLabel,
       ...(brush.placementKind === 'event'
         ? {
             eventTitle: 'Encounter Trigger',
@@ -142,6 +155,10 @@ export const MapEditor: React.FC<MapEditorProps> = ({
     updateCurrentMap({ ...map, placements: [...withoutCell, nextPlacement] });
     if (nextPlacement.kind === 'event') {
       setSelectedEventId(nextPlacement.id);
+      setSelectedPortalId(null);
+    } else if (nextPlacement.kind === 'portal') {
+      setSelectedPortalId(nextPlacement.id);
+      setSelectedEventId(null);
     }
   };
 
@@ -182,11 +199,16 @@ export const MapEditor: React.FC<MapEditorProps> = ({
             <Plus size={13} /> New Area
           </button>
         </div>
-        {maps.length > 1 && (
-          <button type="button" className="btn btn-sm btn-danger" onClick={() => deleteArea(map.id)}>
-            <Trash2 size={13} /> Delete Area
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setPortalGraphOpen(true)}>
+            <GitBranch size={13} /> World Portal Graph
           </button>
-        )}
+          {maps.length > 1 && (
+            <button type="button" className="btn btn-sm btn-danger" onClick={() => deleteArea(map.id)}>
+              <Trash2 size={13} /> Delete Area
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Area Dimensions & Name */}
@@ -303,32 +325,21 @@ export const MapEditor: React.FC<MapEditorProps> = ({
               );
             })}
 
-            <strong style={{ fontSize: '0.82rem', marginTop: 6 }}>Area Portals</strong>
-            {maps
-              .filter((other) => other.id !== map.id)
-              .map((other) => {
-                const active =
-                  brush.kind === 'place' && brush.placementKind === 'portal' && brush.refId === other.id;
-                return (
-                  <button
-                    key={other.id}
-                    type="button"
-                    className={`btn btn-sm ${active ? 'btn-primary' : ''}`}
-                    onClick={() =>
-                      setBrush({
-                        kind: 'place',
-                        placementKind: 'portal',
-                        refId: other.id,
-                        label: `To ${other.name}`,
-                        targetX: 1,
-                        targetY: Math.floor(other.height / 2),
-                      })
-                    }
-                  >
-                    <DoorOpen size={12} color="var(--cyan)" /> Portal → {other.name}
-                  </button>
-                );
-              })}
+            <strong style={{ fontSize: '0.82rem', marginTop: 6 }}>Portals &amp; Events</strong>
+            <button
+              type="button"
+              className={`btn btn-sm ${brush.kind === 'place' && brush.placementKind === 'portal' ? 'btn-primary' : ''}`}
+              onClick={() =>
+                setBrush({
+                  kind: 'place',
+                  placementKind: 'portal',
+                  refId: '',
+                  label: 'Portal',
+                })
+              }
+            >
+              <DoorOpen size={12} color="var(--cyan)" /> Portal
+            </button>
 
             <button
               type="button"
@@ -375,6 +386,12 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                   onMouseDown={() => {
                     if (token && token.kind === 'event' && brush.kind !== 'erase_token') {
                       setSelectedEventId(token.id);
+                      setSelectedPortalId(null);
+                      return;
+                    }
+                    if (token && token.kind === 'portal' && brush.kind !== 'erase_token') {
+                      setSelectedPortalId(token.id);
+                      setSelectedEventId(null);
                       return;
                     }
                     setPainting(true);
@@ -432,6 +449,58 @@ export const MapEditor: React.FC<MapEditorProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Selected Portal Editor (Unique Name Enforcement) */}
+      {(() => {
+        const portal = map.placements.find((p) => p.id === selectedPortalId && p.kind === 'portal');
+        if (!portal) return null;
+        const currentName = portal.label ?? '';
+        const isDuplicate = map.placements.some(
+          (p) =>
+            p.kind === 'portal' &&
+            p.id !== portal.id &&
+            (p.label ?? '').trim().toLowerCase() === currentName.trim().toLowerCase()
+        );
+        const linkedMap = maps.find((m) => m.id === portal.refId);
+        return (
+          <div className="card" style={{ borderColor: isDuplicate ? 'var(--crimson)' : 'var(--cyan)' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                <DoorOpen size={16} color="var(--cyan)" />
+                <strong>Portal at ({portal.x}, {portal.y})</strong>
+                <input
+                  value={currentName}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    updateCurrentMap({
+                      ...map,
+                      placements: map.placements.map((p) => (p.id === portal.id ? { ...p, label: val } : p)),
+                    });
+                  }}
+                  placeholder="Unique Portal Name"
+                />
+                {isDuplicate && (
+                  <span className="badge badge-crimson">Duplicate portal name on this map!</span>
+                )}
+                {!currentName.trim() && (
+                  <span className="badge badge-crimson">Name required</span>
+                )}
+                <span className="badge badge-purple">
+                  {linkedMap ? `Linked → ${linkedMap.name} (${portal.targetX ?? 1}, ${portal.targetY ?? 1})` : 'Unlinked (Use World Portal Graph)'}
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => setPortalGraphOpen(true)}>
+                  <GitBranch size={13} /> Link in Graph
+                </button>
+                <button type="button" className="btn btn-sm" onClick={() => setSelectedPortalId(null)}>
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Selected Event / Gate Trigger Editor */}
       {(() => {
@@ -516,6 +585,13 @@ export const MapEditor: React.FC<MapEditorProps> = ({
           </div>
         );
       })()}
+      {portalGraphOpen && (
+        <WorldPortalGraphModal
+          maps={maps}
+          onSave={onChangeMaps}
+          onClose={() => setPortalGraphOpen(false)}
+        />
+      )}
     </div>
   );
 };

@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.2.0';
+export const APP_VERSION = 'v1.3.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -9,6 +9,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v1.3.0',
+    date: '2026-12-03',
+    type: 'mini',
+    title: 'Reworked Portals & World Portal Graph',
+    highlights: [
+      'Replaced per-area portal brushes with a single Portal brush in Map Editor.',
+      'Placed portals auto-name uniquely (Portal 1, Portal 2...) and enforce unique names per map.',
+      'Added the World Portal Graph modal: drag wires from any Portal OUT pin to another Map Area or Portal IN pin.',
+    ],
+  },
   {
     version: 'v1.2.0',
     date: '2026-12-03',
