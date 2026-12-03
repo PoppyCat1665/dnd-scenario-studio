@@ -1,119 +1,268 @@
-import React from 'react';
-import { BookOpen, X } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { BookOpen, Check, Copy, Search, X } from 'lucide-react';
+import { API_CATEGORIES, API_DOCS, type ApiEntry } from '../data/apiDocs';
 
 interface ScriptingDocsModalProps {
   onClose: () => void;
 }
 
-const codeStyle: React.CSSProperties = {
-  background: '#0d1117',
-  border: '1px solid var(--border)',
-  borderRadius: 6,
-  padding: '8px 10px',
-  fontFamily: 'ui-monospace, Consolas, monospace',
-  fontSize: '0.8rem',
-  whiteSpace: 'pre-wrap',
-  margin: '6px 0 0 0',
-  color: '#e6edf3',
-};
-
 export const ScriptingDocsModal: React.FC<ScriptingDocsModalProps> = ({ onClose }) => {
+  const [query, setQuery] = useState('');
+  const [selectedId, setSelectedId] = useState<string>(API_DOCS[0].id);
+  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return API_DOCS;
+    return API_DOCS.filter(
+      (d) =>
+        d.name.toLowerCase().includes(q) ||
+        d.summary.toLowerCase().includes(q) ||
+        d.signature.toLowerCase().includes(q) ||
+        d.category.toLowerCase().includes(q)
+    );
+  }, [query]);
+
+  const activeEntry: ApiEntry =
+    filtered.find((d) => d.id === selectedId) ?? filtered[0] ?? API_DOCS[0];
+
+  const handleCopy = (code: string, idx: number) => {
+    navigator.clipboard?.writeText(code);
+    setCopiedIdx(idx);
+    setTimeout(() => setCopiedIdx(null), 1200);
+  };
+
   return (
     <div
       style={{
         position: 'fixed',
         inset: 0,
-        background: 'rgba(0,0,0,0.78)',
+        background: 'rgba(0,0,0,0.82)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         zIndex: 95,
-        padding: 20,
+        padding: 18,
       }}
       onClick={onClose}
     >
       <div
         className="card"
-        style={{ maxWidth: 760, width: '100%', maxHeight: '86vh', overflowY: 'auto', borderColor: 'var(--cyan)' }}
+        style={{
+          maxWidth: 980,
+          width: '100%',
+          height: '84vh',
+          display: 'flex',
+          flexDirection: 'column',
+          padding: 0,
+          overflow: 'hidden',
+          borderColor: 'var(--cyan)',
+        }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        {/* Top Header */}
+        <div
+          style={{
+            padding: '12px 18px',
+            background: '#161b22',
+            borderBottom: '1px solid var(--border)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 12,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <BookOpen size={18} color="var(--cyan)" />
-            <h3 style={{ margin: 0 }}>Scripting Documentation (Python-Style &amp; Visual Graph)</h3>
+            <h3 style={{ margin: 0 }}>Creator Scripting API Reference</h3>
+            <span className="badge badge-cyan">{API_DOCS.length} APIs</span>
           </div>
           <button type="button" className="btn btn-sm" onClick={onClose}>
             <X size={14} /> Close
           </button>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: '0.84rem' }}>
-          <div className="card" style={{ background: 'var(--surface-2)' }}>
-            <strong style={{ color: 'var(--gold)' }}>1. Damage, Heal &amp; Shield (Unified Syntax)</strong>
-            <div style={{ color: 'var(--muted)', marginTop: 2 }}>
-              Pass a fixed number, a <code>min..max</code> range, or an unquoted math formula. Scopes: <code>target</code>, <code>self</code>, <code>all_enemies</code> (or <code>all_enemy</code>), <code>all_allies</code> (or <code>all_ally</code>).
+        {/* 2-Pane Roblox-Style Body */}
+        <div style={{ display: 'grid', gridTemplateColumns: '260px 1fr', flex: 1, minHeight: 0 }}>
+          {/* Left Sidebar: Search + Categorized Tree */}
+          <aside
+            style={{
+              borderRight: '1px solid var(--border)',
+              background: '#11161d',
+              padding: 12,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+              overflowY: 'auto',
+            }}
+          >
+            <div style={{ position: 'relative' }}>
+              <Search size={14} color="var(--muted)" style={{ position: 'absolute', left: 9, top: 9 }} />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search API..."
+                style={{ width: '100%', paddingLeft: 28, fontSize: '0.82rem' }}
+              />
             </div>
-            <pre style={codeStyle}>{`dmg(10, self)
-dmg(6..10, target)
-dmg(10 * Burn.potency, target)
-dmg(Burn.count * Burn.potency, all_enemy)
-heal(5..9, self)
-heal(Charge * 2, all_ally)
-shield(4..7, self)
-buff("ac", +2, 2, self)`}</pre>
-          </div>
 
-          <div className="card" style={{ background: 'var(--surface-2)' }}>
-            <strong style={{ color: 'var(--gold)' }}>2. Branches: if / elif / else &amp; Loops</strong>
-            <div style={{ color: 'var(--muted)', marginTop: 2 }}>
-              Use Python-style colons (<code>:</code>) and 2-space indentation.
+            {API_CATEGORIES.map((cat) => {
+              const items = filtered.filter((d) => d.category === cat);
+              if (items.length === 0) return null;
+              return (
+                <div key={cat}>
+                  <div
+                    style={{
+                      fontSize: '0.7rem',
+                      fontWeight: 700,
+                      textTransform: 'uppercase',
+                      color: 'var(--muted)',
+                      margin: '6px 0 4px 4px',
+                      letterSpacing: '0.04em',
+                    }}
+                  >
+                    {cat}
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    {items.map((item) => {
+                      const active = item.id === activeEntry.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setSelectedId(item.id)}
+                          style={{
+                            textAlign: 'left',
+                            padding: '6px 10px',
+                            borderRadius: 6,
+                            border: 'none',
+                            cursor: 'pointer',
+                            fontSize: '0.82rem',
+                            fontWeight: active ? 700 : 500,
+                            background: active ? 'var(--cyan-soft)' : 'transparent',
+                            color: active ? 'var(--cyan)' : 'var(--text)',
+                          }}
+                        >
+                          {item.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </aside>
+
+          {/* Right Detail Pane */}
+          <main style={{ padding: 22, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div>
+              <span className="badge badge-purple" style={{ marginBottom: 6 }}>
+                {activeEntry.category}
+              </span>
+              <h2 style={{ margin: '4px 0 8px 0', color: 'var(--gold)' }}>{activeEntry.name}</h2>
+              <p style={{ margin: 0, color: '#d0d7de', fontSize: '0.92rem' }}>{activeEntry.summary}</p>
             </div>
-            <pre style={codeStyle}>{`if target.hp < 50%:
-  dmg(12, target)
-  log("Execution bonus!")
-elif has_item("Sunstone Shard", 1):
-  take_item("Sunstone Shard", 1)
-  heal(10, self)
-else:
-  dmg(6..8, target)
 
-for _ in range(2):
-  dmg(4..6, target)`}</pre>
-          </div>
-
-          <div className="card" style={{ background: 'var(--surface-2)' }}>
-            <strong style={{ color: 'var(--gold)' }}>3. Variables &amp; Limbus-Style Stacks (Potency / Count)</strong>
-            <div style={{ color: 'var(--muted)', marginTop: 2 }}>
-              Reference variables directly in formulas with <code>Burn.potency</code>, <code>Burn.count</code>, <code>actor.hp</code>, <code>target.ac</code>, or <code>global.Doom.value</code>.
+            <div>
+              <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', marginBottom: 6 }}>
+                Signature
+              </div>
+              <pre
+                style={{
+                  margin: 0,
+                  padding: '10px 12px',
+                  borderRadius: 8,
+                  background: 'var(--bg)',
+                  border: '1px solid var(--border)',
+                  fontFamily: 'ui-monospace, Consolas, monospace',
+                  fontSize: '0.84rem',
+                  color: '#7dd3fc',
+                  overflowX: 'auto',
+                }}
+              >
+                {activeEntry.signature}
+              </pre>
             </div>
-            <pre style={codeStyle}>{`add_stack("Burn", 3, 2, target)
-set_stack("Burn", 0, 0, self)
-add_var("global", "Doom", 1)
-set_var("local", "Charge", 5, self)
-deal_var("local", "Burn", "potency", target)`}</pre>
-          </div>
 
-          <div className="card" style={{ background: 'var(--surface-2)' }}>
-            <strong style={{ color: 'var(--gold)' }}>4. Items &amp; Weighted Multi-Coin Flips</strong>
-            <pre style={codeStyle}>{`if has_item("Key", 1):
-  take_item("Key", 1)
-  give_item("Crimson Vitality Vial", 1)
+            {activeEntry.params && activeEntry.params.length > 0 && (
+              <div>
+                <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', marginBottom: 6 }}>
+                  Parameters
+                </div>
+                <div style={{ border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                    <thead>
+                      <tr style={{ background: 'var(--surface-2)', textAlign: 'left' }}>
+                        <th style={{ padding: '8px 10px', borderBottom: '1px solid var(--border)' }}>Name</th>
+                        <th style={{ padding: '8px 10px', borderBottom: '1px solid var(--border)' }}>Type</th>
+                        <th style={{ padding: '8px 10px', borderBottom: '1px solid var(--border)' }}>Description</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {activeEntry.params.map((p) => (
+                        <tr key={p.name}>
+                          <td style={{ padding: '8px 10px', borderBottom: '1px solid var(--border)', fontFamily: 'ui-monospace, Consolas, monospace', color: 'var(--gold)' }}>
+                            {p.name}
+                          </td>
+                          <td style={{ padding: '8px 10px', borderBottom: '1px solid var(--border)', fontFamily: 'ui-monospace, Consolas, monospace', color: '#d8b4fe' }}>
+                            {p.type}
+                          </td>
+                          <td style={{ padding: '8px 10px', borderBottom: '1px solid var(--border)', color: '#d0d7de' }}>
+                            {p.description}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
 
-flip_coins(2, "50 + Sanity * 2"):
-  if_heads:
-    dmg(8..12, target)
-  if_tails:
-    log("Tails!")`}</pre>
-          </div>
+            {activeEntry.returns && (
+              <div>
+                <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', marginBottom: 4 }}>
+                  Returns
+                </div>
+                <code style={{ fontSize: '0.84rem', color: 'var(--emerald)' }}>{activeEntry.returns}</code>
+              </div>
+            )}
 
-          <div className="card" style={{ background: 'var(--surface-2)' }}>
-            <strong style={{ color: 'var(--gold)' }}>5. Supported Conditions &amp; Tips</strong>
-            <div style={{ color: 'var(--muted)', marginTop: 4 }}>
-              • Conditions: <code>target.hp &lt; 50%</code>, <code>actor.hp &gt; 30%</code>, <code>has_item("Name", 1)</code>, <code>target.Burn.count &gt; 0</code>, <code>global.Doom.value &gt;= 3</code>, <code>coin == "Heads"</code>, <code>d20 &gt;= 12</code>.<br />
-              • <strong>Autocomplete</strong>: Start typing in Script mode (e.g. <code>b</code>, <code>d</code>, <code>i</code>, <code>has</code>) and press <strong>Tab / Enter</strong> to insert.<br />
-              • <strong>Visual Graph</strong>: Click <strong>Edit Visual Graph</strong> to drag nodes and drag wires from output pins (<code>●</code>) to input pins (<code>●</code>).
+            <div>
+              <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', marginBottom: 6 }}>
+                Code Examples
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {activeEntry.examples.map((ex, i) => (
+                  <div key={i} style={{ position: 'relative' }}>
+                    <pre
+                      style={{
+                        margin: 0,
+                        padding: '10px 44px 10px 12px',
+                        borderRadius: 8,
+                        background: 'var(--bg)',
+                        border: '1px solid var(--border)',
+                        fontFamily: 'ui-monospace, Consolas, monospace',
+                        fontSize: '0.82rem',
+                        color: '#e6edf3',
+                        overflowX: 'auto',
+                      }}
+                    >
+                      {ex}
+                    </pre>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => handleCopy(ex, i)}
+                      style={{ position: 'absolute', right: 8, top: 8 }}
+                      title="Copy example"
+                    >
+                      {copiedIdx === i ? <Check size={12} color="var(--emerald)" /> : <Copy size={12} />}
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
+          </main>
         </div>
       </div>
     </div>

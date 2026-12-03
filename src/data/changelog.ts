@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.1.0';
+export const APP_VERSION = 'v1.2.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -9,6 +9,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v1.2.0',
+    date: '2026-12-03',
+    type: 'mini',
+    title: 'Roblox-Style Creator Scripting API Reference',
+    highlights: [
+      'Upgraded the Docs modal into a 2-pane Roblox Creator Docs-style API Reference.',
+      'Added live API search, categorized sidebar, function signatures, parameter tables, and one-click Copy buttons for every function, condition, stack, and property.',
+    ],
+  },
   {
     version: 'v1.1.0',
     date: '2026-12-03',
