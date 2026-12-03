@@ -102,6 +102,13 @@ function resolveIdentifier(name: string, ctx: FormulaContext): number {
     return lookupVar(unit.localVars, key, parts[2]?.toLowerCase());
   }
 
+  // Shorthand: Burn.potency / Burn.count / Doom.value
+  const varName = parts[0];
+  const field = parts[1]?.toLowerCase();
+  if (target.localVars && varName in target.localVars) return lookupVar(target.localVars, varName, field);
+  if (ctx.actor.localVars && varName in ctx.actor.localVars) return lookupVar(ctx.actor.localVars, varName, field);
+  if (varName in ctx.globalVars) return lookupVar(ctx.globalVars, varName, field);
+
   return 0;
 }
 
