@@ -8,6 +8,8 @@ export interface MapPlacement {
   id: string;
   kind: 'hero' | 'enemy' | 'chest' | 'portal' | 'event';
   refId: string;
+  enemyIds?: string[];
+  ambushable?: boolean;
   x: number;
   y: number;
   targetX?: number;

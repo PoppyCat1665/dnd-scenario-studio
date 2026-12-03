@@ -50,7 +50,7 @@ describe('scriptRunner', () => {
     expect(updatedEnemy.currentHp).toBe(2);
   });
 
-  it('supports Limbus-style potency/count stacks, global vars, and var_damage', () => {
+  it('supports potency/count stacks, global vars, and var_damage', () => {
     const blocks: EffectBlock[] = [
       { id: 's1', type: 'stack_mod', varName: 'Burn', potencyDelta: 5, countDelta: 2, op: 'add', targetScope: 'target' },
       { id: 'v1', type: 'var_mod', varScope: 'global', varName: 'Doom', op: 'add', amount: 1, targetScope: 'self' },

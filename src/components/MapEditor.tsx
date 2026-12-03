@@ -54,6 +54,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
   const [selectedMapId, setSelectedMapId] = useState<string>(maps[0]?.id ?? '');
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [selectedPortalId, setSelectedPortalId] = useState<string | null>(null);
+  const [selectedEnemyId, setSelectedEnemyId] = useState<string | null>(null);
   const [portalGraphOpen, setPortalGraphOpen] = useState(false);
   const [brush, setBrush] = useState<BrushMode>({ kind: 'terrain', terrain: 'stone' });
   const [painting, setPainting] = useState(false);
@@ -125,6 +126,12 @@ export const MapEditor: React.FC<MapEditorProps> = ({
       targetX: brush.targetX,
       targetY: brush.targetY,
       label: finalLabel,
+      ...(brush.placementKind === 'enemy'
+        ? {
+            enemyIds: enemies[0] ? [enemies[0].id] : [],
+            ambushable: true,
+          }
+        : {}),
       ...(brush.placementKind === 'event'
         ? {
             eventTitle: 'Encounter Trigger',
@@ -156,9 +163,15 @@ export const MapEditor: React.FC<MapEditorProps> = ({
     if (nextPlacement.kind === 'event') {
       setSelectedEventId(nextPlacement.id);
       setSelectedPortalId(null);
+      setSelectedEnemyId(null);
     } else if (nextPlacement.kind === 'portal') {
       setSelectedPortalId(nextPlacement.id);
       setSelectedEventId(null);
+      setSelectedEnemyId(null);
+    } else if (nextPlacement.kind === 'enemy') {
+      setSelectedEnemyId(nextPlacement.id);
+      setSelectedEventId(null);
+      setSelectedPortalId(null);
     }
   };
 
@@ -294,21 +307,6 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                 </button>
               );
             })}
-            {enemies.map((en) => {
-              const active = brush.kind === 'place' && brush.refId === en.id;
-              return (
-                <button
-                  key={en.id}
-                  type="button"
-                  className={`btn btn-sm ${active ? 'btn-primary' : ''}`}
-                  onClick={() =>
-                    setBrush({ kind: 'place', placementKind: 'enemy', refId: en.id, label: en.name })
-                  }
-                >
-                  <Skull size={12} color="var(--crimson)" /> {en.name}
-                </button>
-              );
-            })}
             {chests.map((c) => {
               const active = brush.kind === 'place' && brush.refId === c.id;
               return (
@@ -325,7 +323,21 @@ export const MapEditor: React.FC<MapEditorProps> = ({
               );
             })}
 
-            <strong style={{ fontSize: '0.82rem', marginTop: 6 }}>Portals &amp; Events</strong>
+            <strong style={{ fontSize: '0.82rem', marginTop: 6 }}>Encounters, Portals &amp; Events</strong>
+            <button
+              type="button"
+              className={`btn btn-sm ${brush.kind === 'place' && brush.placementKind === 'enemy' ? 'btn-primary' : ''}`}
+              onClick={() =>
+                setBrush({
+                  kind: 'place',
+                  placementKind: 'enemy',
+                  refId: enemies[0]?.id ?? '',
+                  label: 'Enemy',
+                })
+              }
+            >
+              <Skull size={12} color="var(--crimson)" /> Enemy Node
+            </button>
             <button
               type="button"
               className={`btn btn-sm ${brush.kind === 'place' && brush.placementKind === 'portal' ? 'btn-primary' : ''}`}
@@ -392,6 +404,13 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                     if (token && token.kind === 'portal' && brush.kind !== 'erase_token') {
                       setSelectedPortalId(token.id);
                       setSelectedEventId(null);
+                      setSelectedEnemyId(null);
+                      return;
+                    }
+                    if (token && token.kind === 'enemy' && brush.kind !== 'erase_token') {
+                      setSelectedEnemyId(token.id);
+                      setSelectedPortalId(null);
+                      setSelectedEventId(null);
                       return;
                     }
                     setPainting(true);
@@ -449,6 +468,123 @@ export const MapEditor: React.FC<MapEditorProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Selected Enemy Node Editor (Multi-Enemy + Ambushable) */}
+      {(() => {
+        const enemyNode = map.placements.find((p) => p.id === selectedEnemyId && p.kind === 'enemy');
+        if (!enemyNode) return null;
+        const currentIds =
+          enemyNode.enemyIds && enemyNode.enemyIds.length > 0
+            ? enemyNode.enemyIds
+            : enemyNode.refId
+            ? [enemyNode.refId]
+            : [];
+        const isAmbushable = enemyNode.ambushable ?? true;
+        const updateEnemyNode = (patch: Partial<MapPlacement>) => {
+          updateCurrentMap({
+            ...map,
+            placements: map.placements.map((p) => (p.id === enemyNode.id ? { ...p, ...patch } : p)),
+          });
+        };
+        return (
+          <div className="card" style={{ borderColor: 'var(--crimson)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Skull size={16} color="var(--crimson)" />
+                <strong>Enemy Node at ({enemyNode.x}, {enemyNode.y})</strong>
+              </div>
+              <button type="button" className="btn btn-sm" onClick={() => setSelectedEnemyId(null)}>
+                Close
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 10 }}>
+              <input
+                value={enemyNode.label ?? ''}
+                onChange={(e) => updateEnemyNode({ label: e.target.value })}
+                placeholder="Encounter Label (e.g. Goblin Pack)"
+                style={{ minWidth: 200 }}
+              />
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.84rem', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={isAmbushable}
+                  onChange={(e) => updateEnemyNode({ ambushable: e.target.checked })}
+                />
+                <span>Ambushable (allow Sneak / Ambush check before fight)</span>
+              </label>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <strong style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>
+                Enemies in this Encounter ({currentIds.length})
+              </strong>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {currentIds.map((eid, idx) => {
+                  const tmpl = enemies.find((e) => e.id === eid);
+                  return (
+                    <span
+                      key={`${eid}_${idx}`}
+                      className="badge badge-crimson"
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 8px' }}
+                    >
+                      {tmpl ? `${tmpl.name} (${tmpl.tier})` : eid}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = currentIds.filter((_, i) => i !== idx);
+                          updateEnemyNode({ enemyIds: next, refId: next[0] ?? '' });
+                        }}
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          color: '#fff',
+                          cursor: 'pointer',
+                          padding: 0,
+                          fontWeight: 700,
+                        }}
+                        title="Remove enemy"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  );
+                })}
+                {currentIds.length === 0 && (
+                  <span style={{ fontSize: '0.8rem', color: 'var(--crimson)' }}>
+                    No enemies assigned yet. Add at least one below.
+                  </span>
+                )}
+              </div>
+              {enemies.length > 0 && (
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4 }}>
+                  <select
+                    id={`add-enemy-select-${enemyNode.id}`}
+                    defaultValue={enemies[0].id}
+                    style={{ maxWidth: 240 }}
+                  >
+                    {enemies.map((e) => (
+                      <option key={e.id} value={e.id}>
+                        {e.name} ({e.tier} • HP {e.maxHp})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      const sel = document.getElementById(`add-enemy-select-${enemyNode.id}`) as HTMLSelectElement | null;
+                      const picked = sel?.value || enemies[0].id;
+                      const next = [...currentIds, picked];
+                      updateEnemyNode({ enemyIds: next, refId: next[0] ?? picked });
+                    }}
+                  >
+                    + Add Enemy
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Selected Portal Editor (Unique Name Enforcement) */}
       {(() => {

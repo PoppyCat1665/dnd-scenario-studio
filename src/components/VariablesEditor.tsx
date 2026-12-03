@@ -143,7 +143,7 @@ export const VariablesEditor: React.FC<VariablesEditorProps> = ({
               <Flame size={17} color="var(--gold)" /> Custom Variables (Global &amp; Local Stacks)
             </h3>
             <div style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>
-              Create <strong>Single Value</strong> counters (e.g. Charge, Doom) or <strong>Potency &amp; Count</strong> stacks (Limbus Company style, e.g. Burn, Bleed, Tremor).
+              Create <strong>Single Value</strong> counters (e.g. Charge, Doom) or <strong>Potency &amp; Count</strong> stacks (e.g. Burn, Bleed, Tremor).
             </div>
           </div>
           <button type="button" className="btn btn-primary btn-sm" onClick={addVar}>

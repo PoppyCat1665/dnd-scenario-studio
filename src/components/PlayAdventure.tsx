@@ -143,7 +143,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
   const [ambushPrompt, setAmbushPrompt] = useState<{
     placement: MapPlacement;
     enemyName: string;
-    enemyId: string;
+    enemyIds: string[];
   } | null>(null);
   const [activeEvent, setActiveEvent] = useState<MapPlacement | null>(null);
   const [rollOverlay, setRollOverlay] = useState<{
@@ -568,14 +568,30 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     } else if (token && token.kind === 'event' && !resolvedEventIds.includes(token.id)) {
       setActiveEvent(token);
     } else if (token && token.kind === 'enemy' && !defeatedPlacementIds.includes(token.id)) {
-      const tmpl = scenario.enemies.find((e) => e.id === token.refId);
-      if (tmpl?.encounterBehavior === 'direct_fight') {
-        startCombatWithEnemyIds([token.refId], tmpl.name, false, token.id);
+      const nodeEnemyIds =
+        token.enemyIds && token.enemyIds.length > 0
+          ? token.enemyIds
+          : token.refId
+          ? [token.refId]
+          : [];
+      const tmpl = scenario.enemies.find((e) => e.id === nodeEnemyIds[0]);
+      const encounterName =
+        token.label && token.label !== 'Enemy'
+          ? token.label
+          : nodeEnemyIds.length > 1
+          ? `${tmpl?.name ?? 'Enemy'} + ${nodeEnemyIds.length - 1} more`
+          : tmpl?.name ?? 'Enemy';
+      const isAmbushable =
+        token.ambushable !== undefined
+          ? token.ambushable
+          : tmpl?.encounterBehavior !== 'direct_fight';
+      if (!isAmbushable) {
+        startCombatWithEnemyIds(nodeEnemyIds, encounterName, false, token.id);
       } else {
         setAmbushPrompt({
           placement: token,
-          enemyName: tmpl?.name ?? token.label ?? 'Enemy',
-          enemyId: token.refId,
+          enemyName: encounterName,
+          enemyIds: nodeEnemyIds,
         });
       }
     }
@@ -613,7 +629,8 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
 
     // Clicking an enemy token in combat targets it
     if (token && token.kind === 'enemy' && inCombat) {
-      const match = livingEnemies.find((e) => e.sourceId === token.refId);
+      const nodeIds = token.enemyIds && token.enemyIds.length > 0 ? token.enemyIds : [token.refId];
+      const match = livingEnemies.find((e) => nodeIds.includes(e.sourceId));
       if (match) {
         setSelectedTargetId(match.instanceId);
         setBanner(`Targeted ${match.name} on the map!`);
@@ -772,7 +789,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     });
     triggerAnimatedCheck(
       'dice',
-      'Persona Luck Strike',
+      'Critical Luck Strike',
       String(roll.total),
       `${roll.success ? 'CRITICAL HIT!' : 'GRAZE!'} Dealt ${dmg} DMG to ${target.name}`,
       Boolean(roll.success),
@@ -1026,7 +1043,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
         </div>
       )}
 
-      {/* Persona-Style Combat UI */}
+      {/* Tactical Combat UI */}
       {inCombat && (
         <div
           className="card"
@@ -1039,7 +1056,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
             gap: 14,
           }}
         >
-          {/* Persona Turn Banner */}
+          {/* Turn Banner */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
             <div
               style={{
@@ -1057,7 +1074,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
               {activeActor?.name}'s Turn
             </div>
             <div style={{ fontSize: '0.8rem', color: 'var(--gold)', fontWeight: 700 }}>
-              PERSONA COMBAT • CLICK ENEMY TO TARGET
+              COMBAT • CLICK ENEMY TO TARGET
             </div>
           </div>
 
@@ -1100,7 +1117,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
               })}
           </div>
 
-          {/* Bottom Split: Persona Command Menu + Party HUD */}
+          {/* Bottom Split: Command Menu + Party HUD */}
           <div style={{ display: 'grid', gridTemplateColumns: '1.25fr 1fr', gap: 14 }}>
             <div className="card" style={{ background: 'rgba(13, 17, 23, 0.9)' }}>
               {activeActor?.kind === 'character' ? (
@@ -1230,7 +1247,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
         </div>
       )}
 
-      {/* Persona Ambush / Sneak vs Direct Fight Prompt */}
+      {/* Ambush / Sneak vs Direct Fight Prompt */}
       {ambushPrompt && (
         <div
           style={{
@@ -1246,11 +1263,11 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
         >
           <div className="card" style={{ maxWidth: 480, width: '100%', borderColor: 'var(--crimson)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-              <span className="badge badge-crimson">SHADOW ENCOUNTER</span>
+              <span className="badge badge-crimson">ENCOUNTER</span>
               <h3 style={{ margin: 0 }}>{ambushPrompt.enemyName}</h3>
             </div>
             <p style={{ color: '#d0d7de', margin: '0 0 14px 0' }}>
-              You spotted a patrolling <strong>{ambushPrompt.enemyName}</strong>. Ambush for First Strike, sneak past, or fight head-on?
+              You spotted <strong>{ambushPrompt.enemyName}</strong> ({ambushPrompt.enemyIds.length} {ambushPrompt.enemyIds.length === 1 ? 'enemy' : 'enemies'}). Ambush for First Strike, sneak past, or fight head-on?
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <button
@@ -1268,7 +1285,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                     String(roll.total),
                     ok ? 'AMBUSH SUCCESS! First Strike +3 Shield!' : 'Spotted! Normal Combat!',
                     ok,
-                    () => startCombatWithEnemyIds([p.enemyId], p.enemyName, ok, p.placement.id)
+                    () => startCombatWithEnemyIds(p.enemyIds, p.enemyName, ok, p.placement.id)
                   );
                 }}
               >
@@ -1295,7 +1312,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                         setDefeatedPlacementIds((prev) => [...prev, p.placement.id]);
                         setBanner(`Sneaked past ${p.enemyName}!`);
                       } else {
-                        startCombatWithEnemyIds([p.enemyId], `${p.enemyName} (Caught!)`, false, p.placement.id);
+                        startCombatWithEnemyIds(p.enemyIds, `${p.enemyName} (Caught!)`, false, p.placement.id);
                       }
                     }
                   );
@@ -1311,7 +1328,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                 onClick={() => {
                   const p = ambushPrompt;
                   setAmbushPrompt(null);
-                  startCombatWithEnemyIds([p.enemyId], p.enemyName, false, p.placement.id);
+                  startCombatWithEnemyIds(p.enemyIds, p.enemyName, false, p.placement.id);
                 }}
               >
                 <span>⚔️ Walk Up &amp; Fight</span>

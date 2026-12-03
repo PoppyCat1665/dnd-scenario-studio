@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.4.0';
+export const APP_VERSION = 'v1.5.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -9,6 +9,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v1.5.0',
+    date: '2026-12-03',
+    type: 'mini',
+    title: 'Unified Enemy Nodes & Clean Terminology',
+    highlights: [
+      'Replaced individual enemy brushes in Map Editor with a single Enemy Node brush.',
+      'Click any Enemy Node on the map to configure multiple enemies in the encounter and toggle Ambushable on/off.',
+      'Removed all external game references from UI labels, docs, and changelog.',
+    ],
+  },
   {
     version: 'v1.4.0',
     date: '2026-12-03',
@@ -57,7 +68,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: 'Scripting Documentation Modal',
     highlights: [
       'Added a dedicated "Docs" button in the File Manager, Studio header, and Script Builder.',
-      'Includes full Python-style reference for dmg/heal/shield formulas, if/elif/else, Limbus-style stacks, item checks, and weighted coin flips.',
+      'Includes full Python-style reference for dmg/heal/shield formulas, if/elif/else, Potency & Count stacks, item checks, and weighted coin flips.',
     ],
   },
   {
@@ -68,8 +79,8 @@ export const CHANGELOG: ChangelogEntry[] = [
     highlights: [
       'Scenario File Manager landing page with Blank Template, Starter Clone, and Folder/ZIP import & export.',
       'Seamless 2D multi-area Game Map with WASD/Arrow movement, Area Portals, and Map-Triggered Event Popups.',
-      'Persona-style Combat UI with Sneak/Ambush vs. Direct Fight enemies, On Combat/Turn Start & End hooks, and auto-executing skills.',
-      'Limbus-style Potency & Count stacks, Global/Local variables, stack-weighted multi-coin flips, and adjustable Scenario Rules.',
+      'Tactical Combat UI with Sneak/Ambush vs. Direct Fight enemies, On Combat/Turn Start & End hooks, and auto-executing skills.',
+      'Potency & Count stacks, Global/Local variables, stack-weighted multi-coin flips, and adjustable Scenario Rules.',
       'Node-Graph Visual Scripting Popup with draggable Bezier wires + Python-style Script Editor with VS Code-style prefix autocomplete and unified dmg()/heal()/shield() formulas.',
       'Animated Dice Roll (d4–d100 + custom sides) and Coin Toss visuals.',
     ],

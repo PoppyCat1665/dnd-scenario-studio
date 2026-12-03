@@ -122,7 +122,7 @@ export const API_DOCS: ApiEntry[] = [
     name: 'add_stack / set_stack',
     category: 'Variables & Stacks',
     signature: 'add_stack(varName: string, potency: number, count: number, scope: Scope)',
-    summary: 'Adds to (or sets) a Limbus Company-style Potency & Count stack on the target(s). If Count reaches 0, Potency resets to 0.',
+    summary: 'Adds to (or sets) a Potency & Count stack on the target(s). If Count reaches 0, Potency resets to 0.',
     params: [
       { name: 'varName', type: 'string', description: 'Name of the stack (e.g. "Burn", "Bleed", "Poise")' },
       { name: 'potency', type: 'number', description: 'Potency delta (or new value for set_stack)' },
