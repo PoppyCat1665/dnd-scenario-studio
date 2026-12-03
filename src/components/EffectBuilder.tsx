@@ -45,23 +45,32 @@ interface AutocompleteItem {
 }
 
 const BASE_PY_SUGGESTIONS: AutocompleteItem[] = [
+  { label: 'dmg(10, target)', insert: 'dmg(10, target)', detail: 'Deal fixed or range/formula damage' },
+  { label: 'dmg(6..10, target)', insert: 'dmg(6..10, target)', detail: 'Deal predetermined range damage' },
+  { label: 'dmg(10 * Burn.potency, target)', insert: 'dmg(10 * Burn.potency, target)', detail: 'Deal formula damage' },
+  { label: 'heal(5..9, self)', insert: 'heal(5..9, self)', detail: 'Heal HP (number, range, or formula)' },
+  { label: 'shield(4..7, self)', insert: 'shield(4..7, self)', detail: 'Grant shield (number, range, or formula)' },
+  { label: 'if target.hp < 50%:', insert: 'if target.hp < 50%:\n  ', detail: 'Conditional branch' },
+  { label: 'if_heads:', insert: 'if_heads:\n    ', detail: 'Branch when coin lands Heads' },
+  { label: 'if_tails:', insert: 'if_tails:\n    ', detail: 'Branch when coin lands Tails' },
+  { label: 'elif has_item("...", 1):', insert: 'elif has_item("Sunstone Shard", 1):\n  ', detail: 'Else-if branch' },
+  { label: 'else:', insert: 'else:\n  ', detail: 'Fallback branch' },
   { label: 'has_item("...", 1)', insert: 'has_item("Sunstone Shard", 1)', detail: 'Check if party has item >= qty' },
-  { label: 'deal(min..max, target)', insert: 'deal(6..10, target)', detail: 'Deal predetermined range damage' },
-  { label: 'deal("formula", target)', insert: 'deal("Burn * 10", target)', detail: 'Deal formula-based damage' },
-  { label: 'heal(min..max, self)', insert: 'heal(5..9, self)', detail: 'Heal HP within range' },
-  { label: 'shield(min..max, self)', insert: 'shield(4..7, self)', detail: 'Grant temporary shield' },
-  { label: 'buff("ac", +2, 2, self)', insert: 'buff("ac", +2, 2, self)', detail: 'Temporary stat/AC buff' },
   { label: 'give_item("...", 1)', insert: 'give_item("Crimson Vitality Vial", 1)', detail: 'Give item to party bag' },
   { label: 'take_item("...", 1)', insert: 'take_item("Sunstone Shard", 1)', detail: 'Take item from party bag' },
+  { label: 'buff("ac", +2, 2, self)', insert: 'buff("ac", +2, 2, self)', detail: 'Temporary stat/AC buff' },
   { label: 'add_stack("Burn", 3, 2, target)', insert: 'add_stack("Burn", 3, 2, target)', detail: 'Add Potency & Count stack' },
+  { label: 'set_stack("Burn", 0, 0, self)', insert: 'set_stack("Burn", 0, 0, self)', detail: 'Set Potency & Count stack' },
   { label: 'add_var("global", "Doom", 1)', insert: 'add_var("global", "Doom", 1)', detail: 'Modify global or local variable' },
-  { label: 'deal_var("local", "Burn", "potency", target)', insert: 'deal_var("local", "Burn", "potency", target)', detail: 'Deal damage equal to variable' },
-  { label: 'flip_coins(N, "50 + Sanity * 2"):', insert: 'flip_coins(2, "50 + Sanity * 2"):\n  if_heads:\n    deal(5..8, target)\n  if_tails:\n    log("Tails!")', detail: 'Weighted multi-coin flip' },
-  { label: 'if <condition>:', insert: 'if target.hp < 50%:\n  ', detail: 'Conditional branch' },
-  { label: 'elif <condition>:', insert: 'elif has_item("Key", 1):\n  ', detail: 'Else-if branch' },
-  { label: 'else:', insert: 'else:\n  ', detail: 'Fallback branch' },
+  { label: 'flip_coins(2, "50 + Sanity * 2"):', insert: 'flip_coins(2, "50 + Sanity * 2"):\n  if_heads:\n    dmg(5..8, target)\n  if_tails:\n    log("Tails!")', detail: 'Weighted multi-coin flip' },
   { label: 'for _ in range(2):', insert: 'for _ in range(2):\n  ', detail: 'Repeat N times' },
   { label: 'log("...")', insert: 'log("Effect triggered!")', detail: 'Log narrative message' },
+  { label: 'target', insert: 'target', detail: 'Scope: primary target' },
+  { label: 'self', insert: 'self', detail: 'Scope: caster / actor' },
+  { label: 'all_enemies', insert: 'all_enemies', detail: 'Scope: all living enemies' },
+  { label: 'all_allies', insert: 'all_allies', detail: 'Scope: all living allies' },
+  { label: 'actor.hp', insert: 'actor.hp', detail: 'Actor current HP' },
+  { label: 'target.hp', insert: 'target.hp', detail: 'Target current HP' },
 ];
 
 function makeDefaultBlock(type: EffectBlock['type']): EffectBlock {
@@ -832,8 +841,12 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
 
   const allSuggestions = useMemo<AutocompleteItem[]>(() => {
     const varItems: AutocompleteItem[] = varNames.flatMap((v) => [
-      { label: `target.${v}.potency`, insert: `target.${v}.potency`, detail: `Variable "${v}" potency` },
-      { label: `target.${v}.count`, insert: `target.${v}.count`, detail: `Variable "${v}" count` },
+      { label: v, insert: v, detail: `Variable "${v}"` },
+      { label: `${v}.potency`, insert: `${v}.potency`, detail: `Variable "${v}" potency` },
+      { label: `${v}.count`, insert: `${v}.count`, detail: `Variable "${v}" count` },
+      { label: `${v}.value`, insert: `${v}.value`, detail: `Variable "${v}" value` },
+      { label: `target.${v}.potency`, insert: `target.${v}.potency`, detail: `Target "${v}" potency` },
+      { label: `target.${v}.count`, insert: `target.${v}.count`, detail: `Target "${v}" count` },
       { label: `global.${v}.value`, insert: `global.${v}.value`, detail: `Global "${v}" value` },
     ]);
     const itemSuggestions: AutocompleteItem[] = itemNames.flatMap((it) => [
@@ -841,15 +854,17 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
       { label: `give_item("${it}", 1)`, insert: `give_item("${it}", 1)`, detail: `Give "${it}"` },
       { label: `take_item("${it}", 1)`, insert: `take_item("${it}", 1)`, detail: `Take "${it}"` },
     ]);
-    return [...BASE_PY_SUGGESTIONS, ...varItems, ...itemSuggestions];
+    return [...varItems, ...itemSuggestions, ...BASE_PY_SUGGESTIONS];
   }, [varNames, itemNames]);
 
   const filteredSuggestions = useMemo(() => {
     const q = acPrefix.trim().toLowerCase();
     if (!q) return [];
-    return allSuggestions
-      .filter((s) => s.label.toLowerCase().includes(q) || s.insert.toLowerCase().includes(q))
-      .slice(0, 7);
+    const prefixMatches = allSuggestions.filter((s) => s.label.toLowerCase().startsWith(q));
+    const containsMatches = allSuggestions.filter(
+      (s) => !s.label.toLowerCase().startsWith(q) && (s.label.toLowerCase().includes(q) || s.insert.toLowerCase().includes(q))
+    );
+    return [...prefixMatches, ...containsMatches].slice(0, 8);
   }, [acPrefix, allSuggestions]);
 
   const applySuggestion = (item: AutocompleteItem) => {
@@ -1079,7 +1094,7 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
           )}
 
           <div style={{ fontSize: '0.75rem', color: 'var(--muted)', marginTop: 4 }}>
-            Python syntax: <code>deal(6..10, target)</code> | <code>deal("Burn * 10", target)</code> | <code>has_item("Key", 1)</code> | <code>if ...:</code> / <code>elif ...:</code> / <code>else:</code> (type for autocomplete, Tab/Enter to insert)
+            Python syntax: <code>dmg(10, self)</code> | <code>dmg(10 * Burn.potency, target)</code> | <code>heal(5..9, self)</code> | <code>has_item("Key", 1)</code> | <code>if ...:</code> / <code>elif ...:</code> / <code>else:</code>
           </div>
           {errors.length > 0 && (
             <div style={{ marginTop: 6, color: 'var(--crimson)', fontSize: '0.8rem' }}>

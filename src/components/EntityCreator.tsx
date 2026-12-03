@@ -8,6 +8,8 @@ interface EntityCreatorProps {
   characters: Character[];
   enemies: Enemy[];
   advancedMode?: boolean;
+  varNames?: string[];
+  itemNames?: string[];
   onChangeCharacters: (chars: Character[]) => void;
   onChangeEnemies: (enemies: Enemy[]) => void;
 }
@@ -40,6 +42,8 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
   characters,
   enemies,
   advancedMode = true,
+  varNames = [],
+  itemNames = [],
   onChangeCharacters,
   onChangeEnemies,
 }) => {
@@ -253,6 +257,8 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                 title="Character Skills (Auto-Execute)"
                 skills={activeChar.skills}
                 advancedMode={advancedMode}
+                varNames={varNames}
+                itemNames={itemNames}
                 onChange={(skills) => updateChar({ ...activeChar, skills })}
               />
 
@@ -261,24 +267,32 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                   <EffectBuilder
                     blocks={activeChar.onCombatStart ?? []}
                     advancedMode={advancedMode}
+                    varNames={varNames}
+                    itemNames={itemNames}
                     onChange={(onCombatStart) => updateChar({ ...activeChar, onCombatStart })}
                     title="Character On Combat Start Script"
                   />
                   <EffectBuilder
                     blocks={activeChar.onCombatEnd ?? []}
                     advancedMode={advancedMode}
+                    varNames={varNames}
+                    itemNames={itemNames}
                     onChange={(onCombatEnd) => updateChar({ ...activeChar, onCombatEnd })}
                     title="Character On Combat End Script"
                   />
                   <EffectBuilder
                     blocks={activeChar.onTurnStart ?? []}
                     advancedMode={advancedMode}
+                    varNames={varNames}
+                    itemNames={itemNames}
                     onChange={(onTurnStart) => updateChar({ ...activeChar, onTurnStart })}
                     title="Character On Turn Start Script"
                   />
                   <EffectBuilder
                     blocks={activeChar.onTurnEnd ?? []}
                     advancedMode={advancedMode}
+                    varNames={varNames}
+                    itemNames={itemNames}
                     onChange={(onTurnEnd) => updateChar({ ...activeChar, onTurnEnd })}
                     title="Character On Turn End Script"
                   />
@@ -407,6 +421,8 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                 title="Enemy Combat Skills (Auto-Execute)"
                 skills={activeEnemy.combatSkills}
                 advancedMode={advancedMode}
+                varNames={varNames}
+                itemNames={itemNames}
                 onChange={(combatSkills) => updateEnemy({ ...activeEnemy, combatSkills })}
               />
 
@@ -415,24 +431,32 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                   <EffectBuilder
                     blocks={activeEnemy.onCombatStart ?? []}
                     advancedMode={advancedMode}
+                    varNames={varNames}
+                    itemNames={itemNames}
                     onChange={(onCombatStart) => updateEnemy({ ...activeEnemy, onCombatStart })}
                     title="Enemy On Combat Start Script"
                   />
                   <EffectBuilder
                     blocks={activeEnemy.onCombatEnd ?? []}
                     advancedMode={advancedMode}
+                    varNames={varNames}
+                    itemNames={itemNames}
                     onChange={(onCombatEnd) => updateEnemy({ ...activeEnemy, onCombatEnd })}
                     title="Enemy On Combat End Script"
                   />
                   <EffectBuilder
                     blocks={activeEnemy.onTurnStart ?? []}
                     advancedMode={advancedMode}
+                    varNames={varNames}
+                    itemNames={itemNames}
                     onChange={(onTurnStart) => updateEnemy({ ...activeEnemy, onTurnStart })}
                     title="Enemy On Turn Start Script"
                   />
                   <EffectBuilder
                     blocks={activeEnemy.onTurnEnd ?? []}
                     advancedMode={advancedMode}
+                    varNames={varNames}
+                    itemNames={itemNames}
                     onChange={(onTurnEnd) => updateEnemy({ ...activeEnemy, onTurnEnd })}
                     title="Enemy On Turn End Script"
                   />
@@ -452,8 +476,10 @@ const SkillListEditor: React.FC<{
   title: string;
   skills: Skill[];
   advancedMode?: boolean;
+  varNames?: string[];
+  itemNames?: string[];
   onChange: (skills: Skill[]) => void;
-}> = ({ title, skills, advancedMode = true, onChange }) => {
+}> = ({ title, skills, advancedMode = true, varNames = [], itemNames = [], onChange }) => {
   const updateSkill = (idx: number, updated: Skill) => {
     const next = [...skills];
     next[idx] = updated;
@@ -510,6 +536,8 @@ const SkillListEditor: React.FC<{
           <EffectBuilder
             blocks={skill.blocks}
             advancedMode={advancedMode}
+            varNames={varNames}
+            itemNames={itemNames}
             onChange={(blocks) => updateSkill(idx, { ...skill, blocks })}
             title="Skill Logic (Auto-Execution)"
           />

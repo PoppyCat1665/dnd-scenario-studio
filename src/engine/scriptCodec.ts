@@ -21,6 +21,8 @@ function formatScope(scope: TargetScope): string {
 
 function parseScope(raw: string): TargetScope | null {
   const norm = raw.trim().replace(/^["']|["']$/g, '').toLowerCase().replace(/\s+/g, '_');
+  if (norm === 'all_enemy') return 'all_enemies';
+  if (norm === 'all_ally') return 'all_allies';
   if (norm === 'target' || norm === 'self' || norm === 'all_enemies' || norm === 'all_allies') {
     return norm;
   }
@@ -117,21 +119,27 @@ export function blocksToScript(blocks: EffectBlock[], indent = 0): string {
       case 'damage':
         lines.push(
           b.formula
-            ? `${pad}deal("${b.formula}", ${formatScope(b.scope)})`
-            : `${pad}deal(${b.min}..${b.max}, ${formatScope(b.scope)})`
+            ? `${pad}dmg(${b.formula}, ${formatScope(b.scope)})`
+            : b.min === b.max
+            ? `${pad}dmg(${b.min}, ${formatScope(b.scope)})`
+            : `${pad}dmg(${b.min}..${b.max}, ${formatScope(b.scope)})`
         );
         break;
       case 'heal':
         lines.push(
           b.formula
-            ? `${pad}heal("${b.formula}", ${formatScope(b.scope)})`
+            ? `${pad}heal(${b.formula}, ${formatScope(b.scope)})`
+            : b.min === b.max
+            ? `${pad}heal(${b.min}, ${formatScope(b.scope)})`
             : `${pad}heal(${b.min}..${b.max}, ${formatScope(b.scope)})`
         );
         break;
       case 'shield':
         lines.push(
           b.formula
-            ? `${pad}shield("${b.formula}", ${formatScope(b.scope)})`
+            ? `${pad}shield(${b.formula}, ${formatScope(b.scope)})`
+            : b.min === b.max
+            ? `${pad}shield(${b.min}, ${formatScope(b.scope)})`
             : `${pad}shield(${b.min}..${b.max}, ${formatScope(b.scope)})`
         );
         break;
@@ -349,93 +357,35 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       continue;
     }
 
-    // deal(X..Y, scope) or deal("formula", scope)
-    m = trimmed.match(/^deal\(\s*(\d+)\.\.(\d+)\s*,\s*([^)]+)\s*\)$/i);
+    // Unified dmg(expr, scope) / deal(expr, scope) / heal(expr, scope) / shield(expr, scope)
+    m = trimmed.match(/^(dmg|deal|heal|shield)\(\s*(.+?)\s*,\s*([^,)]+)\s*\)$/i);
     if (m) {
+      const fn = m[1].toLowerCase();
+      const blockType: 'damage' | 'heal' | 'shield' =
+        fn === 'heal' ? 'heal' : fn === 'shield' ? 'shield' : 'damage';
+      const rawExpr = m[2].trim().replace(/^["']|["']$/g, '');
       const scope = parseScope(m[3]);
       if (!scope) {
-        errors.push(`Line ${lineNum}: Unknown target "${m[3]}".`);
+        errors.push(`Line ${lineNum}: Unknown target "${m[3]}". Use target, self, all_enemy, or all_ally.`);
         continue;
       }
-      const min = Number(m[1]);
-      const max = Math.max(min, Number(m[2]));
-      top.blocks.push({ id: nextBlockId('dmg'), type: 'damage', min, max, scope });
-      continue;
-    }
-
-    m = trimmed.match(/^deal\(\s*["'](.+?)["']\s*,\s*([^)]+)\s*\)$/i);
-    if (m) {
-      const scope = parseScope(m[2]);
-      if (!scope) {
-        errors.push(`Line ${lineNum}: Unknown target "${m[2]}".`);
-        continue;
+      const rangeMatch = rawExpr.match(/^(\d+)\.\.(\d+)$/);
+      const singleNumMatch = rawExpr.match(/^(\d+)$/);
+      if (rangeMatch) {
+        const min = Number(rangeMatch[1]);
+        const max = Math.max(min, Number(rangeMatch[2]));
+        top.blocks.push({ id: nextBlockId(blockType.slice(0, 3)), type: blockType, min, max, scope });
+      } else if (singleNumMatch) {
+        const val = Number(singleNumMatch[1]);
+        top.blocks.push({ id: nextBlockId(blockType.slice(0, 3)), type: blockType, min: val, max: val, scope });
+      } else {
+        const fErr = validateFormula(rawExpr);
+        if (fErr) {
+          errors.push(`Line ${lineNum}: Invalid formula "${rawExpr}" (${fErr}).`);
+          continue;
+        }
+        top.blocks.push({ id: nextBlockId(blockType.slice(0, 3)), type: blockType, min: 0, max: 0, formula: rawExpr, scope });
       }
-      const fErr = validateFormula(m[1]);
-      if (fErr) {
-        errors.push(`Line ${lineNum}: Invalid formula "${m[1]}" (${fErr}).`);
-        continue;
-      }
-      top.blocks.push({ id: nextBlockId('dmg'), type: 'damage', min: 0, max: 0, formula: m[1].trim(), scope });
-      continue;
-    }
-
-    // heal(X..Y, scope) or heal("formula", scope)
-    m = trimmed.match(/^heal\(\s*(\d+)\.\.(\d+)\s*,\s*([^)]+)\s*\)$/i);
-    if (m) {
-      const scope = parseScope(m[3]);
-      if (!scope) {
-        errors.push(`Line ${lineNum}: Unknown target "${m[3]}".`);
-        continue;
-      }
-      const min = Number(m[1]);
-      const max = Math.max(min, Number(m[2]));
-      top.blocks.push({ id: nextBlockId('heal'), type: 'heal', min, max, scope });
-      continue;
-    }
-
-    m = trimmed.match(/^heal\(\s*["'](.+?)["']\s*,\s*([^)]+)\s*\)$/i);
-    if (m) {
-      const scope = parseScope(m[2]);
-      if (!scope) {
-        errors.push(`Line ${lineNum}: Unknown target "${m[2]}".`);
-        continue;
-      }
-      const fErr = validateFormula(m[1]);
-      if (fErr) {
-        errors.push(`Line ${lineNum}: Invalid formula "${m[1]}" (${fErr}).`);
-        continue;
-      }
-      top.blocks.push({ id: nextBlockId('heal'), type: 'heal', min: 0, max: 0, formula: m[1].trim(), scope });
-      continue;
-    }
-
-    // shield(X..Y, scope) or shield("formula", scope)
-    m = trimmed.match(/^shield\(\s*(\d+)\.\.(\d+)\s*,\s*([^)]+)\s*\)$/i);
-    if (m) {
-      const scope = parseScope(m[3]);
-      if (!scope) {
-        errors.push(`Line ${lineNum}: Unknown target "${m[3]}".`);
-        continue;
-      }
-      const min = Number(m[1]);
-      const max = Math.max(min, Number(m[2]));
-      top.blocks.push({ id: nextBlockId('shd'), type: 'shield', min, max, scope });
-      continue;
-    }
-
-    m = trimmed.match(/^shield\(\s*["'](.+?)["']\s*,\s*([^)]+)\s*\)$/i);
-    if (m) {
-      const scope = parseScope(m[2]);
-      if (!scope) {
-        errors.push(`Line ${lineNum}: Unknown target "${m[2]}".`);
-        continue;
-      }
-      const fErr = validateFormula(m[1]);
-      if (fErr) {
-        errors.push(`Line ${lineNum}: Invalid formula "${m[1]}" (${fErr}).`);
-        continue;
-      }
-      top.blocks.push({ id: nextBlockId('shd'), type: 'shield', min: 0, max: 0, formula: m[1].trim(), scope });
       continue;
     }
 

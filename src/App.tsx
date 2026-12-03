@@ -512,6 +512,8 @@ export function App() {
               characters={scenario.characters}
               enemies={scenario.enemies}
               advancedMode={advancedMode}
+              varNames={(scenario.variables ?? []).map((v) => v.name)}
+              itemNames={scenario.chests.flatMap((c) => c.items.map((i) => i.name))}
               onChangeCharacters={(characters) => setScenario((s) => ({ ...s, characters }))}
               onChangeEnemies={(enemies) => setScenario((s) => ({ ...s, enemies }))}
             />

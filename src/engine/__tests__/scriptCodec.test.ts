@@ -4,9 +4,9 @@ import { blocksToScript, scriptToBlocks, summarizeOutcomeRange } from '../script
 describe('scriptCodec (Python-style)', () => {
   it('parses and serializes nested Python-style blocks cleanly', () => {
     const script = [
-      'deal(8..12, target)',
+      'dmg(8..12, target)',
       'if target.hp < 50%:',
-      '  deal(4..6, target)',
+      '  dmg(4..6, target)',
       '  log("Execute!")',
     ].join('\n');
 
