@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import type { AwardedItem, Scenario, ScenarioRules, SessionLogEntry } from './types/scenario';
 import { STARTER_SCENARIO } from './data/starterScenario';
+import { SHOWCASE_CAMPAIGN } from './data/showcaseCampaign';
 import { APP_VERSION } from './data/changelog';
 import { exportScenarioZip, importScenarioFolder, importScenarioZip } from './engine/scenarioIO';
 import { ChangelogModal } from './components/ChangelogModal';
@@ -103,12 +104,20 @@ export function App() {
       const saved = localStorage.getItem(LIBRARY_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const seededFlag = localStorage.getItem('dnd_showcase_seeded_v1');
+          if (!seededFlag && !parsed.some((s: Scenario) => s.meta?.id === SHOWCASE_CAMPAIGN.meta.id)) {
+            localStorage.setItem('dnd_showcase_seeded_v1', '1');
+            return [...parsed, SHOWCASE_CAMPAIGN];
+          }
+          return parsed;
+        }
       }
     } catch {
       // ignore corrupt storage
     }
-    return [STARTER_SCENARIO];
+    localStorage.setItem('dnd_showcase_seeded_v1', '1');
+    return [STARTER_SCENARIO, SHOWCASE_CAMPAIGN];
   });
 
   const [activeId, setActiveId] = useState<string>(() => {

@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.0.1';
+export const APP_VERSION = 'v2.1.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -9,6 +9,15 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.1.0',
+    date: '2026-12-03',
+    type: 'mini',
+    title: 'New 10-Minute Showcase Campaign: Chronicles of Emberfall',
+    highlights: [
+      'Added a built-in 3-area campaign ("Chronicles of Emberfall") with 3 heroes, 4 enemy types, multi-enemy nodes, ambush vs direct fights, SP/Mana skills, melee/magic/ranged animations, Burn/Bleed/Sanity/Doom variables, and item checks.',
+    ],
+  },
   {
     version: 'v2.0.1',
     date: '2026-12-03',
