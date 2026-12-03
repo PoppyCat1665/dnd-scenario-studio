@@ -44,33 +44,141 @@ interface AutocompleteItem {
   label: string;
   insert: string;
   detail: string;
+  cursorBack?: number;
 }
 
-const BASE_PY_SUGGESTIONS: AutocompleteItem[] = [
-  { label: 'dmg(10, target)', insert: 'dmg(10, target)', detail: 'Deal fixed or range/formula damage' },
-  { label: 'dmg(6..10, target)', insert: 'dmg(6..10, target)', detail: 'Deal predetermined range damage' },
-  { label: 'dmg(10 * Burn.potency, target)', insert: 'dmg(10 * Burn.potency, target)', detail: 'Deal formula damage' },
-  { label: 'heal(5..9, self)', insert: 'heal(5..9, self)', detail: 'Heal HP (number, range, or formula)' },
-  { label: 'shield(4..7, self)', insert: 'shield(4..7, self)', detail: 'Grant shield (number, range, or formula)' },
-  { label: 'if target.hp < 50%:', insert: 'if target.hp < 50%:\n  ', detail: 'Conditional branch' },
-  { label: 'if_heads:', insert: 'if_heads:\n    ', detail: 'Branch when coin lands Heads' },
-  { label: 'if_tails:', insert: 'if_tails:\n    ', detail: 'Branch when coin lands Tails' },
-  { label: 'elif has_item("...", 1):', insert: 'elif has_item("Sunstone Shard", 1):\n  ', detail: 'Else-if branch' },
-  { label: 'else:', insert: 'else:\n  ', detail: 'Fallback branch' },
-  { label: 'has_item("...", 1)', insert: 'has_item("Sunstone Shard", 1)', detail: 'Check if party has item >= qty' },
-  { label: 'give_item("...", 1)', insert: 'give_item("Crimson Vitality Vial", 1)', detail: 'Give item to party bag' },
-  { label: 'take_item("...", 1)', insert: 'take_item("Sunstone Shard", 1)', detail: 'Take item from party bag' },
-  { label: 'buff("ac", +2, 2, self)', insert: 'buff("ac", +2, 2, self)', detail: 'Temporary stat/AC buff' },
-  { label: 'add_stack("Burn", 3, 2, target)', insert: 'add_stack("Burn", 3, 2, target)', detail: 'Add Potency & Count stack' },
-  { label: 'set_stack("Burn", 0, 0, self)', insert: 'set_stack("Burn", 0, 0, self)', detail: 'Set Potency & Count stack' },
-  { label: 'add_var("global", "Doom", 1)', insert: 'add_var("global", "Doom", 1)', detail: 'Modify global or local variable' },
-  { label: 'flip_coins(2, "50 + Sanity * 2"):', insert: 'flip_coins(2, "50 + Sanity * 2"):\n  if_heads:\n    dmg(5..8, target)\n  if_tails:\n    log("Tails!")', detail: 'Weighted multi-coin flip' },
-  { label: 'for _ in range(2):', insert: 'for _ in range(2):\n  ', detail: 'Repeat N times' },
-  { label: 'log("...")', insert: 'log("Effect triggered!")', detail: 'Log narrative message' },
+const SCOPE_SUGGESTIONS: AutocompleteItem[] = [
   { label: 'target', insert: 'target', detail: 'Scope: primary target' },
   { label: 'self', insert: 'self', detail: 'Scope: caster / actor' },
   { label: 'all_enemies', insert: 'all_enemies', detail: 'Scope: all living enemies' },
   { label: 'all_allies', insert: 'all_allies', detail: 'Scope: all living allies' },
+];
+
+const STAT_SUGGESTIONS: AutocompleteItem[] = [
+  { label: '"ac"', insert: '"ac"', detail: 'Armor Class' },
+  { label: '"str"', insert: '"str"', detail: 'Strength' },
+  { label: '"dex"', insert: '"dex"', detail: 'Dexterity' },
+  { label: '"con"', insert: '"con"', detail: 'Constitution' },
+  { label: '"int"', insert: '"int"', detail: 'Intelligence' },
+  { label: '"wis"', insert: '"wis"', detail: 'Wisdom' },
+  { label: '"cha"', insert: '"cha"', detail: 'Charisma' },
+];
+
+const FN_SIGNATURES: Record<string, string[]> = {
+  dmg: ['amount_or_formula', 'scope'],
+  deal: ['amount_or_formula', 'scope'],
+  heal: ['amount_or_formula', 'scope'],
+  shield: ['amount_or_formula', 'scope'],
+  buff: ['"stat"', 'delta', 'turns', 'scope'],
+  add_stack: ['"varName"', 'potencyDelta', 'countDelta', 'scope'],
+  set_stack: ['"varName"', 'potency', 'count', 'scope'],
+  add_var: ['"global"|"local"', '"varName"', 'delta', 'scope?'],
+  set_var: ['"global"|"local"', '"varName"', 'value', 'scope?'],
+  deal_var: ['"local"|"global"', '"varName"', '"potency"|"count"|"value"', 'scope'],
+  has_item: ['"itemName"', 'minQty'],
+  give_item: ['"itemName"', 'qty'],
+  take_item: ['"itemName"', 'qty'],
+  flip_coins: ['coins', '"chanceFormula"'],
+  log: ['"message"'],
+};
+
+interface ScriptCursorContext {
+  mode: 'call' | 'condition' | 'statement';
+  fnName?: string;
+  argIndex?: number;
+  replaceStart: number;
+  query: string;
+}
+
+function analyzeScriptContext(text: string, pos: number): ScriptCursorContext {
+  const lineStart = text.lastIndexOf('\n', Math.max(0, pos - 1)) + 1;
+  const lineBefore = text.slice(lineStart, pos);
+
+  const stack: Array<{ fn: string; argIndex: number; sepEnd: number }> = [];
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < lineBefore.length; i++) {
+    const ch = lineBefore[i];
+    if (quote) {
+      if (ch === quote && lineBefore[i - 1] !== '\\') quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === '(') {
+      const beforeParen = lineBefore.slice(0, i);
+      const fnMatch = beforeParen.match(/([A-Za-z_][A-Za-z0-9_]*)\s*$/);
+      stack.push({
+        fn: fnMatch ? fnMatch[1].toLowerCase() : '',
+        argIndex: 0,
+        sepEnd: i + 1,
+      });
+    } else if (ch === ',' && stack.length > 0) {
+      const top = stack[stack.length - 1];
+      top.argIndex += 1;
+      top.sepEnd = i + 1;
+    } else if (ch === ')' && stack.length > 0) {
+      stack.pop();
+    }
+  }
+
+  const activeCall = [...stack].reverse().find((c) => c.fn);
+  if (activeCall) {
+    const rawArg = lineBefore.slice(activeCall.sepEnd);
+    const leadingSpaces = rawArg.length - rawArg.trimStart().length;
+    return {
+      mode: 'call',
+      fnName: activeCall.fn,
+      argIndex: activeCall.argIndex,
+      replaceStart: lineStart + activeCall.sepEnd + leadingSpaces,
+      query: rawArg.trimStart(),
+    };
+  }
+
+  const condMatch = lineBefore.match(/^\s*(?:if|elif)\s+(.*)$/i);
+  if (condMatch && !lineBefore.includes(':')) {
+    const condText = condMatch[1];
+    const tokenMatch = condText.match(/([A-Za-z0-9_."]*)$/);
+    const token = tokenMatch ? tokenMatch[1] : '';
+    return {
+      mode: 'condition',
+      replaceStart: pos - token.length,
+      query: condText.trim() === '' ? '' : token,
+    };
+  }
+
+  const stmtMatch = lineBefore.match(/([A-Za-z0-9_."]+)$/);
+  const token = stmtMatch ? stmtMatch[1] : '';
+  return {
+    mode: 'statement',
+    replaceStart: pos - token.length,
+    query: token,
+  };
+}
+
+const BASE_PY_SUGGESTIONS: AutocompleteItem[] = [
+  { label: 'dmg(amount, scope)', insert: 'dmg()', detail: 'Deal fixed, range, or formula damage', cursorBack: 1 },
+  { label: 'heal(amount, scope)', insert: 'heal()', detail: 'Heal HP (number, range, or formula)', cursorBack: 1 },
+  { label: 'shield(amount, scope)', insert: 'shield()', detail: 'Grant shield (number, range, or formula)', cursorBack: 1 },
+  { label: 'if <condition>:', insert: 'if :\n  ', detail: 'Conditional branch', cursorBack: 4 },
+  { label: 'elif <condition>:', insert: 'elif :\n  ', detail: 'Else-if branch', cursorBack: 4 },
+  { label: 'else:', insert: 'else:\n  ', detail: 'Fallback branch' },
+  { label: 'if_heads:', insert: 'if_heads:\n    ', detail: 'Branch when coin lands Heads' },
+  { label: 'if_tails:', insert: 'if_tails:\n    ', detail: 'Branch when coin lands Tails' },
+  { label: 'has_item("...", qty)', insert: 'has_item()', detail: 'Check if party has item >= qty', cursorBack: 1 },
+  { label: 'give_item("...", qty)', insert: 'give_item()', detail: 'Give item to party bag', cursorBack: 1 },
+  { label: 'take_item("...", qty)', insert: 'take_item()', detail: 'Take item from party bag', cursorBack: 1 },
+  { label: 'buff("stat", delta, turns, scope)', insert: 'buff()', detail: 'Temporary stat/AC buff', cursorBack: 1 },
+  { label: 'add_stack("var", potency, count, scope)', insert: 'add_stack()', detail: 'Add Potency & Count stack', cursorBack: 1 },
+  { label: 'set_stack("var", potency, count, scope)', insert: 'set_stack()', detail: 'Set Potency & Count stack', cursorBack: 1 },
+  { label: 'add_var("global"|"local", "var", delta)', insert: 'add_var()', detail: 'Modify global or local variable', cursorBack: 1 },
+  { label: 'set_var("global"|"local", "var", value)', insert: 'set_var()', detail: 'Set global or local variable', cursorBack: 1 },
+  { label: 'deal_var("local"|"global", "var", "field", scope)', insert: 'deal_var()', detail: 'Deal damage equal to variable', cursorBack: 1 },
+  { label: 'flip_coins(n, "chance"):', insert: 'flip_coins(2, "50 + Sanity * 2"):\n  if_heads:\n    dmg(5..8, target)\n  if_tails:\n    log("Tails!")', detail: 'Weighted multi-coin flip' },
+  { label: 'for _ in range(2):', insert: 'for _ in range(2):\n  ', detail: 'Repeat N times' },
+  { label: 'log("...")', insert: 'log("")', detail: 'Log narrative message', cursorBack: 2 },
+  ...SCOPE_SUGGESTIONS,
   { label: 'actor.hp', insert: 'actor.hp', detail: 'Actor current HP' },
   { label: 'target.hp', insert: 'target.hp', detail: 'Target current HP' },
 ];
@@ -838,11 +946,15 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
   const [scriptText, setScriptText] = useState(() => blocksToScript(blocks));
   const [errors, setErrors] = useState<string[]>([]);
   const [testOutput, setTestOutput] = useState<string[] | null>(null);
-  const [acPrefix, setAcPrefix] = useState('');
+  const [cursorPos, setCursorPos] = useState<number>(0);
+  const [acOpen, setAcOpen] = useState<boolean>(false);
+  const [acForceOpen, setAcForceOpen] = useState<boolean>(false);
   const [acIndex, setAcIndex] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const allSuggestions = useMemo<AutocompleteItem[]>(() => {
+  const scriptContext = useMemo(() => analyzeScriptContext(scriptText, cursorPos), [scriptText, cursorPos]);
+
+  const allStatementSuggestions = useMemo<AutocompleteItem[]>(() => {
     const varItems: AutocompleteItem[] = varNames.flatMap((v) => [
       { label: v, insert: v, detail: `Variable "${v}"` },
       { label: `${v}.potency`, insert: `${v}.potency`, detail: `Variable "${v}" potency` },
@@ -860,30 +972,227 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
     return [...varItems, ...itemSuggestions, ...BASE_PY_SUGGESTIONS];
   }, [varNames, itemNames]);
 
+  const contextPool = useMemo<AutocompleteItem[]>(() => {
+    const varQuoted: AutocompleteItem[] = (varNames.length > 0 ? varNames : ['Burn', 'Charge', 'Doom']).map((v) => ({
+      label: `"${v}"`,
+      insert: `"${v}"`,
+      detail: `Variable "${v}"`,
+    }));
+    const itemQuoted: AutocompleteItem[] = (itemNames.length > 0 ? itemNames : ['Sunstone Shard', 'Crimson Vitality Vial']).map((it) => ({
+      label: `"${it}"`,
+      insert: `"${it}"`,
+      detail: `Item "${it}"`,
+    }));
+    const varExprs: AutocompleteItem[] = varNames.flatMap((v) => [
+      { label: `${v}.potency`, insert: `${v}.potency`, detail: `${v} potency` },
+      { label: `${v}.count`, insert: `${v}.count`, detail: `${v} count` },
+      { label: `${v}.value`, insert: `${v}.value`, detail: `${v} value` },
+      { label: `10 * ${v}.potency`, insert: `10 * ${v}.potency`, detail: `Formula using ${v}` },
+    ]);
+
+    if (scriptContext.mode === 'call' && scriptContext.fnName) {
+      const fn = scriptContext.fnName;
+      const arg = scriptContext.argIndex ?? 0;
+      if (fn === 'dmg' || fn === 'deal' || fn === 'heal' || fn === 'shield') {
+        if (arg === 0) {
+          return [
+            { label: '5..8', insert: '5..8', detail: 'Random range (min..max)' },
+            { label: '10', insert: '10', detail: 'Fixed amount' },
+            { label: '10 * Burn.potency', insert: '10 * Burn.potency', detail: 'Formula expression' },
+            ...varExprs,
+          ];
+        }
+        if (arg === 1) return SCOPE_SUGGESTIONS;
+        return [];
+      }
+      if (fn === 'buff') {
+        if (arg === 0) return STAT_SUGGESTIONS;
+        if (arg === 1) {
+          return [
+            { label: '+2', insert: '+2', detail: 'Increase stat by 2' },
+            { label: '+3', insert: '+3', detail: 'Increase stat by 3' },
+            { label: '-2', insert: '-2', detail: 'Reduce stat by 2' },
+          ];
+        }
+        if (arg === 2) {
+          return [
+            { label: '1', insert: '1', detail: '1 turn' },
+            { label: '2', insert: '2', detail: '2 turns' },
+            { label: '3', insert: '3', detail: '3 turns' },
+          ];
+        }
+        if (arg === 3) return SCOPE_SUGGESTIONS;
+        return [];
+      }
+      if (fn === 'add_stack' || fn === 'set_stack') {
+        if (arg === 0) return varQuoted;
+        if (arg === 1) {
+          return [
+            { label: '1', insert: '1', detail: 'Potency delta' },
+            { label: '2', insert: '2', detail: 'Potency delta' },
+            { label: '3', insert: '3', detail: 'Potency delta' },
+            { label: '0', insert: '0', detail: 'No potency change' },
+          ];
+        }
+        if (arg === 2) {
+          return [
+            { label: '1', insert: '1', detail: 'Count delta' },
+            { label: '2', insert: '2', detail: 'Count delta' },
+            { label: '0', insert: '0', detail: 'No count change' },
+          ];
+        }
+        if (arg === 3) return SCOPE_SUGGESTIONS;
+        return [];
+      }
+      if (fn === 'add_var' || fn === 'set_var') {
+        if (arg === 0) {
+          return [
+            { label: '"global"', insert: '"global"', detail: 'Shared scenario variable' },
+            { label: '"local"', insert: '"local"', detail: 'Combatant-local variable' },
+          ];
+        }
+        if (arg === 1) return varQuoted;
+        if (arg === 2) {
+          return [
+            { label: '1', insert: '1', detail: 'Amount +1' },
+            { label: '-1', insert: '-1', detail: 'Amount -1' },
+            { label: '0', insert: '0', detail: 'Zero' },
+          ];
+        }
+        if (arg === 3) return SCOPE_SUGGESTIONS;
+        return [];
+      }
+      if (fn === 'deal_var') {
+        if (arg === 0) {
+          return [
+            { label: '"local"', insert: '"local"', detail: 'Combatant-local variable' },
+            { label: '"global"', insert: '"global"', detail: 'Shared scenario variable' },
+          ];
+        }
+        if (arg === 1) return varQuoted;
+        if (arg === 2) {
+          return [
+            { label: '"potency"', insert: '"potency"', detail: 'Use stack potency' },
+            { label: '"count"', insert: '"count"', detail: 'Use stack count' },
+            { label: '"value"', insert: '"value"', detail: 'Use numeric value' },
+          ];
+        }
+        if (arg === 3) return SCOPE_SUGGESTIONS;
+        return [];
+      }
+      if (fn === 'has_item' || fn === 'give_item' || fn === 'take_item') {
+        if (arg === 0) return itemQuoted;
+        if (arg === 1) {
+          return [
+            { label: '1', insert: '1', detail: 'Quantity 1' },
+            { label: '2', insert: '2', detail: 'Quantity 2' },
+            { label: '5', insert: '5', detail: 'Quantity 5' },
+          ];
+        }
+        return [];
+      }
+      if (fn === 'flip_coins') {
+        if (arg === 0) {
+          return [
+            { label: '1', insert: '1', detail: '1 coin' },
+            { label: '2', insert: '2', detail: '2 coins' },
+            { label: '3', insert: '3', detail: '3 coins' },
+          ];
+        }
+        if (arg === 1) {
+          return [
+            { label: '"50"', insert: '"50"', detail: '50% Heads chance' },
+            { label: '"50 + Sanity * 2"', insert: '"50 + Sanity * 2"', detail: 'Sanity-scaled Heads chance' },
+            { label: '"75"', insert: '"75"', detail: '75% Heads chance' },
+          ];
+        }
+        return [];
+      }
+      if (fn === 'log' && arg === 0) {
+        return [
+          { label: '"Effect triggered!"', insert: '"Effect triggered!"', detail: 'Combat log message' },
+          { label: '"Critical hit!"', insert: '"Critical hit!"', detail: 'Combat log message' },
+        ];
+      }
+      return [];
+    }
+
+    if (scriptContext.mode === 'condition') {
+      const condVars: AutocompleteItem[] = varNames.flatMap((v) => [
+        { label: `target.${v}.count > 0`, insert: `target.${v}.count > 0`, detail: `Target ${v} count > 0` },
+        { label: `target.${v}.potency >= 3`, insert: `target.${v}.potency >= 3`, detail: `Target ${v} potency >= 3` },
+        { label: `global.${v}.value >= 1`, insert: `global.${v}.value >= 1`, detail: `Global ${v} >= 1` },
+      ]);
+      const condItems: AutocompleteItem[] = itemNames.map((it) => ({
+        label: `has_item("${it}", 1)`,
+        insert: `has_item("${it}", 1)`,
+        detail: `Party has "${it}"`,
+      }));
+      return [
+        { label: 'target.hp < 50%', insert: 'target.hp < 50%', detail: 'Target below 50% HP' },
+        { label: 'actor.hp < 50%', insert: 'actor.hp < 50%', detail: 'Actor below 50% HP' },
+        { label: 'target.hp > 50%', insert: 'target.hp > 50%', detail: 'Target above 50% HP' },
+        { label: 'coin == "Heads"', insert: 'coin == "Heads"', detail: 'Single coin flip is Heads' },
+        { label: 'd20 >= 12', insert: 'd20 >= 12', detail: 'Roll d20 >= 12' },
+        ...condItems,
+        ...condVars,
+      ];
+    }
+
+    return allStatementSuggestions;
+  }, [scriptContext, varNames, itemNames, allStatementSuggestions]);
+
   const filteredSuggestions = useMemo(() => {
-    const q = acPrefix.trim().toLowerCase();
-    if (!q) return [];
-    const prefixMatches = allSuggestions.filter((s) => s.label.toLowerCase().startsWith(q));
-    const containsMatches = allSuggestions.filter(
-      (s) => !s.label.toLowerCase().startsWith(q) && (s.label.toLowerCase().includes(q) || s.insert.toLowerCase().includes(q))
-    );
+    if (!acOpen) return [];
+    const q = scriptContext.query.trim().toLowerCase();
+    if (!q) {
+      if (scriptContext.mode === 'call' || scriptContext.mode === 'condition' || acForceOpen) {
+        return contextPool.slice(0, 8);
+      }
+      return [];
+    }
+    const cleanQ = q.replace(/^["']/, '');
+    const prefixMatches = contextPool.filter((s) => {
+      const lbl = s.label.toLowerCase();
+      return lbl.startsWith(q) || lbl.replace(/^["']/, '').startsWith(cleanQ);
+    });
+    const containsMatches = contextPool.filter((s) => {
+      const lbl = s.label.toLowerCase();
+      const ins = s.insert.toLowerCase();
+      return !prefixMatches.includes(s) && (lbl.includes(q) || ins.includes(q) || lbl.includes(cleanQ));
+    });
     return [...prefixMatches, ...containsMatches].slice(0, 8);
-  }, [acPrefix, allSuggestions]);
+  }, [acOpen, acForceOpen, scriptContext, contextPool]);
+
+  const activeSignatureHint = useMemo(() => {
+    if (scriptContext.mode !== 'call' || !scriptContext.fnName) return null;
+    const params = FN_SIGNATURES[scriptContext.fnName];
+    if (!params) return null;
+    return {
+      fn: scriptContext.fnName,
+      params,
+      argIndex: scriptContext.argIndex ?? 0,
+    };
+  }, [scriptContext]);
 
   const applySuggestion = (item: AutocompleteItem) => {
     const el = textareaRef.current;
     if (!el) return;
     const pos = el.selectionStart ?? scriptText.length;
-    const before = scriptText.slice(0, pos);
+    const before = scriptText.slice(0, scriptContext.replaceStart);
     const after = scriptText.slice(pos);
-    const replacedBefore = before.replace(/[A-Za-z0-9_."]+$/, item.insert);
-    const nextVal = replacedBefore + after;
+    const nextVal = before + item.insert + after;
+    const nextCursor = before.length + item.insert.length - (item.cursorBack ?? 0);
     handleScriptChange(nextVal);
-    setAcPrefix('');
+    setCursorPos(nextCursor);
     setAcIndex(0);
+    setAcForceOpen(false);
+    // Keep popup open if we just placed the cursor inside fn(|)
+    const nextCtx = analyzeScriptContext(nextVal, nextCursor);
+    setAcOpen(Boolean(item.cursorBack) && (nextCtx.mode === 'call' || nextCtx.mode === 'condition'));
     setTimeout(() => {
       el.focus();
-      el.setSelectionRange(replacedBefore.length, replacedBefore.length);
+      el.setSelectionRange(nextCursor, nextCursor);
     }, 0);
   };
 
@@ -1015,15 +1324,44 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
             rows={7}
             style={{ width: '100%', fontFamily: 'ui-monospace, Consolas, monospace', fontSize: '0.84rem' }}
             value={scriptText}
+            onClick={(e) => {
+              const pos = e.currentTarget.selectionStart ?? 0;
+              setCursorPos(pos);
+              const ctx = analyzeScriptContext(scriptText, pos);
+              setAcOpen(ctx.mode === 'call' || ctx.mode === 'condition');
+              setAcForceOpen(false);
+              setAcIndex(0);
+            }}
+            onBlur={() => {
+              setAcOpen(false);
+              setAcForceOpen(false);
+            }}
             onChange={(e) => {
               const val = e.target.value;
-              handleScriptChange(val);
               const pos = e.target.selectionStart ?? val.length;
-              const match = val.slice(0, pos).match(/([A-Za-z0-9_."]+)$/);
-              setAcPrefix(match ? match[1] : '');
+              handleScriptChange(val);
+              setCursorPos(pos);
+              const ctx = analyzeScriptContext(val, pos);
+              setAcOpen(ctx.mode === 'call' || ctx.mode === 'condition' || ctx.query.length > 0);
+              setAcForceOpen(false);
               setAcIndex(0);
             }}
             onKeyDown={(e) => {
+              const el = e.currentTarget;
+              const start = el.selectionStart ?? 0;
+              const end = el.selectionEnd ?? start;
+
+              // Ctrl+Space: force open autocomplete
+              if (e.ctrlKey && e.code === 'Space') {
+                e.preventDefault();
+                setCursorPos(start);
+                setAcOpen(true);
+                setAcForceOpen(true);
+                setAcIndex(0);
+                return;
+              }
+
+              // Autocomplete navigation & acceptance
               if (filteredSuggestions.length > 0) {
                 if (e.key === 'ArrowDown') {
                   e.preventDefault();
@@ -1041,30 +1379,121 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
                   return;
                 }
                 if (e.key === 'Escape') {
-                  setAcPrefix('');
+                  e.preventDefault();
+                  setAcOpen(false);
+                  setAcForceOpen(false);
                   return;
                 }
               }
+
+              // VS Code QoL: Auto-close (, ", ' and wrap selection
+              const pairs: Record<string, string> = { '(': ')', '"': '"', "'": "'" };
+              if (pairs[e.key] && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                const closeChar = pairs[e.key];
+                const nextChar = scriptText[end] ?? '';
+                // Skip over existing closing quote if typing same quote with no selection
+                if ((e.key === '"' || e.key === "'") && start === end && nextChar === e.key) {
+                  e.preventDefault();
+                  const nextPos = start + 1;
+                  setCursorPos(nextPos);
+                  setTimeout(() => el.setSelectionRange(nextPos, nextPos), 0);
+                  return;
+                }
+                // Auto-close when wrapping selection or when next char is whitespace/closing/end
+                if (start !== end || nextChar === '' || /[\s),:]/.test(nextChar)) {
+                  e.preventDefault();
+                  const selected = scriptText.slice(start, end);
+                  const nextVal = scriptText.slice(0, start) + e.key + selected + closeChar + scriptText.slice(end);
+                  const nextCursor = start + 1 + selected.length;
+                  handleScriptChange(nextVal);
+                  setCursorPos(nextCursor);
+                  const ctx = analyzeScriptContext(nextVal, nextCursor);
+                  setAcOpen(ctx.mode === 'call' || ctx.mode === 'condition');
+                  setAcIndex(0);
+                  setTimeout(() => el.setSelectionRange(start + 1, nextCursor), 0);
+                  return;
+                }
+              }
+
+              // VS Code QoL: Skip over closing )
+              if (e.key === ')' && start === end && scriptText[start] === ')') {
+                e.preventDefault();
+                const nextPos = start + 1;
+                setCursorPos(nextPos);
+                const ctx = analyzeScriptContext(scriptText, nextPos);
+                setAcOpen(ctx.mode === 'call' || ctx.mode === 'condition');
+                setTimeout(() => el.setSelectionRange(nextPos, nextPos), 0);
+                return;
+              }
+
+              // VS Code QoL: Backspace removes empty (), "", '' pair
+              if (e.key === 'Backspace' && start === end && start > 0) {
+                const prevChar = scriptText[start - 1];
+                const nextChar = scriptText[start] ?? '';
+                if (
+                  (prevChar === '(' && nextChar === ')') ||
+                  (prevChar === '"' && nextChar === '"') ||
+                  (prevChar === "'" && nextChar === "'")
+                ) {
+                  e.preventDefault();
+                  const nextVal = scriptText.slice(0, start - 1) + scriptText.slice(start + 1);
+                  const nextCursor = start - 1;
+                  handleScriptChange(nextVal);
+                  setCursorPos(nextCursor);
+                  setTimeout(() => el.setSelectionRange(nextCursor, nextCursor), 0);
+                  return;
+                }
+              }
+
+              // VS Code QoL: Smart Enter (preserve indent, +2 after ':')
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                const lineStart = scriptText.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+                const currentLineBefore = scriptText.slice(lineStart, start);
+                const indentMatch = currentLineBefore.match(/^(\s*)/);
+                const baseIndent = indentMatch ? indentMatch[1] : '';
+                const extraIndent = currentLineBefore.trimEnd().endsWith(':') ? '  ' : '';
+                const insertText = '\n' + baseIndent + extraIndent;
+                const nextVal = scriptText.slice(0, start) + insertText + scriptText.slice(end);
+                const nextCursor = start + insertText.length;
+                handleScriptChange(nextVal);
+                setCursorPos(nextCursor);
+                setAcOpen(false);
+                setAcForceOpen(false);
+                setTimeout(() => el.setSelectionRange(nextCursor, nextCursor), 0);
+                return;
+              }
+
+              // Tab inserts 2 spaces when dropdown is closed
               if (e.key === 'Tab') {
                 e.preventDefault();
-                const el = e.currentTarget;
-                const pos = el.selectionStart ?? 0;
-                const nextVal = scriptText.slice(0, pos) + '  ' + scriptText.slice(el.selectionEnd ?? pos);
+                const nextVal = scriptText.slice(0, start) + '  ' + scriptText.slice(end);
+                const nextCursor = start + 2;
                 handleScriptChange(nextVal);
-                setTimeout(() => el.setSelectionRange(pos + 2, pos + 2), 0);
+                setCursorPos(nextCursor);
+                setTimeout(() => el.setSelectionRange(nextCursor, nextCursor), 0);
               }
             }}
-            placeholder={'# Python-style Script\nif has_item("Key", 1):\n  log("Unlocked!")\nelif target.hp < 50%:\n  deal("Burn * 10", target)\nelse:\n  deal(6..10, target)'}
+            onKeyUp={(e) => {
+              if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
+                const pos = e.currentTarget.selectionStart ?? 0;
+                setCursorPos(pos);
+                const ctx = analyzeScriptContext(scriptText, pos);
+                setAcOpen(ctx.mode === 'call' || ctx.mode === 'condition');
+                setAcIndex(0);
+              }
+            }}
+            placeholder={'# Python-style Script\nif has_item("Key", 1):\n  log("Unlocked!")\nelif target.hp < 50%:\n  dmg("Burn * 10", target)\nelse:\n  dmg(6..10, target)'}
           />
 
-          {filteredSuggestions.length > 0 && (
+          {(filteredSuggestions.length > 0 || activeSignatureHint) && acOpen && (
             <div
               style={{
                 position: 'absolute',
                 left: 8,
                 top: '100%',
                 zIndex: 40,
-                width: 'min(420px, 100%)',
+                width: 'min(440px, 100%)',
                 background: '#1c2128',
                 border: '1px solid var(--gold)',
                 borderRadius: 8,
@@ -1072,6 +1501,35 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
                 overflow: 'hidden',
               }}
             >
+              {activeSignatureHint && (
+                <div
+                  style={{
+                    padding: '5px 10px',
+                    background: '#14181e',
+                    borderBottom: '1px solid var(--border)',
+                    fontSize: '0.74rem',
+                    fontFamily: 'ui-monospace, Consolas, monospace',
+                    color: 'var(--muted)',
+                  }}
+                >
+                  <span style={{ color: 'var(--text)', fontWeight: 600 }}>{activeSignatureHint.fn}(</span>
+                  {activeSignatureHint.params.map((p, i) => (
+                    <span key={p}>
+                      {i > 0 && ', '}
+                      <span
+                        style={{
+                          color: i === activeSignatureHint.argIndex ? 'var(--gold)' : 'var(--muted)',
+                          fontWeight: i === activeSignatureHint.argIndex ? 700 : 400,
+                          textDecoration: i === activeSignatureHint.argIndex ? 'underline' : 'none',
+                        }}
+                      >
+                        {p}
+                      </span>
+                    </span>
+                  ))}
+                  <span style={{ color: 'var(--text)', fontWeight: 600 }}>)</span>
+                </div>
+              )}
               {filteredSuggestions.map((s, idx) => (
                 <button
                   key={s.label}

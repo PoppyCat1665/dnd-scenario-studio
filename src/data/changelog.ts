@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.3.1';
+export const APP_VERSION = 'v1.4.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -9,6 +9,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v1.4.0',
+    date: '2026-12-03',
+    type: 'mini',
+    title: 'VS Code Scripting QoL & Context-Aware Autocomplete',
+    highlights: [
+      'Parameter-aware autocomplete now pops up immediately inside function arguments (e.g., dmg(5..8, |) suggests target, self, all_enemies, all_allies) and shows a live signature hint bar.',
+      'Context-aware suggestions added for all functions: dmg/deal/heal/shield, buff, add_stack/set_stack, add_var/set_var, deal_var, has_item/give_item/take_item, flip_coins, log, and if/elif conditions.',
+      'Added VS Code editor QoL: auto-closing ( ) and quotes (" / \'), selection wrapping, skip-over closing chars, Backspace pair deletion, smart Enter auto-indent after :, and Ctrl+Space manual trigger.',
+    ],
+  },
   {
     version: 'v1.3.1',
     date: '2026-12-03',
