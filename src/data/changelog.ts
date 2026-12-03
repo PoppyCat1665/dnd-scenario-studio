@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.5.0';
+export const APP_VERSION = 'v2.0.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -9,6 +9,19 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.0.0',
+    date: '2026-12-03',
+    type: 'major',
+    title: 'Fullscreen Playfield & Battle Screen Revamp',
+    highlights: [
+      'Play Mode is now a true 100vw × 100vh fullscreen experience; removed the manual Dice/Coin tray.',
+      'Map Screen features floating Area Name (top-left), Notifications + expandable Bag (top-right), Party Stats (bottom-left), and a player-centered camera supporting maps up to 100×100.',
+      'Map Editor now supports map dimensions up to 100×100 with a Zoom slider.',
+      'Battle Screen revamped with left-side Party tokens, right-side Enemy tokens, active-turn ring indicator, hover stat/stack tooltips (Burn, Bleed, Buffs, AC, SP), and bottom-center Active Player HP/SP + Usable Skills bar.',
+      'Added configurable Max SP / Mana, SP Regen / Turn, and Skill Attack Type (Melee Slide, Ranged Bolt, Magic Spell, Support Aura) + SP Cost in the Scenario Editor.',
+    ],
+  },
   {
     version: 'v1.5.0',
     date: '2026-12-03',

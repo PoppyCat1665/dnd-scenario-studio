@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Plus, Skull, Swords, Trash2, User } from 'lucide-react';
-import type { AbilityStats, Character, Enemy, Skill } from '../types/scenario';
+import type { AbilityStats, Character, Enemy, Skill, SkillAttackType } from '../types/scenario';
 import { EffectBuilder } from './EffectBuilder';
 import { nextBlockId } from '../engine/scriptCodec';
 
@@ -205,6 +205,26 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                     onChange={(e) => updateChar({ ...activeChar, ac: Number(e.target.value) })}
                   />
                 </div>
+                <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Max SP / Mana</label>
+                  <input
+                    type="number"
+                    min={0}
+                    style={{ width: '100%' }}
+                    value={activeChar.maxSp ?? 100}
+                    onChange={(e) => updateChar({ ...activeChar, maxSp: Math.max(0, Number(e.target.value)) })}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>SP Regen / Turn</label>
+                  <input
+                    type="number"
+                    min={0}
+                    style={{ width: '100%' }}
+                    value={activeChar.spRegen ?? 15}
+                    onChange={(e) => updateChar({ ...activeChar, spRegen: Math.max(0, Number(e.target.value)) })}
+                  />
+                </div>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
@@ -405,6 +425,26 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                     onChange={(e) => updateEnemy({ ...activeEnemy, initiativeBonus: Number(e.target.value) })}
                   />
                 </div>
+                <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Max SP / Mana</label>
+                  <input
+                    type="number"
+                    min={0}
+                    style={{ width: '100%' }}
+                    value={activeEnemy.maxSp ?? 100}
+                    onChange={(e) => updateEnemy({ ...activeEnemy, maxSp: Math.max(0, Number(e.target.value)) })}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>SP Regen / Turn</label>
+                  <input
+                    type="number"
+                    min={0}
+                    style={{ width: '100%' }}
+                    value={activeEnemy.spRegen ?? 15}
+                    onChange={(e) => updateEnemy({ ...activeEnemy, spRegen: Math.max(0, Number(e.target.value)) })}
+                  />
+                </div>
               </div>
 
               <div>
@@ -517,6 +557,26 @@ const SkillListEditor: React.FC<{
                 <option value="single_ally">Single Ally</option>
                 <option value="all_allies">All Allies</option>
               </select>
+              <select
+                value={skill.attackType ?? (skill.target === 'single_enemy' || skill.target === 'all_enemies' ? 'melee' : 'support')}
+                onChange={(e) => updateSkill(idx, { ...skill, attackType: e.target.value as SkillAttackType })}
+                title="Battle animation type"
+              >
+                <option value="melee">Melee (Slide)</option>
+                <option value="ranged">Ranged (Bolt)</option>
+                <option value="magic">Magic (Spell)</option>
+                <option value="support">Support (Aura)</option>
+              </select>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.78rem', color: 'var(--muted)' }}>
+                SP:
+                <input
+                  type="number"
+                  min={0}
+                  style={{ width: 64 }}
+                  value={skill.spCost ?? 0}
+                  onChange={(e) => updateSkill(idx, { ...skill, spCost: Math.max(0, Number(e.target.value)) })}
+                />
+              </label>
               <input
                 style={{ flex: 1, minWidth: 180 }}
                 value={skill.description}

@@ -56,6 +56,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
   const [selectedPortalId, setSelectedPortalId] = useState<string | null>(null);
   const [selectedEnemyId, setSelectedEnemyId] = useState<string | null>(null);
   const [portalGraphOpen, setPortalGraphOpen] = useState(false);
+  const [tilePx, setTilePx] = useState<number>(36);
   const [brush, setBrush] = useState<BrushMode>({ kind: 'terrain', terrain: 'stone' });
   const [painting, setPainting] = useState(false);
 
@@ -176,8 +177,8 @@ export const MapEditor: React.FC<MapEditorProps> = ({
   };
 
   const resizeMap = (newW: number, newH: number) => {
-    const w = Math.max(6, Math.min(20, newW));
-    const h = Math.max(6, Math.min(16, newH));
+    const w = Math.max(6, Math.min(100, newW));
+    const h = Math.max(6, Math.min(100, newH));
     const tiles: TerrainType[] = [];
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
@@ -239,8 +240,8 @@ export const MapEditor: React.FC<MapEditorProps> = ({
             <input
               type="number"
               min={6}
-              max={20}
-              style={{ width: 52, marginLeft: 4 }}
+              max={100}
+              style={{ width: 58, marginLeft: 4 }}
               value={map.width}
               onChange={(e) => resizeMap(Number(e.target.value), map.height)}
             />
@@ -250,10 +251,21 @@ export const MapEditor: React.FC<MapEditorProps> = ({
             <input
               type="number"
               min={6}
-              max={16}
-              style={{ width: 52, marginLeft: 4 }}
+              max={100}
+              style={{ width: 58, marginLeft: 4 }}
               value={map.height}
               onChange={(e) => resizeMap(map.width, Number(e.target.value))}
+            />
+          </label>
+          <label style={{ fontSize: '0.78rem', color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+            Zoom:
+            <input
+              type="range"
+              min={14}
+              max={44}
+              value={tilePx}
+              onChange={(e) => setTilePx(Number(e.target.value))}
+              style={{ width: 80 }}
             />
           </label>
         </div>
@@ -378,19 +390,23 @@ export const MapEditor: React.FC<MapEditorProps> = ({
           </div>
         </div>
 
-        <div className="card" style={{ overflowX: 'auto' }}>
+        <div className="card" style={{ overflow: 'auto', maxHeight: '68vh' }}>
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: `repeat(${map.width}, 42px)`,
-              gap: 2,
+              gridTemplateColumns: `repeat(${map.width}, ${tilePx}px)`,
+              gap: tilePx >= 24 ? 2 : 1,
               userSelect: 'none',
+              width: 'max-content',
             }}
           >
-            {map.tiles.map((tile, idx) => {
+            {(() => {
+              const byCoord = new Map<string, MapPlacement>();
+              for (const p of map.placements) byCoord.set(`${p.x}_${p.y}`, p);
+              return map.tiles.map((tile, idx) => {
               const x = idx % map.width;
               const y = Math.floor(idx / map.width);
-              const token = map.placements.find((p) => p.x === x && p.y === y);
+              const token = byCoord.get(`${x}_${y}`);
 
               return (
                 <div
@@ -399,6 +415,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                     if (token && token.kind === 'event' && brush.kind !== 'erase_token') {
                       setSelectedEventId(token.id);
                       setSelectedPortalId(null);
+                      setSelectedEnemyId(null);
                       return;
                     }
                     if (token && token.kind === 'portal' && brush.kind !== 'erase_token') {
@@ -421,17 +438,17 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                   }}
                   title={`(${x},${y}) ${tile}${token ? ` • ${token.label ?? token.kind}` : ''}`}
                   style={{
-                    width: 42,
-                    height: 42,
+                    width: tilePx,
+                    height: tilePx,
                     background: TERRAIN_COLORS[tile],
                     border: '1px solid rgba(255,255,255,0.12)',
-                    borderRadius: 4,
+                    borderRadius: tilePx >= 24 ? 4 : 2,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     cursor: 'crosshair',
                     position: 'relative',
-                    fontSize: '0.68rem',
+                    fontSize: tilePx >= 26 ? '0.68rem' : '0.52rem',
                     fontWeight: 700,
                   }}
                 >
@@ -440,7 +457,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                   {token && (
                     <span
                       style={{
-                        padding: '2px 4px',
+                        padding: tilePx >= 26 ? '2px 4px' : '1px 2px',
                         borderRadius: 4,
                         background:
                           token.kind === 'hero'
@@ -453,18 +470,19 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                             ? '#7e22ce'
                             : '#ca8a04',
                         color: '#fff',
-                        maxWidth: 38,
+                        maxWidth: Math.max(12, tilePx - 4),
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      {(token.label ?? token.kind).slice(0, 4)}
+                      {(token.label ?? token.kind).slice(0, tilePx >= 28 ? 4 : 2)}
                     </span>
                   )}
                 </div>
               );
-            })}
+            });
+            })()}
           </div>
         </div>
       </div>

@@ -1,14 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Bell,
+  Briefcase,
   Coins,
   Compass,
   Flame,
   Heart,
-  Map as MapIcon,
+  LogOut,
   RotateCcw,
   Sparkles,
   Swords,
@@ -22,6 +24,7 @@ import type {
   SceneChoice,
   SessionLogEntry,
   Skill,
+  SkillAttackType,
   VariableDef,
   VariableState,
 } from '../types/scenario';
@@ -35,9 +38,11 @@ interface PlayAdventureProps {
   scenario: Scenario;
   partyGold: number;
   inventory: AwardedItem[];
+  logs?: SessionLogEntry[];
   onAwardLoot: (gold: number, items: AwardedItem[]) => void;
   onConsumeItem: (itemId: string) => void;
   onLog: (entry: Omit<SessionLogEntry, 'id' | 'timestamp'>) => void;
+  onExitToStudio?: () => void;
 }
 
 function buildInitialGlobalVars(defs: VariableDef[] = []): Record<string, VariableState> {
@@ -78,6 +83,9 @@ function buildHeroCombatants(scenario: Scenario): CombatantState[] {
     name: ch.name,
     maxHp: ch.maxHp,
     currentHp: ch.maxHp,
+    maxSp: ch.maxSp ?? 100,
+    currentSp: ch.maxSp ?? 100,
+    spRegen: ch.spRegen ?? 15,
     shield: 0,
     ac: ch.ac,
     initiative: rollDice(20, 1, Math.floor((ch.stats.dex - 10) / 2)).total,
@@ -114,9 +122,11 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
   scenario,
   partyGold,
   inventory,
+  logs = [],
   onAwardLoot,
   onConsumeItem,
   onLog,
+  onExitToStudio,
 }) => {
   const maps =
     scenario.maps && scenario.maps.length > 0
@@ -140,6 +150,17 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
   const [defeatedPlacementIds, setDefeatedPlacementIds] = useState<string[]>([]);
   const [activeCombatPlacementId, setActiveCombatPlacementId] = useState<string | null>(null);
   const [battleSubMenu, setBattleSubMenu] = useState<'skills' | 'items'>('skills');
+  const [bagOpen, setBagOpen] = useState(false);
+  const [showDpad, setShowDpad] = useState(false);
+  const [hoveredCombatantId, setHoveredCombatantId] = useState<string | null>(null);
+  const [battleAnim, setBattleAnim] = useState<{
+    attackerId: string;
+    targetId?: string;
+    kind: SkillAttackType;
+    phase: 'lunge' | 'impact' | 'return';
+  } | null>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const [viewportSize, setViewportSize] = useState({ w: 1280, h: 720 });
   const [ambushPrompt, setAmbushPrompt] = useState<{
     placement: MapPlacement;
     enemyName: string;
@@ -180,6 +201,9 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
           name: tmpl.name,
           maxHp: tmpl.maxHp,
           currentHp: tmpl.maxHp,
+          maxSp: tmpl.maxSp ?? 100,
+          currentSp: tmpl.maxSp ?? 100,
+          spRegen: tmpl.spRegen ?? 15,
           shield: 0,
           ac: tmpl.ac,
           initiative: rollDice(20, 1, tmpl.initiativeBonus).total,
@@ -329,6 +353,13 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
 
     const nextActor = curCombatants[nextIdx];
     if (nextActor && nextActor.currentHp > 0) {
+      // Regenerate SP / Mana at the start of nextActor's turn
+      const regen = nextActor.spRegen ?? 15;
+      const maxSp = nextActor.maxSp ?? 100;
+      curCombatants = curCombatants.map((c, i) =>
+        i === nextIdx ? { ...c, currentSp: Math.min(maxSp, (c.currentSp ?? maxSp) + regen) } : c
+      );
+
       const startBlocks = [
         ...(nextActor.onTurnStart ?? []),
         ...(scenario.globalTurnStart ?? []),
@@ -362,9 +393,53 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     setTurnIndex(nextIdx);
   };
 
+  // Track fullscreen viewport dimensions for smooth player-centered camera
+  useEffect(() => {
+    const updateSize = () => {
+      if (viewportRef.current) {
+        setViewportSize({
+          w: viewportRef.current.clientWidth || window.innerWidth,
+          h: viewportRef.current.clientHeight || window.innerHeight,
+        });
+      } else {
+        setViewportSize({ w: window.innerWidth, h: window.innerHeight });
+      }
+    };
+    updateSize();
+    window.addEventListener('resize', updateSize);
+    return () => window.removeEventListener('resize', updateSize);
+  }, []);
+
+  const playSkillAnimation = (
+    attackerId: string,
+    targetId: string | undefined,
+    attackType: SkillAttackType,
+    onImpact: () => void
+  ) => {
+    if (attackType === 'support') {
+      setBattleAnim({ attackerId, targetId, kind: 'support', phase: 'impact' });
+      onImpact();
+      setTimeout(() => setBattleAnim(null), 260);
+      return;
+    }
+    setBattleAnim({ attackerId, targetId, kind: attackType, phase: 'lunge' });
+    setTimeout(() => {
+      setBattleAnim({ attackerId, targetId, kind: attackType, phase: 'impact' });
+      onImpact();
+      setTimeout(() => {
+        if (attackType === 'melee') {
+          setBattleAnim({ attackerId, targetId, kind: 'melee', phase: 'return' });
+          setTimeout(() => setBattleAnim(null), 180);
+        } else {
+          setBattleAnim(null);
+        }
+      }, 180);
+    }, 220);
+  };
+
   // Auto-AI for Enemy Turns
   useEffect(() => {
-    if (!inCombat || !activeActor || activeActor.kind !== 'enemy' || activeActor.currentHp <= 0) {
+    if (!inCombat || !activeActor || activeActor.kind !== 'enemy' || activeActor.currentHp <= 0 || battleAnim) {
       return;
     }
 
@@ -384,49 +459,71 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
           : activeActor.skills[Math.floor(Math.random() * activeActor.skills.length)];
 
       const target = aliveHeroes[Math.floor(Math.random() * aliveHeroes.length)];
-      const res = executeEffectBlocks(
-        chosenSkill.blocks,
-        activeActor.instanceId,
-        target.instanceId,
-        combatants,
-        Math.random,
-        globalVars,
-        inventory
-      );
+      const atkType: SkillAttackType =
+        chosenSkill.attackType ??
+        (chosenSkill.target === 'single_enemy' || chosenSkill.target === 'all_enemies' ? 'melee' : 'support');
 
-      onLog({
-        category: 'auto_skill',
-        title: `[Enemy AI] ${activeActor.name} used "${chosenSkill.name}"`,
-        details: res.logs.length > 0 ? res.logs : ['Executed.'],
+      playSkillAnimation(activeActor.instanceId, target.instanceId, atkType, () => {
+        const res = executeEffectBlocks(
+          chosenSkill.blocks,
+          activeActor.instanceId,
+          target.instanceId,
+          combatants,
+          Math.random,
+          globalVars,
+          inventory
+        );
+
+        onLog({
+          category: 'auto_skill',
+          title: `[Enemy] ${activeActor.name} used "${chosenSkill.name}"`,
+          details: res.logs.length > 0 ? res.logs : ['Executed.'],
+        });
+        runLifecycleAndAdvance(activeActor, res.updatedCombatants, res.updatedGlobalVars);
       });
-      runLifecycleAndAdvance(activeActor, res.updatedCombatants, res.updatedGlobalVars);
-    }, 550);
+    }, 450);
 
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inCombat, turnIndex, activeActor?.instanceId]);
 
   const handleHeroSkill = (skill: Skill) => {
-    if (!activeActor || activeActor.kind !== 'character') return;
+    if (!activeActor || activeActor.kind !== 'character' || battleAnim) return;
+    const cost = skill.spCost ?? 0;
+    const curSp = activeActor.currentSp ?? 100;
+    if (curSp < cost) {
+      setBanner(`Not enough SP for ${skill.name}! (Need ${cost} SP)`);
+      return;
+    }
+
     const target =
       combatants.find((c) => c.instanceId === selectedTargetId && c.currentHp > 0) ??
       livingEnemies[0];
 
-    const res = executeEffectBlocks(
-      skill.blocks,
-      activeActor.instanceId,
-      target?.instanceId,
-      combatants,
-      Math.random,
-      globalVars,
-      inventory
-    );
-    onLog({
-      category: 'auto_skill',
-      title: `${activeActor.name} auto-executed "${skill.name}"`,
-      details: res.logs.length > 0 ? res.logs : ['Executed.'],
+    const atkType: SkillAttackType =
+      skill.attackType ??
+      (skill.target === 'single_enemy' || skill.target === 'all_enemies' ? 'melee' : 'support');
+
+    playSkillAnimation(activeActor.instanceId, target?.instanceId, atkType, () => {
+      const withSpSpent = combatants.map((c) =>
+        c.instanceId === activeActor.instanceId ? { ...c, currentSp: Math.max(0, (c.currentSp ?? 100) - cost) } : c
+      );
+      const res = executeEffectBlocks(
+        skill.blocks,
+        activeActor.instanceId,
+        target?.instanceId,
+        withSpSpent,
+        Math.random,
+        globalVars,
+        inventory
+      );
+      onLog({
+        category: 'auto_skill',
+        title: `${activeActor.name} used "${skill.name}"`,
+        details: res.logs.length > 0 ? res.logs : ['Executed.'],
+      });
+      runLifecycleAndAdvance(activeActor, res.updatedCombatants, res.updatedGlobalVars);
     });
-    runLifecycleAndAdvance(activeActor, res.updatedCombatants, res.updatedGlobalVars);
   };
 
   const handleUseItem = (awarded: AwardedItem) => {
@@ -810,105 +907,63 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
 
   const displayHeroes =
     combatants.length > 0 ? combatants.filter((c) => c.kind === 'character') : heroes;
+  const battleHeroes = combatants.filter((c) => c.kind === 'character');
+  const battleEnemies = combatants.filter((c) => c.kind === 'enemy');
+  const hoveredCombatant = hoveredCombatantId
+    ? combatants.find((c) => c.instanceId === hoveredCombatantId) ?? null
+    : null;
+
+  // Map camera math (fixed 52px tile size, smoothly centered on partyPos)
+  const TILE_PX = 52;
+  const mapPixelW = (activeMap?.width ?? 10) * TILE_PX;
+  const mapPixelH = (activeMap?.height ?? 8) * TILE_PX;
+  const camX =
+    mapPixelW <= viewportSize.w
+      ? (viewportSize.w - mapPixelW) / 2
+      : Math.min(0, Math.max(viewportSize.w - mapPixelW, viewportSize.w / 2 - (partyPos.x + 0.5) * TILE_PX));
+  const camY =
+    mapPixelH <= viewportSize.h
+      ? (viewportSize.h - mapPixelH) / 2
+      : Math.min(0, Math.max(viewportSize.h - mapPixelH, viewportSize.h / 2 - (partyPos.y + 0.5) * TILE_PX));
+
+  // Slice visible tile window for 60fps even on 100x100 maps
+  const minVisX = Math.max(0, Math.floor(-camX / TILE_PX) - 2);
+  const maxVisX = activeMap ? Math.min(activeMap.width - 1, Math.ceil((viewportSize.w - camX) / TILE_PX) + 2) : 0;
+  const minVisY = Math.max(0, Math.floor(-camY / TILE_PX) - 2);
+  const maxVisY = activeMap ? Math.min(activeMap.height - 1, Math.ceil((viewportSize.h - camY) / TILE_PX) + 2) : 0;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* Party Status & Global Vars */}
-      <div className="card" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
-          {displayHeroes.map((h) => (
-            <div key={h.instanceId} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Heart size={14} color={h.currentHp > 0 ? 'var(--emerald)' : 'var(--crimson)'} />
-              <strong>{h.name}</strong>
-              <span className="badge badge-emerald">{h.currentHp}/{h.maxHp} HP</span>
-              {h.shield > 0 && <span className="badge badge-cyan">{h.shield} SHD</span>}
-            </div>
-          ))}
-        </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-          {Object.entries(globalVars).map(([name, v]) => (
-            <span key={name} className="badge badge-purple">
-              <Flame size={12} /> {name}: {v.mode === 'potency_count' ? `${v.potency}P/${v.count}C` : v.value}
-            </span>
-          ))}
-          <span className="badge badge-gold"><Coins size={13} /> {partyGold} Gold</span>
-          <button type="button" className="btn btn-sm" onClick={restartAdventure}>
-            <RotateCcw size={13} /> Restart
-          </button>
-        </div>
-      </div>
-
-      {banner && (
-        <div className="card" style={{ borderColor: 'var(--gold)', background: 'var(--gold-soft)', fontSize: '0.9rem' }}>
-          {banner}
-        </div>
-      )}
-
-      {/* Area Header */}
-      <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span className="badge badge-purple"><Compass size={12} /> {activeMap?.name ?? scenario.meta.name}</span>
-          <span style={{ fontSize: '0.85rem', color: 'var(--muted)' }}>
-            Explore with WASD / Arrow Keys. Step onto gates, portals, or chests to interact.
-          </span>
-        </div>
-      </div>
-
-      {/* Seamless 2D Game World Map (No Grid Lines) */}
-      {activeMap && (
-        <div className="card" style={{ overflowX: 'auto' }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-              <MapIcon size={15} color="var(--gold)" />
-              <strong>{activeMap.name}</strong>
-              {maps.length > 1 && (
-                <select
-                  value={activeMap.id}
-                  onChange={(e) => switchMapArea(e.target.value)}
-                  style={{ fontSize: '0.8rem', padding: '3px 8px' }}
-                >
-                  {maps.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      Area: {m.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
-                WASD / Arrows to walk • Walk into portals/chests
-              </span>
-              <button type="button" className="btn btn-sm" onClick={() => movePartyBy(0, -1)} title="Move North (W)"><ArrowUp size={13} /></button>
-              <button type="button" className="btn btn-sm" onClick={() => movePartyBy(-1, 0)} title="Move West (A)"><ArrowLeft size={13} /></button>
-              <button type="button" className="btn btn-sm" onClick={() => movePartyBy(0, 1)} title="Move South (S)"><ArrowDown size={13} /></button>
-              <button type="button" className="btn btn-sm" onClick={() => movePartyBy(1, 0)} title="Move East (D)"><ArrowRight size={13} /></button>
-            </div>
-          </div>
-
+    <div
+      ref={viewportRef}
+      style={{
+        position: 'relative',
+        width: '100vw',
+        height: '100vh',
+        overflow: 'hidden',
+        background: '#090d12',
+        userSelect: 'none',
+      }}
+    >
+      {/* ===================== FULLSCREEN MAP SCREEN ===================== */}
+      {!inCombat && activeMap && (
+        <>
           <div
             style={{
-              position: 'relative',
-              width: activeMap.width * 44,
-              height: activeMap.height * 44,
-              borderRadius: 10,
-              overflow: 'hidden',
-              boxShadow: 'inset 0 0 28px rgba(0,0,0,0.65)',
-              border: '2px solid var(--border)',
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              width: mapPixelW,
+              height: mapPixelH,
+              transform: `translate3d(${camX}px, ${camY}px, 0)`,
+              transition: 'transform 0.16s ease-out',
             }}
           >
-            {/* Seamless Terrain Layer (zero borders, zero gaps) */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: `repeat(${activeMap.width}, 44px)`,
-                gridTemplateRows: `repeat(${activeMap.height}, 44px)`,
-                gap: 0,
-              }}
-            >
-              {activeMap.tiles.map((tile, idx) => {
-                const x = idx % activeMap.width;
-                const y = Math.floor(idx / activeMap.width);
+            {/* Visible Terrain Tiles (seamless, no grid lines) */}
+            {Array.from({ length: Math.max(0, maxVisY - minVisY + 1) }, (_, ry) => {
+              const y = minVisY + ry;
+              return Array.from({ length: Math.max(0, maxVisX - minVisX + 1) }, (__, rx) => {
+                const x = minVisX + rx;
+                const tile = activeMap.tiles[y * activeMap.width + x] ?? 'grass';
                 const bg =
                   tile === 'wall'
                     ? 'linear-gradient(145deg, #1f2937, #0f172a)'
@@ -923,29 +978,31 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                     : tile === 'door'
                     ? '#78350f'
                     : '#3b2d54';
-
                 return (
                   <div
                     key={`${x}_${y}`}
                     onClick={() => handleMapTileClick(x, y)}
                     style={{
-                      width: 44,
-                      height: 44,
+                      position: 'absolute',
+                      left: x * TILE_PX,
+                      top: y * TILE_PX,
+                      width: TILE_PX,
+                      height: TILE_PX,
                       background: bg,
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      fontSize: '0.9rem',
+                      fontSize: '1rem',
                     }}
                   >
                     {tile === 'trap' ? <span title="Suspicious floor" style={{ opacity: 0.55 }}>⚠</span> : null}
                     {tile === 'door' ? <span>🚪</span> : null}
                   </div>
                 );
-              })}
-            </div>
+              });
+            })}
 
-            {/* Interactive 2D Entities Overlay */}
+            {/* Map Entities (Chests, Grouped Enemies, Portals, Events) */}
             {activeMap.placements
               .filter((p) => p.kind !== 'hero')
               .map((p) => {
@@ -953,6 +1010,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                 const evtDone = p.kind === 'event' && resolvedEventIds.includes(p.id);
                 const enemyDead = p.kind === 'enemy' && defeatedPlacementIds.includes(p.id);
                 if (chestOpened || evtDone || enemyDead) return null;
+                const enemyCount = p.kind === 'enemy' ? (p.enemyIds?.length || (p.refId ? 1 : 0)) : 0;
 
                 return (
                   <div
@@ -961,11 +1019,11 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                     title={p.label ?? p.kind}
                     style={{
                       position: 'absolute',
-                      left: p.x * 44 + 4,
-                      top: p.y * 44 + 4,
-                      width: 36,
-                      height: 36,
-                      borderRadius: p.kind === 'portal' ? '50%' : 8,
+                      left: p.x * TILE_PX + 6,
+                      top: p.y * TILE_PX + 6,
+                      width: TILE_PX - 12,
+                      height: TILE_PX - 12,
+                      borderRadius: p.kind === 'portal' || p.kind === 'enemy' ? '50%' : 8,
                       background:
                         p.kind === 'enemy'
                           ? 'radial-gradient(circle, #ef4444, #991b1b)'
@@ -973,46 +1031,55 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                           ? 'radial-gradient(circle, #38bdf8, #0369a1)'
                           : p.kind === 'event'
                           ? 'radial-gradient(circle, #a855f7, #6b21a8)'
-                          : 'radial-gradient(circle, #facc15, #a16207)',
+                          : 'radial-gradient(circle, #f59e0b, #b45309)',
                       boxShadow:
                         p.kind === 'portal'
-                          ? '0 0 12px rgba(56, 189, 248, 0.8)'
+                          ? '0 0 14px rgba(56, 189, 248, 0.85)'
+                          : p.kind === 'enemy'
+                          ? '0 0 14px rgba(239, 68, 68, 0.7)'
                           : p.kind === 'event'
-                          ? '0 0 10px rgba(168, 85, 247, 0.8)'
-                          : '0 3px 8px rgba(0,0,0,0.55)',
+                          ? '0 0 12px rgba(168, 85, 247, 0.8)'
+                          : '0 4px 10px rgba(0,0,0,0.6)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       color: '#fff',
-                      fontSize: '0.68rem',
+                      fontSize: '0.72rem',
                       fontWeight: 800,
-                      cursor: p.kind === 'enemy' ? 'pointer' : 'default',
-                      border: '2px solid rgba(255,255,255,0.5)',
+                      border: '2px solid rgba(255,255,255,0.65)',
                     }}
                   >
-                    {p.kind === 'portal' ? '🌀' : p.kind === 'event' ? '❗' : (p.label ?? p.kind).slice(0, 4)}
+                    {p.kind === 'portal'
+                      ? '🌀'
+                      : p.kind === 'event'
+                      ? '❗'
+                      : p.kind === 'chest'
+                      ? '📦'
+                      : enemyCount > 1
+                      ? `x${enemyCount}`
+                      : (p.label ?? 'FOE').slice(0, 4)}
                   </div>
                 );
               })}
 
-            {/* Smoothly Animated Party Sprite */}
+            {/* Player Token ("You") */}
             <div
               style={{
                 position: 'absolute',
-                left: partyPos.x * 44 + 4,
-                top: partyPos.y * 44 + 4,
-                width: 36,
-                height: 36,
+                left: partyPos.x * TILE_PX + 6,
+                top: partyPos.y * TILE_PX + 6,
+                width: TILE_PX - 12,
+                height: TILE_PX - 12,
                 borderRadius: '50%',
-                background: 'radial-gradient(circle, #34d399, #047857)',
-                border: '2px solid #fef08a',
-                boxShadow: '0 0 14px rgba(16, 185, 129, 0.8)',
+                background: 'radial-gradient(circle, #38bdf8, #0284c7)',
+                border: '2px solid #ffffff',
+                boxShadow: '0 0 18px rgba(56, 189, 248, 0.9)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 color: '#fff',
-                fontSize: '0.7rem',
-                fontWeight: 800,
+                fontSize: '0.75rem',
+                fontWeight: 900,
                 transition: 'left 0.14s ease, top 0.14s ease',
                 pointerEvents: 'none',
               }}
@@ -1020,106 +1087,568 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
               YOU
             </div>
           </div>
-        </div>
-      )}
 
-      {/* Party Inventory */}
-      {inventory.length > 0 && (
-        <div className="card" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-          <strong style={{ fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: 5 }}>
-            <Sparkles size={14} color="var(--cyan)" /> Bag:
-          </strong>
-          {inventory.map((entry) => (
-            <button
-              key={entry.item.id}
-              type="button"
-              className="btn btn-sm"
-              onClick={() => handleUseItem(entry)}
-              title={entry.item.description}
-            >
-              Use {entry.item.name} (x{entry.quantity})
+          {/* TOP-LEFT OVERLAY: Area Name & Exit */}
+          <div
+            style={{
+              position: 'absolute',
+              top: 14,
+              left: 14,
+              zIndex: 20,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '8px 12px',
+              borderRadius: 10,
+              background: 'rgba(13, 17, 23, 0.85)',
+              backdropFilter: 'blur(8px)',
+              border: '1px solid var(--border)',
+              boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+            }}
+          >
+            <Compass size={16} color="var(--gold)" />
+            <strong style={{ fontSize: '0.98rem', color: '#f8fafc' }}>{activeMap.name}</strong>
+            {maps.length > 1 && (
+              <select
+                value={activeMap.id}
+                onChange={(e) => switchMapArea(e.target.value)}
+                style={{ fontSize: '0.76rem', padding: '2px 6px' }}
+              >
+                {maps.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button type="button" className="btn btn-sm" onClick={restartAdventure} title="Restart Adventure">
+              <RotateCcw size={13} />
             </button>
-          ))}
-        </div>
-      )}
-
-      {/* Tactical Combat UI */}
-      {inCombat && (
-        <div
-          className="card"
-          style={{
-            background: 'linear-gradient(135deg, #1a0b12 0%, #11161d 55%, #19120b 100%)',
-            border: '2px solid var(--crimson)',
-            boxShadow: '0 10px 30px rgba(239, 68, 68, 0.2)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 14,
-          }}
-        >
-          {/* Turn Banner */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-            <div
-              style={{
-                background: activeActor?.kind === 'character' ? '#dc2626' : '#7e22ce',
-                color: '#fff',
-                padding: '6px 16px',
-                fontWeight: 900,
-                letterSpacing: '0.06em',
-                transform: 'skewX(-10deg)',
-                boxShadow: '4px 4px 0 #eab308',
-                fontSize: '0.95rem',
-                textTransform: 'uppercase',
-              }}
-            >
-              {activeActor?.name}'s Turn
-            </div>
-            <div style={{ fontSize: '0.8rem', color: 'var(--gold)', fontWeight: 700 }}>
-              COMBAT • CLICK ENEMY TO TARGET
-            </div>
+            {onExitToStudio && (
+              <button type="button" className="btn btn-sm" onClick={onExitToStudio} title="Exit to Studio">
+                <LogOut size={13} /> Studio
+              </button>
+            )}
           </div>
 
-          {/* Enemy Stage */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
-            {combatants
-              .filter((c) => c.kind === 'enemy')
-              .map((c) => {
+          {/* TOP-RIGHT OVERLAY: Notifications + Bag / Items */}
+          <div
+            style={{
+              position: 'absolute',
+              top: 14,
+              right: 14,
+              zIndex: 20,
+              width: 'min(330px, calc(100vw - 28px))',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRadius: 10,
+                background: 'rgba(24, 18, 38, 0.88)',
+                backdropFilter: 'blur(8px)',
+                border: '1px solid rgba(168, 85, 247, 0.55)',
+                boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', fontWeight: 700, color: '#e9d5ff' }}>
+                  <Bell size={13} /> Notifications
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span className="badge badge-gold"><Coins size={12} /> {partyGold}g</span>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${bagOpen ? 'btn-primary' : ''}`}
+                    onClick={() => setBagOpen((v) => !v)}
+                  >
+                    <Briefcase size={12} /> Bag ({inventory.reduce((acc, i) => acc + i.quantity, 0)})
+                  </button>
+                </div>
+              </div>
+              <div style={{ fontSize: '0.78rem', color: '#f3e8ff' }}>
+                {banner ?? 'Explore with WASD / Arrow Keys.'}
+              </div>
+              {logs.slice(0, 2).map((entry) => (
+                <div
+                  key={entry.id}
+                  style={{
+                    fontSize: '0.72rem',
+                    color: '#cbd5e1',
+                    borderTop: '1px solid rgba(255,255,255,0.08)',
+                    paddingTop: 4,
+                  }}
+                >
+                  <strong style={{ color: '#e9d5ff' }}>{entry.title}</strong>
+                  {entry.details[0] ? ` — ${entry.details[0]}` : ''}
+                </div>
+              ))}
+            </div>
+
+            {bagOpen && (
+              <div
+                style={{
+                  padding: 10,
+                  borderRadius: 10,
+                  background: 'rgba(13, 17, 23, 0.94)',
+                  border: '1px solid var(--cyan)',
+                  boxShadow: '0 10px 26px rgba(0,0,0,0.6)',
+                  maxHeight: 240,
+                  overflowY: 'auto',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}
+              >
+                <strong style={{ fontSize: '0.82rem', color: 'var(--cyan)' }}>Party Bag</strong>
+                {inventory.length === 0 ? (
+                  <span style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>No items collected yet.</span>
+                ) : (
+                  inventory.map((entry) => (
+                    <div
+                      key={entry.item.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: '5px 8px',
+                        borderRadius: 6,
+                        background: 'var(--surface-2)',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                          {entry.item.name} ×{entry.quantity}
+                        </div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--muted)' }}>{entry.item.description}</div>
+                      </div>
+                      <button type="button" className="btn btn-sm btn-primary" onClick={() => handleUseItem(entry)}>
+                        Use
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* BOTTOM-LEFT OVERLAY: Party Stats */}
+          <div
+            style={{
+              position: 'absolute',
+              bottom: 14,
+              left: 14,
+              zIndex: 20,
+              minWidth: 230,
+              maxWidth: 320,
+              padding: '10px 12px',
+              borderRadius: 10,
+              background: 'rgba(13, 17, 23, 0.88)',
+              backdropFilter: 'blur(8px)',
+              border: '1px solid rgba(250, 204, 21, 0.45)',
+              boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <strong style={{ fontSize: '0.8rem', color: 'var(--gold)' }}>Party Stats</strong>
+              {Object.entries(globalVars).length > 0 && (
+                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                  {Object.entries(globalVars).map(([name, v]) => (
+                    <span key={name} className="badge badge-purple" style={{ fontSize: '0.68rem' }}>
+                      <Flame size={10} /> {name}: {v.mode === 'potency_count' ? `${v.potency}P/${v.count}C` : v.value}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+            {displayHeroes.map((h) => {
+              const hpPct = h.maxHp > 0 ? Math.max(0, Math.min(100, (h.currentHp / h.maxHp) * 100)) : 0;
+              const spMax = h.maxSp ?? 100;
+              const spCur = h.currentSp ?? spMax;
+              const spPct = spMax > 0 ? Math.max(0, Math.min(100, (spCur / spMax) * 100)) : 0;
+              return (
+                <div key={h.instanceId} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem' }}>
+                    <strong>{h.name}</strong>
+                    <span>
+                      <Heart size={11} color="var(--emerald)" style={{ verticalAlign: 'middle' }} /> {h.currentHp}/{h.maxHp}
+                      {h.shield > 0 ? ` (+${h.shield})` : ''} • {spCur}/{spMax} SP
+                    </span>
+                  </div>
+                  <div className="hp-bar-bg" style={{ height: 6 }}>
+                    <div className="hp-bar-fill" style={{ width: `${hpPct}%` }} />
+                  </div>
+                  <div className="hp-bar-bg" style={{ height: 4 }}>
+                    <div className="hp-bar-fill" style={{ width: `${spPct}%`, background: '#38bdf8' }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* BOTTOM-RIGHT: Optional D-Pad Toggle */}
+          <div
+            style={{
+              position: 'absolute',
+              bottom: 14,
+              right: 14,
+              zIndex: 20,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'flex-end',
+              gap: 6,
+            }}
+          >
+            {showDpad && (
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(3, 36px)',
+                  gap: 4,
+                  padding: 8,
+                  borderRadius: 10,
+                  background: 'rgba(13, 17, 23, 0.88)',
+                  border: '1px solid var(--border)',
+                }}
+              >
+                <div />
+                <button type="button" className="btn btn-sm" onClick={() => movePartyBy(0, -1)}><ArrowUp size={14} /></button>
+                <div />
+                <button type="button" className="btn btn-sm" onClick={() => movePartyBy(-1, 0)}><ArrowLeft size={14} /></button>
+                <button type="button" className="btn btn-sm" onClick={() => movePartyBy(0, 1)}><ArrowDown size={14} /></button>
+                <button type="button" className="btn btn-sm" onClick={() => movePartyBy(1, 0)}><ArrowRight size={14} /></button>
+              </div>
+            )}
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ background: 'rgba(13, 17, 23, 0.88)' }}
+              onClick={() => setShowDpad((v) => !v)}
+            >
+              {showDpad ? 'Hide D-Pad' : 'D-Pad'}
+            </button>
+          </div>
+        </>
+      )}
+
+      {/* ===================== FULLSCREEN BATTLE SCREEN ===================== */}
+      {inCombat && (
+        <div
+          style={{
+            position: 'relative',
+            width: '100%',
+            height: '100%',
+            background: 'radial-gradient(circle at 50% 42%, #1e293b 0%, #0f172a 60%, #090d12 100%)',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            padding: 20,
+            boxSizing: 'border-box',
+          }}
+        >
+          {/* Top-center Battle Banner */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', zIndex: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span className="badge badge-crimson" style={{ fontSize: '0.82rem', padding: '5px 10px' }}>
+                <Swords size={13} /> {activeActor?.name}'s Turn
+              </span>
+              {banner && (
+                <span style={{ fontSize: '0.82rem', color: '#e2e8f0', background: 'rgba(0,0,0,0.45)', padding: '4px 10px', borderRadius: 6 }}>
+                  {banner}
+                </span>
+              )}
+            </div>
+            {onExitToStudio && (
+              <button type="button" className="btn btn-sm" onClick={onExitToStudio}>
+                <LogOut size={13} /> Studio
+              </button>
+            )}
+          </div>
+
+          {/* Center Arena: Left Party Tokens vs Right Enemy Tokens */}
+          <div
+            style={{
+              flex: 1,
+              position: 'relative',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              padding: '0 6vw',
+              gap: 40,
+            }}
+          >
+            {/* Left Side: Player Party */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 28, zIndex: 5 }}>
+              {battleHeroes.map((h) => {
+                const isTurn = activeActor?.instanceId === h.instanceId;
+                const hpPct = h.maxHp > 0 ? Math.max(0, Math.min(100, (h.currentHp / h.maxHp) * 100)) : 0;
+                const spMax = h.maxSp ?? 100;
+                const spCur = h.currentSp ?? spMax;
+                const spPct = spMax > 0 ? Math.max(0, Math.min(100, (spCur / spMax) * 100)) : 0;
+                const isLunging =
+                  battleAnim?.attackerId === h.instanceId &&
+                  battleAnim.kind === 'melee' &&
+                  (battleAnim.phase === 'lunge' || battleAnim.phase === 'impact');
+                const isHit = battleAnim?.targetId === h.instanceId && battleAnim.phase === 'impact';
+
+                return (
+                  <div
+                    key={h.instanceId}
+                    onMouseEnter={() => setHoveredCombatantId(h.instanceId)}
+                    onMouseLeave={() => setHoveredCombatantId((cur) => (cur === h.instanceId ? null : cur))}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 14,
+                      opacity: h.currentHp <= 0 ? 0.35 : 1,
+                      transform: isLunging ? 'translateX(260px) scale(1.08)' : isHit ? 'translateX(-12px)' : 'translateX(0)',
+                      transition: 'transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)',
+                    }}
+                  >
+                    {/* HP / Mana Bars to the left of token */}
+                    <div style={{ width: 115, textAlign: 'right' }}>
+                      <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#f8fafc', marginBottom: 3 }}>
+                        {h.name}
+                      </div>
+                      <div style={{ fontSize: '0.7rem', color: '#86efac' }}>
+                        HP {h.currentHp}/{h.maxHp} {h.shield > 0 ? `(+${h.shield})` : ''}
+                      </div>
+                      <div className="hp-bar-bg" style={{ height: 6, marginBottom: 3 }}>
+                        <div className="hp-bar-fill" style={{ width: `${hpPct}%` }} />
+                      </div>
+                      <div style={{ fontSize: '0.7rem', color: '#7dd3fc' }}>
+                        SP {spCur}/{spMax}
+                      </div>
+                      <div className="hp-bar-bg" style={{ height: 5 }}>
+                        <div className="hp-bar-fill" style={{ width: `${spPct}%`, background: '#38bdf8' }} />
+                      </div>
+                    </div>
+
+                    {/* Blue Hero Circle + Active Turn Ring */}
+                    <div
+                      style={{
+                        width: 68,
+                        height: 68,
+                        borderRadius: '50%',
+                        background: 'radial-gradient(circle, #38bdf8, #0284c7)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: '#fff',
+                        fontWeight: 900,
+                        fontSize: '0.88rem',
+                        boxShadow: isTurn
+                          ? '0 0 0 6px #0f172a, 0 0 0 11px #facc15, 0 0 24px rgba(250, 204, 21, 0.7)'
+                          : isHit
+                          ? '0 0 22px #ef4444'
+                          : '0 6px 18px rgba(0,0,0,0.55)',
+                        border: '2px solid #e0f2fe',
+                      }}
+                    >
+                      {h.name.slice(0, 5)}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Ranged / Magic Projectile Visual */}
+            {battleAnim && (battleAnim.kind === 'ranged' || battleAnim.kind === 'magic') && (
+              <div
+                style={{
+                  position: 'absolute',
+                  left: '50%',
+                  top: '50%',
+                  transform:
+                    battleAnim.phase === 'lunge'
+                      ? 'translate(-120px, -50%) scale(1)'
+                      : 'translate(140px, -50%) scale(1.5)',
+                  transition: 'transform 0.2s ease-out',
+                  width: 24,
+                  height: 24,
+                  borderRadius: '50%',
+                  background: battleAnim.kind === 'magic' ? '#c084fc' : '#facc15',
+                  boxShadow: `0 0 24px ${battleAnim.kind === 'magic' ? '#a855f7' : '#eab308'}`,
+                  pointerEvents: 'none',
+                  zIndex: 20,
+                }}
+              />
+            )}
+
+            {/* Right Side: Enemy Tokens */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 28, zIndex: 5 }}>
+              {battleEnemies.map((c) => {
                 const isTarget = selectedTargetId === c.instanceId;
-                const pct = c.maxHp > 0 ? Math.max(0, Math.min(100, (c.currentHp / c.maxHp) * 100)) : 0;
+                const isTurn = activeActor?.instanceId === c.instanceId;
+                const hpPct = c.maxHp > 0 ? Math.max(0, Math.min(100, (c.currentHp / c.maxHp) * 100)) : 0;
+                const spMax = c.maxSp ?? 100;
+                const spCur = c.currentSp ?? spMax;
+                const spPct = spMax > 0 ? Math.max(0, Math.min(100, (spCur / spMax) * 100)) : 0;
+                const isLunging =
+                  battleAnim?.attackerId === c.instanceId &&
+                  battleAnim.kind === 'melee' &&
+                  (battleAnim.phase === 'lunge' || battleAnim.phase === 'impact');
+                const isHit = battleAnim?.targetId === c.instanceId && battleAnim.phase === 'impact';
+
                 return (
                   <div
                     key={c.instanceId}
                     onClick={() => c.currentHp > 0 && setSelectedTargetId(c.instanceId)}
+                    onMouseEnter={() => setHoveredCombatantId(c.instanceId)}
+                    onMouseLeave={() => setHoveredCombatantId((cur) => (cur === c.instanceId ? null : cur))}
                     style={{
-                      padding: 12,
-                      borderRadius: 8,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 14,
                       cursor: c.currentHp > 0 ? 'pointer' : 'default',
-                      background: isTarget ? 'rgba(220, 38, 38, 0.22)' : 'rgba(22, 27, 34, 0.85)',
-                      border: `2px solid ${isTarget ? '#facc15' : 'var(--border)'}`,
-                      opacity: c.currentHp <= 0 ? 0.35 : 1,
+                      opacity: c.currentHp <= 0 ? 0.3 : 1,
+                      transform: isLunging ? 'translateX(-260px) scale(1.08)' : isHit ? 'translateX(14px)' : 'translateX(0)',
+                      transition: 'transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)',
                     }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                      <strong style={{ fontSize: '1rem' }}>{c.name}</strong>
-                      {isTarget && c.currentHp > 0 && (
-                        <span className="badge badge-gold">TARGET</span>
-                      )}
+                    {/* Red Enemy Circle */}
+                    <div
+                      style={{
+                        width: 72,
+                        height: 72,
+                        borderRadius: '50%',
+                        background: 'radial-gradient(circle, #ef4444, #991b1b)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: '#fff',
+                        fontWeight: 900,
+                        fontSize: '0.82rem',
+                        boxShadow: isTurn
+                          ? '0 0 0 5px #0f172a, 0 0 0 9px #a855f7, 0 0 22px rgba(168, 85, 247, 0.7)'
+                          : isTarget && c.currentHp > 0
+                          ? '0 0 0 4px #facc15, 0 0 20px rgba(250, 204, 21, 0.65)'
+                          : isHit
+                          ? '0 0 24px #ffffff'
+                          : '0 6px 18px rgba(0,0,0,0.55)',
+                        border: '2px solid #fecaca',
+                      }}
+                    >
+                      {c.name.slice(0, 6)}
                     </div>
-                    <div className="hp-bar-bg">
-                      <div className="hp-bar-fill" style={{ width: `${pct}%`, background: '#ef4444' }} />
+
+                    {/* HP / Mana Bars to the right of enemy token */}
+                    <div style={{ width: 120 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3 }}>
+                        <strong style={{ fontSize: '0.82rem', color: '#f8fafc' }}>{c.name}</strong>
+                        {isTarget && c.currentHp > 0 && (
+                          <span className="badge badge-gold" style={{ fontSize: '0.62rem' }}>TARGET</span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: '0.7rem', color: '#fca5a5' }}>
+                        HP {c.currentHp}/{c.maxHp} {c.shield > 0 ? `(+${c.shield})` : ''}
+                      </div>
+                      <div className="hp-bar-bg" style={{ height: 6, marginBottom: 3 }}>
+                        <div className="hp-bar-fill" style={{ width: `${hpPct}%`, background: '#ef4444' }} />
+                      </div>
+                      <div style={{ fontSize: '0.7rem', color: '#7dd3fc' }}>
+                        SP {spCur}/{spMax}
+                      </div>
+                      <div className="hp-bar-bg" style={{ height: 5 }}>
+                        <div className="hp-bar-fill" style={{ width: `${spPct}%`, background: '#38bdf8' }} />
+                      </div>
                     </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', marginTop: 4 }}>
-                      <span>{c.currentHp} / {c.maxHp} HP</span>
-                      {c.shield > 0 && <span style={{ color: 'var(--cyan)' }}>+{c.shield} SHD</span>}
-                    </div>
-                    {renderVarBadges(c.localVars)}
                   </div>
                 );
               })}
+            </div>
+
+            {/* Hover Tooltip: Shows full stats, buffs, and Burn/Bleed/etc stacks */}
+            {hoveredCombatant && (
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 10,
+                  left: '50%',
+                  transform: 'translateX(-50%)',
+                  zIndex: 30,
+                  minWidth: 260,
+                  padding: '10px 14px',
+                  borderRadius: 10,
+                  background: 'rgba(13, 17, 23, 0.95)',
+                  border: '1px solid var(--gold)',
+                  boxShadow: '0 10px 28px rgba(0,0,0,0.7)',
+                  pointerEvents: 'none',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                  <strong style={{ color: 'var(--gold)' }}>{hoveredCombatant.name}</strong>
+                  <span className="badge badge-cyan">AC {hoveredCombatant.ac}</span>
+                </div>
+                <div style={{ fontSize: '0.76rem', color: '#e2e8f0', marginBottom: 6 }}>
+                  HP: {hoveredCombatant.currentHp}/{hoveredCombatant.maxHp} • Shield: {hoveredCombatant.shield} • SP: {hoveredCombatant.currentSp ?? 100}/{hoveredCombatant.maxSp ?? 100}
+                </div>
+                {hoveredCombatant.buffs.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 6 }}>
+                    {hoveredCombatant.buffs.map((b, i) => (
+                      <span key={i} className="badge badge-emerald" style={{ fontSize: '0.68rem' }}>
+                        {b.stat.toUpperCase()} {b.amount >= 0 ? `+${b.amount}` : b.amount} ({b.turnsRemaining}t)
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {renderVarBadges(hoveredCombatant.localVars)}
+                {(!hoveredCombatant.localVars ||
+                  Object.values(hoveredCombatant.localVars).every((v) => v.value === 0 && v.potency === 0 && v.count === 0)) &&
+                  hoveredCombatant.buffs.length === 0 && (
+                    <div style={{ fontSize: '0.72rem', color: 'var(--muted)' }}>No active status effects.</div>
+                  )}
+              </div>
+            )}
           </div>
 
-          {/* Bottom Split: Command Menu + Party HUD */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1.25fr 1fr', gap: 14 }}>
-            <div className="card" style={{ background: 'rgba(13, 17, 23, 0.9)' }}>
+          {/* Bottom-Center HUD: Active Player HP/SP + Usable Skills */}
+          <div
+            style={{
+              width: 'min(760px, 100%)',
+              margin: '0 auto',
+              borderRadius: 12,
+              overflow: 'hidden',
+              border: '1px solid var(--border)',
+              boxShadow: '0 12px 32px rgba(0,0,0,0.65)',
+              zIndex: 10,
+            }}
+          >
+            {/* Purple Bar: Active Turn Player HP & SP */}
+            <div
+              style={{
+                background: 'linear-gradient(90deg, #7e22ce, #a855f7)',
+                padding: '10px 16px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 12,
+              }}
+            >
+              <strong style={{ color: '#fff', fontSize: '0.92rem' }}>
+                {activeActor?.kind === 'character' ? `${activeActor.name} — Ready` : `${activeActor?.name} — Enemy Turn`}
+              </strong>
+              {activeActor && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14, fontSize: '0.82rem', color: '#fff', fontWeight: 700 }}>
+                  <span>HP: {activeActor.currentHp}/{activeActor.maxHp}{activeActor.shield > 0 ? ` (+${activeActor.shield})` : ''}</span>
+                  <span>SP: {activeActor.currentSp ?? 100}/{activeActor.maxSp ?? 100}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Dark Grey Bar: Usable Skills / Bag / Escape */}
+            <div style={{ background: '#1e242c', padding: 12 }}>
               {activeActor?.kind === 'character' ? (
                 <>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
@@ -1128,55 +1657,65 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                       className={`btn btn-sm ${battleSubMenu === 'skills' ? 'btn-primary' : ''}`}
                       onClick={() => setBattleSubMenu('skills')}
                     >
-                      <Swords size={13} /> SKILL
+                      <Swords size={13} /> Skills
                     </button>
                     <button type="button" className="btn btn-sm" onClick={handleLuckStrike}>
-                      🎲 LUCK STRIKE
+                      <Trophy size={13} /> Luck Strike
                     </button>
                     <button
                       type="button"
                       className={`btn btn-sm ${battleSubMenu === 'items' ? 'btn-primary' : ''}`}
                       onClick={() => setBattleSubMenu('items')}
                     >
-                      <Sparkles size={13} /> BAG ({inventory.length})
+                      <Sparkles size={13} /> Bag ({inventory.length})
                     </button>
-                    <button type="button" className="btn btn-sm btn-danger" onClick={handleEscapeBattle}>
-                      🏃 ESCAPE
+                    <button type="button" className="btn btn-sm btn-danger" onClick={handleEscapeBattle} style={{ marginLeft: 'auto' }}>
+                      Escape
                     </button>
                   </div>
 
                   {battleSubMenu === 'skills' ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      {activeActor.skills.map((skill) => (
-                        <div
-                          key={skill.id}
-                          style={{
-                            padding: 9,
-                            borderRadius: 6,
-                            background: 'var(--surface-2)',
-                            border: '1px solid var(--border)',
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            gap: 8,
-                          }}
-                        >
-                          <div>
-                            <strong>{skill.name}</strong>
-                            <span className="badge badge-gold" style={{ marginLeft: 8 }}>
-                              {summarizeOutcomeRange(skill.blocks)}
-                            </span>
-                            <div style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>{skill.description}</div>
-                          </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 8 }}>
+                      {activeActor.skills.map((skill) => {
+                        const cost = skill.spCost ?? 0;
+                        const canAfford = (activeActor.currentSp ?? 100) >= cost;
+                        const atkType =
+                          skill.attackType ??
+                          (skill.target === 'single_enemy' || skill.target === 'all_enemies' ? 'melee' : 'support');
+                        return (
                           <button
+                            key={skill.id}
                             type="button"
-                            className="btn btn-primary btn-sm"
+                            disabled={!canAfford || Boolean(battleAnim)}
                             onClick={() => handleHeroSkill(skill)}
+                            style={{
+                              textAlign: 'left',
+                              padding: '8px 10px',
+                              borderRadius: 8,
+                              border: '1px solid var(--border)',
+                              background: canAfford ? 'var(--surface-2)' : 'rgba(15, 23, 42, 0.5)',
+                              color: 'var(--text)',
+                              cursor: canAfford ? 'pointer' : 'not-allowed',
+                              opacity: canAfford ? 1 : 0.5,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 3,
+                            }}
                           >
-                            Execute
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                              <strong style={{ fontSize: '0.84rem' }}>{skill.name}</strong>
+                              <div style={{ display: 'flex', gap: 4 }}>
+                                <span className="badge badge-purple" style={{ fontSize: '0.65rem' }}>{atkType}</span>
+                                {cost > 0 && <span className="badge badge-cyan" style={{ fontSize: '0.65rem' }}>{cost} SP</span>}
+                              </div>
+                            </div>
+                            <div style={{ fontSize: '0.72rem', color: 'var(--gold)' }}>{summarizeOutcomeRange(skill.blocks)}</div>
+                            {skill.description && (
+                              <div style={{ fontSize: '0.7rem', color: 'var(--muted)' }}>{skill.description}</div>
+                            )}
                           </button>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   ) : (
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -1190,7 +1729,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                             className="btn btn-sm"
                             onClick={() => handleUseItem(entry)}
                           >
-                            Use {entry.item.name} (x{entry.quantity})
+                            Use {entry.item.name} (×{entry.quantity})
                           </button>
                         ))
                       )}
@@ -1198,52 +1737,34 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                   )}
                 </>
               ) : (
-                <div style={{ padding: 20, textAlign: 'center', color: 'var(--gold)', fontWeight: 700 }}>
-                  {activeActor?.name} is attacking...
+                <div style={{ padding: 14, textAlign: 'center', color: 'var(--gold)', fontWeight: 700 }}>
+                  {activeActor?.name} is acting...
                 </div>
               )}
-            </div>
-
-            {/* Party HUD */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {combatants
-                .filter((c) => c.kind === 'character')
-                .map((h) => {
-                  const pct = h.maxHp > 0 ? Math.max(0, Math.min(100, (h.currentHp / h.maxHp) * 100)) : 0;
-                  const isTurn = activeActor?.instanceId === h.instanceId;
-                  return (
-                    <div
-                      key={h.instanceId}
-                      style={{
-                        padding: 8,
-                        borderRadius: 6,
-                        background: isTurn ? 'var(--gold-soft)' : 'rgba(13, 17, 23, 0.85)',
-                        border: `1px solid ${isTurn ? 'var(--gold)' : 'var(--border)'}`,
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: 4 }}>
-                        <strong>{h.name}</strong>
-                        <span>{h.currentHp}/{h.maxHp} HP {h.shield > 0 ? `(+${h.shield})` : ''}</span>
-                      </div>
-                      <div className="hp-bar-bg">
-                        <div className="hp-bar-fill" style={{ width: `${pct}%` }} />
-                      </div>
-                      {renderVarBadges(h.localVars)}
-                    </div>
-                  );
-                })}
             </div>
           </div>
         </div>
       )}
 
-      {/* Defeat */}
+      {/* Defeat Overlay */}
       {isDefeat && (
-        <div className="card" style={{ borderColor: 'var(--crimson)', background: 'var(--crimson-soft)' }}>
-          <h3 style={{ margin: '0 0 8px 0', color: '#fca5a5' }}>Party Defeated!</h3>
-          <button type="button" className="btn btn-primary" onClick={restartAdventure}>
-            <RotateCcw size={14} /> Restart Adventure
-          </button>
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.8)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 60,
+          }}
+        >
+          <div className="card" style={{ borderColor: 'var(--crimson)', background: 'var(--crimson-soft)', textAlign: 'center', padding: 24 }}>
+            <h2 style={{ margin: '0 0 12px 0', color: '#fca5a5' }}>Party Defeated!</h2>
+            <button type="button" className="btn btn-primary" onClick={restartAdventure}>
+              <RotateCcw size={14} /> Restart Adventure
+            </button>
+          </div>
         </div>
       )}
 

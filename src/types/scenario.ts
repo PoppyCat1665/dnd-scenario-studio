@@ -129,11 +129,15 @@ export type EffectBlock =
     }
   | { id: string; type: 'log'; message: string };
 
+export type SkillAttackType = 'melee' | 'ranged' | 'magic' | 'support';
+
 export interface Skill {
   id: string;
   name: string;
   description: string;
   target: 'single_enemy' | 'all_enemies' | 'self' | 'single_ally' | 'all_allies';
+  attackType?: SkillAttackType;
+  spCost?: number;
   cooldownTurns?: number;
   blocks: EffectBlock[];
 }
@@ -153,6 +157,8 @@ export interface Character {
   role: string;
   level: number;
   maxHp: number;
+  maxSp?: number;
+  spRegen?: number;
   ac: number;
   stats: AbilityStats;
   backstory: string;
@@ -169,6 +175,8 @@ export interface Enemy {
   tier: 'minion' | 'standard' | 'elite' | 'boss';
   encounterBehavior?: 'ambushable' | 'direct_fight';
   maxHp: number;
+  maxSp?: number;
+  spRegen?: number;
   ac: number;
   initiativeBonus: number;
   description: string;
@@ -279,6 +287,9 @@ export interface CombatantState {
   name: string;
   maxHp: number;
   currentHp: number;
+  maxSp?: number;
+  currentSp?: number;
+  spRegen?: number;
   shield: number;
   ac: number;
   initiative: number;
