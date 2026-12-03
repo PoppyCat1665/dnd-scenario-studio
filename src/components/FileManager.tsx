@@ -4,6 +4,7 @@ import {
   Download,
   FilePlus2,
   FolderOpen,
+  History,
   Play,
   Sparkles,
   Trash2,
@@ -11,6 +12,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import type { Scenario } from '../types/scenario';
+import { APP_VERSION } from '../data/changelog';
 
 interface FileManagerProps {
   scenarios: Scenario[];
@@ -23,6 +25,7 @@ interface FileManagerProps {
   onImportFolder: (files: FileList) => void;
   onExportZip: (scenario: Scenario) => void;
   onDelete: (id: string) => void;
+  onOpenChangelog: () => void;
 }
 
 export const FileManager: React.FC<FileManagerProps> = ({
@@ -36,6 +39,7 @@ export const FileManager: React.FC<FileManagerProps> = ({
   onImportFolder,
   onExportZip,
   onDelete,
+  onOpenChangelog,
 }) => {
   const zipRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
@@ -60,6 +64,9 @@ export const FileManager: React.FC<FileManagerProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
             <span className="badge badge-gold">D&amp;D Scenario Studio</span>
             <span className="badge badge-purple">Scenario File Manager</span>
+            <button type="button" className="btn btn-sm" onClick={onOpenChangelog} title="View Update Log">
+              <History size={13} color="var(--gold)" /> {APP_VERSION}
+            </button>
           </div>
           <h1 style={{ margin: '0 0 6px 0', fontSize: '1.55rem' }}>Your Tabletop Scenarios</h1>
           <div style={{ fontSize: '0.9rem', color: 'var(--muted)' }}>
