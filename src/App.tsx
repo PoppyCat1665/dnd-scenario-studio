@@ -563,7 +563,7 @@ export function App() {
         <DiceTray logs={logs} rules={scenario.rules} onLog={addLog} onClearLogs={() => setLogs([])} />
       </div>
       {changelogOpen && <ChangelogModal onClose={() => setChangelogOpen(false)} />}
-      {docsOpen && <ScriptingDocsModal onClose={() => setDocsOpen(false)} />}
+      {docsOpen && <DocsModal onClose={() => setDocsOpen(false)} />}
     </div>
   );
 }
