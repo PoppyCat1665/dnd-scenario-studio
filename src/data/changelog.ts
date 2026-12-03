@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.2.0';
+export const APP_VERSION = 'v2.3.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -9,6 +9,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.3.0',
+    date: '2026-12-04',
+    type: 'mini',
+    title: 'Interactive Ally & Enemy Target Selection',
+    highlights: [
+      'Clicking a single-target skill (single_enemy or single_ally) or using an item in combat now prompts you to click the exact Ally or Enemy token you want to target.',
+      'Using an item from the Bag on the Map Screen lets you pick which party member receives the effect.',
+    ],
+  },
   {
     version: 'v2.2.0',
     date: '2026-12-03',

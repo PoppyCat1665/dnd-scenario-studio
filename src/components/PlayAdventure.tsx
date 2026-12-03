@@ -151,6 +151,12 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
   const [activeCombatPlacementId, setActiveCombatPlacementId] = useState<string | null>(null);
   const [battleSubMenu, setBattleSubMenu] = useState<'skills' | 'items'>('skills');
   const [bagOpen, setBagOpen] = useState(false);
+  const [pendingBagItem, setPendingBagItem] = useState<AwardedItem | null>(null);
+  const [pendingTargetAction, setPendingTargetAction] = useState<
+    | { kind: 'skill'; skill: Skill; targetSide: 'enemy' | 'ally' }
+    | { kind: 'item'; awarded: AwardedItem; targetSide: 'enemy' | 'ally' }
+    | null
+  >(null);
   const [showDpad, setShowDpad] = useState(false);
   const [hoveredCombatantId, setHoveredCombatantId] = useState<string | null>(null);
   const [battleAnim, setBattleAnim] = useState<{
@@ -593,7 +599,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inCombat, turnIndex, activeActor?.instanceId, isBusyAnimating]);
 
-  const handleHeroSkill = (skill: Skill) => {
+  const executeHeroSkillOnTarget = (skill: Skill, explicitTargetId?: string) => {
     if (!activeActor || activeActor.kind !== 'character' || battleAnim) return;
     const cost = skill.spCost ?? 0;
     const curSp = activeActor.currentSp ?? 100;
@@ -602,7 +608,9 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
       return;
     }
 
+    setPendingTargetAction(null);
     const target =
+      (explicitTargetId ? combatants.find((c) => c.instanceId === explicitTargetId) : undefined) ??
       combatants.find((c) => c.instanceId === selectedTargetId && c.currentHp > 0) ??
       livingEnemies[0];
 
@@ -636,7 +644,28 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     });
   };
 
-  const handleUseItem = (awarded: AwardedItem) => {
+  const handleHeroSkill = (skill: Skill) => {
+    if (!activeActor || activeActor.kind !== 'character' || battleAnim) return;
+    const cost = skill.spCost ?? 0;
+    const curSp = activeActor.currentSp ?? 100;
+    if (curSp < cost) {
+      setBanner(`Not enough SP for ${skill.name}! (Need ${cost} SP)`);
+      return;
+    }
+    if (skill.target === 'single_enemy') {
+      setPendingTargetAction({ kind: 'skill', skill, targetSide: 'enemy' });
+      setBanner(`Select an Enemy target for "${skill.name}"...`);
+      return;
+    }
+    if (skill.target === 'single_ally') {
+      setPendingTargetAction({ kind: 'skill', skill, targetSide: 'ally' });
+      setBanner(`Select an Ally target for "${skill.name}"...`);
+      return;
+    }
+    executeHeroSkillOnTarget(skill);
+  };
+
+  const handleUseItem = (awarded: AwardedItem, explicitTargetId?: string) => {
     const blocks = awarded.item.useBlocks ?? [];
     if (blocks.length === 0) {
       onLog({
@@ -648,14 +677,37 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
       return;
     }
 
+    const isDamageItem = blocks.some((b) => b.type === 'damage');
+    const isAllScopeOnly = blocks.every((b) => 'scope' in b && (b.scope === 'all_allies' || b.scope === 'all_enemies'));
+
+    if (!explicitTargetId && !isAllScopeOnly) {
+      if (inCombat) {
+        const side = isDamageItem ? 'enemy' : 'ally';
+        setPendingTargetAction({ kind: 'item', awarded, targetSide: side });
+        setBanner(`Select ${side === 'enemy' ? 'an Enemy' : 'an Ally'} target for ${awarded.item.name}...`);
+        return;
+      }
+      if (heroes.length > 1) {
+        setPendingBagItem(awarded);
+        return;
+      }
+    }
+
+    setPendingTargetAction(null);
+    setPendingBagItem(null);
     const pool = combatants.length > 0 ? combatants : heroes;
+    const chosenUnit = explicitTargetId ? pool.find((c) => c.instanceId === explicitTargetId) : undefined;
     const actor =
-      activeActor && activeActor.kind === 'character'
-        ? activeActor
-        : pool.find((c) => c.kind === 'character' && c.currentHp > 0) ?? pool[0];
+      (!isDamageItem && chosenUnit) ||
+      (activeActor && activeActor.kind === 'character' ? activeActor : undefined) ||
+      pool.find((c) => c.kind === 'character' && c.currentHp > 0) ||
+      pool[0];
     if (!actor) return;
 
-    const res = executeEffectBlocks(blocks, actor.instanceId, actor.instanceId, pool, Math.random, globalVars);
+    const targetId = chosenUnit ? chosenUnit.instanceId : actor.instanceId;
+    const res = executeEffectBlocks(blocks, actor.instanceId, targetId, pool, Math.random, globalVars, inventory);
+    if (inCombat) spawnPopupsFromDiff(pool, res.updatedCombatants);
+    if (res.goldDelta !== 0) onAwardLoot(res.goldDelta, []);
     setGlobalVars(res.updatedGlobalVars);
     if (combatants.length > 0) {
       setCombatants(res.updatedCombatants);
@@ -663,9 +715,10 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     } else {
       setHeroes(res.updatedCombatants);
     }
+    setBanner(`Used ${awarded.item.name} on ${chosenUnit?.name ?? actor.name}${res.logs[0] ? ` → ${res.logs[0]}` : ''}`);
     onLog({
       category: 'item_use',
-      title: `${actor.name} used ${awarded.item.name}`,
+      title: `${actor.name} used ${awarded.item.name}${chosenUnit && chosenUnit.instanceId !== actor.instanceId ? ` on ${chosenUnit.name}` : ''}`,
       details: res.logs,
     });
     onConsumeItem(awarded.item.id);
@@ -1317,6 +1370,40 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                 }}
               >
                 <strong style={{ fontSize: '0.82rem', color: 'var(--cyan)' }}>Party Bag</strong>
+                {pendingBagItem && (
+                  <div
+                    style={{
+                      padding: 8,
+                      borderRadius: 6,
+                      background: 'rgba(56, 189, 248, 0.12)',
+                      border: '1px solid var(--cyan)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#e0f2fe' }}>
+                        Use {pendingBagItem.item.name} on:
+                      </span>
+                      <button type="button" className="btn btn-sm" onClick={() => setPendingBagItem(null)}>
+                        Cancel
+                      </button>
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                      {heroes.map((h) => (
+                        <button
+                          key={h.instanceId}
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          onClick={() => handleUseItem(pendingBagItem, h.instanceId)}
+                        >
+                          {h.name} ({h.currentHp}/{h.maxHp})
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {inventory.length === 0 ? (
                   <span style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>No items collected yet.</span>
                 ) : (
@@ -1501,6 +1588,8 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 28, zIndex: 5 }}>
               {battleHeroes.map((h) => {
                 const isTurn = activeActor?.instanceId === h.instanceId;
+                const isAllyPickable = pendingTargetAction?.targetSide === 'ally' && h.currentHp > 0;
+                const isSelectedTarget = selectedTargetId === h.instanceId;
                 const hpPct = h.maxHp > 0 ? Math.max(0, Math.min(100, (h.currentHp / h.maxHp) * 100)) : 0;
                 const spMax = h.maxSp ?? 100;
                 const spCur = h.currentSp ?? spMax;
@@ -1514,12 +1603,25 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                 return (
                   <div
                     key={h.instanceId}
+                    onClick={() => {
+                      if (h.currentHp <= 0) return;
+                      if (pendingTargetAction?.targetSide === 'ally') {
+                        if (pendingTargetAction.kind === 'skill') {
+                          executeHeroSkillOnTarget(pendingTargetAction.skill, h.instanceId);
+                        } else {
+                          handleUseItem(pendingTargetAction.awarded, h.instanceId);
+                        }
+                        return;
+                      }
+                      setSelectedTargetId(h.instanceId);
+                    }}
                     onMouseEnter={() => setHoveredCombatantId(h.instanceId)}
                     onMouseLeave={() => setHoveredCombatantId((cur) => (cur === h.instanceId ? null : cur))}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
                       gap: 14,
+                      cursor: h.currentHp > 0 ? 'pointer' : 'default',
                       opacity: h.currentHp <= 0 ? 0.35 : 1,
                       transform: isLunging ? 'translateX(260px) scale(1.08)' : isHit ? 'translateX(-12px)' : 'translateX(0)',
                       transition: 'transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)',
@@ -1558,8 +1660,12 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                         color: '#fff',
                         fontWeight: 900,
                         fontSize: '0.88rem',
-                        boxShadow: isTurn
+                        boxShadow: isAllyPickable
+                          ? '0 0 0 5px #10b981, 0 0 24px rgba(16, 185, 129, 0.85)'
+                          : isTurn
                           ? '0 0 0 6px #0f172a, 0 0 0 11px #facc15, 0 0 24px rgba(250, 204, 21, 0.7)'
+                          : isSelectedTarget
+                          ? '0 0 0 4px #34d399, 0 0 18px rgba(52, 211, 153, 0.65)'
                           : enemyAiPreview?.targetId === h.instanceId
                           ? '0 0 0 4px #ef4444, 0 0 20px rgba(239, 68, 68, 0.75)'
                           : isHit
@@ -1637,7 +1743,18 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                 return (
                   <div
                     key={c.instanceId}
-                    onClick={() => c.currentHp > 0 && setSelectedTargetId(c.instanceId)}
+                    onClick={() => {
+                      if (c.currentHp <= 0) return;
+                      if (pendingTargetAction?.targetSide === 'enemy') {
+                        if (pendingTargetAction.kind === 'skill') {
+                          executeHeroSkillOnTarget(pendingTargetAction.skill, c.instanceId);
+                        } else {
+                          handleUseItem(pendingTargetAction.awarded, c.instanceId);
+                        }
+                        return;
+                      }
+                      setSelectedTargetId(c.instanceId);
+                    }}
                     onMouseEnter={() => setHoveredCombatantId(c.instanceId)}
                     onMouseLeave={() => setHoveredCombatantId((cur) => (cur === c.instanceId ? null : cur))}
                     style={{
@@ -1830,7 +1947,34 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                     </button>
                   </div>
 
-                  {battleSubMenu === 'skills' ? (
+                  {pendingTargetAction ? (
+                    <div
+                      style={{
+                        padding: '14px 16px',
+                        borderRadius: 8,
+                        background: 'rgba(250, 204, 21, 0.12)',
+                        border: '1px solid var(--gold)',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 12,
+                      }}
+                    >
+                      <strong style={{ color: 'var(--gold)', fontSize: '0.9rem' }}>
+                        {pendingTargetAction.targetSide === 'ally'
+                          ? 'Click an Ally token on the left to use '
+                          : 'Click an Enemy token on the right to use '}
+                        "{pendingTargetAction.kind === 'skill' ? pendingTargetAction.skill.name : pendingTargetAction.awarded.item.name}"
+                      </strong>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-danger"
+                        onClick={() => setPendingTargetAction(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : battleSubMenu === 'skills' ? (
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 8 }}>
                       {activeActor.skills.map((skill) => {
                         const cost = skill.spCost ?? 0;
