@@ -20,7 +20,7 @@ import { STARTER_SCENARIO } from './data/starterScenario';
 import { APP_VERSION } from './data/changelog';
 import { exportScenarioZip, importScenarioFolder, importScenarioZip } from './engine/scenarioIO';
 import { ChangelogModal } from './components/ChangelogModal';
-import { DocsModal } from './components/DocsModal';
+import { ScriptingDocsModal } from './components/ScriptingDocsModal';
 import { FileManager } from './components/FileManager';
 import { PlayAdventure } from './components/PlayAdventure';
 import { PlayerWindow } from './components/PlayerWindow';
