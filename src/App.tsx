@@ -342,9 +342,6 @@ export function App() {
           <button type="button" className="btn btn-sm" onClick={() => setDocsOpen(true)} title="Scripting Documentation">
             <BookOpen size={13} color="var(--cyan)" /> Docs
           </button>
-          <button type="button" className="btn btn-sm" onClick={() => setDocsOpen(true)} title="Scripting Documentation">
-            <BookOpen size={13} color="var(--cyan)" /> Docs
-          </button>
           <strong style={{ fontSize: '1.05rem' }}>{scenario.meta.name}</strong>
           {statusMsg && (
             <span style={{ fontSize: '0.8rem', color: 'var(--emerald)' }}>{statusMsg}</span>

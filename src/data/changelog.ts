@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.3.0';
+export const APP_VERSION = 'v1.3.1';
 
 export interface ChangelogEntry {
   version: string;
@@ -9,6 +9,15 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v1.3.1',
+    date: '2026-12-03',
+    type: 'fix',
+    title: 'Remove Duplicate Docs Button',
+    highlights: [
+      'Removed the duplicate Docs / Script Docs button from the File Manager and Studio headers.',
+    ],
+  },
   {
     version: 'v1.3.0',
     date: '2026-12-03',

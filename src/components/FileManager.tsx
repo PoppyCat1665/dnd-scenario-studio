@@ -73,9 +73,6 @@ export const FileManager: React.FC<FileManagerProps> = ({
             <button type="button" className="btn btn-sm" onClick={onOpenDocs} title="Scripting Documentation">
               <BookOpen size={13} color="var(--cyan)" /> Docs
             </button>
-            <button type="button" className="btn btn-sm" onClick={onOpenDocs} title="Scripting Documentation">
-              <BookOpen size={13} color="var(--cyan)" /> Script Docs
-            </button>
           </div>
           <h1 style={{ margin: '0 0 6px 0', fontSize: '1.55rem' }}>Your Tabletop Scenarios</h1>
           <div style={{ fontSize: '0.9rem', color: 'var(--muted)' }}>
