@@ -159,6 +159,17 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     kind: SkillAttackType;
     phase: 'lunge' | 'impact' | 'return';
   } | null>(null);
+  const [enemyAiPreview, setEnemyAiPreview] = useState<{
+    skillId: string;
+    targetId: string;
+    step: 'start' | 'moving' | 'clicking';
+    cursorX: number;
+    cursorY: number;
+  } | null>(null);
+  const [floatingPopups, setFloatingPopups] = useState<
+    Array<{ id: string; targetId: string; text: string; color: string }>
+  >([]);
+  const skillGridRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const [viewportSize, setViewportSize] = useState({ w: 1280, h: 720 });
   const [ambushPrompt, setAmbushPrompt] = useState<{
@@ -437,43 +448,134 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     }, 220);
   };
 
-  // Auto-AI for Enemy Turns
+  const spawnPopupsFromDiff = (before: CombatantState[], after: CombatantState[]) => {
+    const nextPopups: Array<{ id: string; targetId: string; text: string; color: string }> = [];
+    for (const a of after) {
+      const b = before.find((x) => x.instanceId === a.instanceId);
+      if (!b) continue;
+      const hpDiff = a.currentHp - b.currentHp;
+      const shdDiff = a.shield - b.shield;
+      if (hpDiff < 0) {
+        nextPopups.push({
+          id: `pop_${a.instanceId}_hp_${Date.now()}_${Math.random()}`,
+          targetId: a.instanceId,
+          text: `${hpDiff} HP`,
+          color: '#fca5a5',
+        });
+      } else if (hpDiff > 0) {
+        nextPopups.push({
+          id: `pop_${a.instanceId}_heal_${Date.now()}_${Math.random()}`,
+          targetId: a.instanceId,
+          text: `+${hpDiff} HP`,
+          color: '#86efac',
+        });
+      }
+      if (shdDiff > 0) {
+        nextPopups.push({
+          id: `pop_${a.instanceId}_shd_${Date.now()}_${Math.random()}`,
+          targetId: a.instanceId,
+          text: `+${shdDiff} SHD`,
+          color: '#7dd3fc',
+        });
+      }
+    }
+    if (nextPopups.length > 0) {
+      setFloatingPopups((prev) => [...prev, ...nextPopups]);
+      setTimeout(() => {
+        const ids = new Set(nextPopups.map((p) => p.id));
+        setFloatingPopups((prev) => prev.filter((p) => !ids.has(p.id)));
+      }, 950);
+    }
+  };
+
+  const isBusyAnimating = Boolean(battleAnim);
+
+  // Auto-AI for Enemy Turns (with fake player-like cursor clicking the skill button)
   useEffect(() => {
-    if (!inCombat || !activeActor || activeActor.kind !== 'enemy' || activeActor.currentHp <= 0 || battleAnim) {
+    if (!inCombat || !activeActor || activeActor.kind !== 'enemy' || activeActor.currentHp <= 0 || isBusyAnimating) {
       return;
     }
 
-    const timer = setTimeout(() => {
-      const aliveHeroes = combatants.filter((c) => c.kind === 'character' && c.currentHp > 0);
-      if (aliveHeroes.length === 0 || activeActor.skills.length === 0) return;
+    const aliveHeroes = combatants.filter((c) => c.kind === 'character' && c.currentHp > 0);
+    if (aliveHeroes.length === 0) return;
 
-      const lowAlly = combatants.find(
-        (c) => c.kind === 'enemy' && c.currentHp > 0 && c.currentHp < c.maxHp * 0.5
-      );
-      const healSkill = activeActor.skills.find((s) =>
-        s.blocks.some((b) => b.type === 'heal')
-      );
-      const chosenSkill =
-        lowAlly && healSkill
-          ? healSkill
-          : activeActor.skills[Math.floor(Math.random() * activeActor.skills.length)];
+    // Fallback if an enemy has no skills defined
+    if (activeActor.skills.length === 0) {
+      const t = setTimeout(() => {
+        setBanner(`${activeActor.name} hesitates and passes the turn.`);
+        runLifecycleAndAdvance(activeActor, combatants, globalVars);
+      }, 450);
+      return () => clearTimeout(t);
+    }
 
-      const target = aliveHeroes[Math.floor(Math.random() * aliveHeroes.length)];
-      const atkType: SkillAttackType =
-        chosenSkill.attackType ??
-        (chosenSkill.target === 'single_enemy' || chosenSkill.target === 'all_enemies' ? 'melee' : 'support');
+    const lowAlly = combatants.find(
+      (c) => c.kind === 'enemy' && c.currentHp > 0 && c.currentHp < c.maxHp * 0.5
+    );
+    const healSkill = activeActor.skills.find((s) =>
+      s.blocks.some((b) => b.type === 'heal')
+    );
+    const affordableSkills = activeActor.skills.filter(
+      (s) => (activeActor.currentSp ?? 100) >= (s.spCost ?? 0)
+    );
+    const pool = affordableSkills.length > 0 ? affordableSkills : activeActor.skills;
+    const chosenSkill =
+      lowAlly && healSkill && pool.includes(healSkill)
+        ? healSkill
+        : pool[Math.floor(Math.random() * pool.length)];
 
+    const target = aliveHeroes[Math.floor(Math.random() * aliveHeroes.length)];
+    const atkType: SkillAttackType =
+      chosenSkill.attackType ??
+      (chosenSkill.target === 'single_enemy' || chosenSkill.target === 'all_enemies' ? 'melee' : 'support');
+
+    setBanner(`${activeActor.name} is choosing an action...`);
+    setEnemyAiPreview({
+      skillId: chosenSkill.id,
+      targetId: target.instanceId,
+      step: 'start',
+      cursorX: 24,
+      cursorY: -22,
+    });
+
+    const tMove = setTimeout(() => {
+      const grid = skillGridRef.current;
+      const btn = grid?.querySelector(`[data-skill-id="${chosenSkill.id}"]`) as HTMLElement | null;
+      const cx = btn ? btn.offsetLeft + btn.offsetWidth * 0.6 : 90;
+      const cy = btn ? btn.offsetTop + btn.offsetHeight * 0.55 : 24;
+      setEnemyAiPreview({
+        skillId: chosenSkill.id,
+        targetId: target.instanceId,
+        step: 'moving',
+        cursorX: cx,
+        cursorY: cy,
+      });
+    }, 120);
+
+    const tClick = setTimeout(() => {
+      setEnemyAiPreview((prev) => (prev ? { ...prev, step: 'clicking' } : null));
+    }, 600);
+
+    const tExecute = setTimeout(() => {
+      setEnemyAiPreview(null);
+      const cost = chosenSkill.spCost ?? 0;
       playSkillAnimation(activeActor.instanceId, target.instanceId, atkType, () => {
+        const withSpSpent = combatants.map((c) =>
+          c.instanceId === activeActor.instanceId
+            ? { ...c, currentSp: Math.max(0, (c.currentSp ?? 100) - cost) }
+            : c
+        );
         const res = executeEffectBlocks(
           chosenSkill.blocks,
           activeActor.instanceId,
           target.instanceId,
-          combatants,
+          withSpSpent,
           Math.random,
           globalVars,
           inventory
         );
-
+        spawnPopupsFromDiff(combatants, res.updatedCombatants);
+        const summary = res.logs[0] ?? 'Executed.';
+        setBanner(`${activeActor.name} used "${chosenSkill.name}" → ${summary}`);
         onLog({
           category: 'auto_skill',
           title: `[Enemy] ${activeActor.name} used "${chosenSkill.name}"`,
@@ -481,11 +583,15 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
         });
         runLifecycleAndAdvance(activeActor, res.updatedCombatants, res.updatedGlobalVars);
       });
-    }, 450);
+    }, 860);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(tMove);
+      clearTimeout(tClick);
+      clearTimeout(tExecute);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inCombat, turnIndex, activeActor?.instanceId]);
+  }, [inCombat, turnIndex, activeActor?.instanceId, isBusyAnimating]);
 
   const handleHeroSkill = (skill: Skill) => {
     if (!activeActor || activeActor.kind !== 'character' || battleAnim) return;
@@ -517,6 +623,9 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
         globalVars,
         inventory
       );
+      spawnPopupsFromDiff(combatants, res.updatedCombatants);
+      const summary = res.logs[0] ?? 'Executed.';
+      setBanner(`${activeActor.name} used "${skill.name}" → ${summary}`);
       onLog({
         category: 'auto_skill',
         title: `${activeActor.name} used "${skill.name}"`,
@@ -1437,6 +1546,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                     {/* Blue Hero Circle + Active Turn Ring */}
                     <div
                       style={{
+                        position: 'relative',
                         width: 68,
                         height: 68,
                         borderRadius: '50%',
@@ -1449,6 +1559,8 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                         fontSize: '0.88rem',
                         boxShadow: isTurn
                           ? '0 0 0 6px #0f172a, 0 0 0 11px #facc15, 0 0 24px rgba(250, 204, 21, 0.7)'
+                          : enemyAiPreview?.targetId === h.instanceId
+                          ? '0 0 0 4px #ef4444, 0 0 20px rgba(239, 68, 68, 0.75)'
                           : isHit
                           ? '0 0 22px #ef4444'
                           : '0 6px 18px rgba(0,0,0,0.55)',
@@ -1456,6 +1568,27 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                       }}
                     >
                       {h.name.slice(0, 5)}
+                      {floatingPopups
+                        .filter((p) => p.targetId === h.instanceId)
+                        .map((p, pidx) => (
+                          <span
+                            key={p.id}
+                            style={{
+                              position: 'absolute',
+                              top: -22 - pidx * 18,
+                              left: '50%',
+                              transform: 'translateX(-50%)',
+                              color: p.color,
+                              fontWeight: 900,
+                              fontSize: '0.9rem',
+                              textShadow: '0 2px 6px rgba(0,0,0,0.9)',
+                              whiteSpace: 'nowrap',
+                              pointerEvents: 'none',
+                            }}
+                          >
+                            {p.text}
+                          </span>
+                        ))}
                     </div>
                   </div>
                 );
@@ -1519,6 +1652,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                     {/* Red Enemy Circle */}
                     <div
                       style={{
+                        position: 'relative',
                         width: 72,
                         height: 72,
                         borderRadius: '50%',
@@ -1540,6 +1674,27 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                       }}
                     >
                       {c.name.slice(0, 6)}
+                      {floatingPopups
+                        .filter((p) => p.targetId === c.instanceId)
+                        .map((p, pidx) => (
+                          <span
+                            key={p.id}
+                            style={{
+                              position: 'absolute',
+                              top: -22 - pidx * 18,
+                              left: '50%',
+                              transform: 'translateX(-50%)',
+                              color: p.color,
+                              fontWeight: 900,
+                              fontSize: '0.9rem',
+                              textShadow: '0 2px 6px rgba(0,0,0,0.9)',
+                              whiteSpace: 'nowrap',
+                              pointerEvents: 'none',
+                            }}
+                          >
+                            {p.text}
+                          </span>
+                        ))}
                     </div>
 
                     {/* HP / Mana Bars to the right of enemy token */}
@@ -1737,8 +1892,102 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                   )}
                 </>
               ) : (
-                <div style={{ padding: 14, textAlign: 'center', color: 'var(--gold)', fontWeight: 700 }}>
-                  {activeActor?.name} is acting...
+                <div style={{ position: 'relative' }}>
+                  <div style={{ fontSize: '0.76rem', color: '#e9d5ff', marginBottom: 8, fontWeight: 700 }}>
+                    {activeActor?.name} is selecting a skill...
+                  </div>
+                  <div
+                    ref={skillGridRef}
+                    style={{
+                      position: 'relative',
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+                      gap: 8,
+                    }}
+                  >
+                    {(activeActor?.skills ?? []).map((skill) => {
+                      const isPicked = enemyAiPreview?.skillId === skill.id;
+                      const isClicking = isPicked && enemyAiPreview?.step === 'clicking';
+                      const cost = skill.spCost ?? 0;
+                      const atkType =
+                        skill.attackType ??
+                        (skill.target === 'single_enemy' || skill.target === 'all_enemies' ? 'melee' : 'support');
+                      return (
+                        <div
+                          key={skill.id}
+                          data-skill-id={skill.id}
+                          style={{
+                            textAlign: 'left',
+                            padding: '8px 10px',
+                            borderRadius: 8,
+                            border: `1px solid ${isPicked ? '#facc15' : 'var(--border)'}`,
+                            background: isClicking
+                              ? 'rgba(220, 38, 38, 0.35)'
+                              : isPicked
+                              ? 'rgba(250, 204, 21, 0.14)'
+                              : 'var(--surface-2)',
+                            transform: isClicking ? 'scale(0.96)' : 'scale(1)',
+                            transition: 'all 0.14s ease',
+                            color: 'var(--text)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 3,
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                            <strong style={{ fontSize: '0.84rem' }}>{skill.name}</strong>
+                            <div style={{ display: 'flex', gap: 4 }}>
+                              <span className="badge badge-purple" style={{ fontSize: '0.65rem' }}>{atkType}</span>
+                              {cost > 0 && <span className="badge badge-cyan" style={{ fontSize: '0.65rem' }}>{cost} SP</span>}
+                            </div>
+                          </div>
+                          <div style={{ fontSize: '0.72rem', color: 'var(--gold)' }}>{summarizeOutcomeRange(skill.blocks)}</div>
+                        </div>
+                      );
+                    })}
+
+                    {/* Animated Fake Mouse Cursor for Enemy AI */}
+                    {enemyAiPreview && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          left: enemyAiPreview.cursorX,
+                          top: enemyAiPreview.cursorY,
+                          transform:
+                            enemyAiPreview.step === 'clicking'
+                              ? 'translate(-2px, -2px) scale(0.82)'
+                              : 'translate(-2px, -2px) scale(1)',
+                          transition: 'left 0.42s cubic-bezier(0.22, 1, 0.36, 1), top 0.42s cubic-bezier(0.22, 1, 0.36, 1), transform 0.12s ease',
+                          pointerEvents: 'none',
+                          zIndex: 40,
+                        }}
+                      >
+                        {enemyAiPreview.step === 'clicking' && (
+                          <span
+                            style={{
+                              position: 'absolute',
+                              left: -10,
+                              top: -10,
+                              width: 24,
+                              height: 24,
+                              borderRadius: '50%',
+                              border: '2px solid #facc15',
+                              boxShadow: '0 0 12px #facc15',
+                            }}
+                          />
+                        )}
+                        <svg width="24" height="24" viewBox="0 0 24 24" style={{ filter: 'drop-shadow(0 3px 5px rgba(0,0,0,0.85))' }}>
+                          <path
+                            d="M4 2 L4 19 L9 14.5 L12.5 21.5 L15 20.2 L11.5 13.2 L18 13 Z"
+                            fill="#ffffff"
+                            stroke="#0f172a"
+                            strokeWidth="1.5"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
             </div>

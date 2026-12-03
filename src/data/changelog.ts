@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.0.0';
+export const APP_VERSION = 'v2.0.1';
 
 export interface ChangelogEntry {
   version: string;
@@ -9,6 +9,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.0.1',
+    date: '2026-12-03',
+    type: 'fix',
+    title: 'Fix Enemy Turn Freeze & Visual Enemy AI',
+    highlights: [
+      'Fixed an animation timing bug where enemies could get stuck on "is acting..." after a player attack.',
+      'Enemy turns now display the enemy skill bar with an animated cursor that glides to and clicks the chosen skill, highlights the target hero, and shows floating HP/Shield popups.',
+    ],
+  },
   {
     version: 'v2.0.0',
     date: '2026-12-03',
