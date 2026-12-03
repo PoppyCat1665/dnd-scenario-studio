@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   Blocks,
+  BookOpen,
   Code2,
   GitBranch,
   Play,
@@ -10,6 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { NodeGraphModal } from './NodeGraphModal';
+import { ScriptingDocsModal } from './ScriptingDocsModal';
 import type {
   CombatantState,
   CompareOp,
@@ -832,6 +834,7 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
 }) => {
   const [mode, setMode] = useState<'blocks' | 'script'>('blocks');
   const [graphOpen, setGraphOpen] = useState(false);
+  const [docsOpen, setDocsOpen] = useState(false);
   const [scriptText, setScriptText] = useState(() => blocksToScript(blocks));
   const [errors, setErrors] = useState<string[]>([]);
   const [testOutput, setTestOutput] = useState<string[] | null>(null);
@@ -976,8 +979,13 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
           <button type="button" className="btn btn-sm" onClick={runDryTest}>
             <Play size={13} /> Test
           </button>
+          <button type="button" className="btn btn-sm" onClick={() => setDocsOpen(true)} title="Scripting Documentation">
+            <BookOpen size={13} color="var(--cyan)" /> Docs
+          </button>
         </div>
       </div>
+
+      {docsOpen && <ScriptingDocsModal onClose={() => setDocsOpen(false)} />}
 
       {graphOpen && (
         <NodeGraphModal

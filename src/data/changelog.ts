@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.0.0';
+export const APP_VERSION = 'v1.1.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -9,6 +9,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v1.1.0',
+    date: '2026-12-03',
+    type: 'mini',
+    title: 'Scripting Documentation Modal',
+    highlights: [
+      'Added a dedicated "Docs" button in the File Manager, Studio header, and Script Builder.',
+      'Includes full Python-style reference for dmg/heal/shield formulas, if/elif/else, Limbus-style stacks, item checks, and weighted coin flips.',
+    ],
+  },
   {
     version: 'v1.0.0',
     date: '2026-12-03',

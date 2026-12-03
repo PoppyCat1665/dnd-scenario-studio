@@ -20,6 +20,7 @@ import { STARTER_SCENARIO } from './data/starterScenario';
 import { APP_VERSION } from './data/changelog';
 import { exportScenarioZip, importScenarioFolder, importScenarioZip } from './engine/scenarioIO';
 import { ChangelogModal } from './components/ChangelogModal';
+import { DocsModal } from './components/DocsModal';
 import { FileManager } from './components/FileManager';
 import { PlayAdventure } from './components/PlayAdventure';
 import { PlayerWindow } from './components/PlayerWindow';
@@ -128,6 +129,8 @@ export function App() {
   const [view, setView] = useState<'home' | 'studio'>('home');
   const [advancedMode, setAdvancedMode] = useState<boolean>(true);
   const [changelogOpen, setChangelogOpen] = useState<boolean>(false);
+  const [docsOpen, setDocsOpen] = useState<boolean>(false);
+  const [docsOpen, setDocsOpen] = useState<boolean>(false);
   const [tab, setTab] = useState<ActiveTab>('map');
   const [logs, setLogs] = useState<SessionLogEntry[]>([]);
   const [partyGold, setPartyGold] = useState(25);
@@ -318,8 +321,10 @@ export function App() {
           onExportZip={(scn) => exportScenarioZip(scn)}
           onDelete={handleDeleteScenario}
           onOpenChangelog={() => setChangelogOpen(true)}
+          onOpenDocs={() => setDocsOpen(true)}
         />
         {changelogOpen && <ChangelogModal onClose={() => setChangelogOpen(false)} />}
+        {docsOpen && <DocsModal onClose={() => setDocsOpen(false)} />}
       </div>
     );
   }
@@ -334,6 +339,12 @@ export function App() {
           <span className="badge badge-gold">D&amp;D Scenario Studio</span>
           <button type="button" className="btn btn-sm" onClick={() => setChangelogOpen(true)} title="Update Log">
             <History size={13} color="var(--gold)" /> {APP_VERSION}
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => setDocsOpen(true)} title="Scripting Documentation">
+            <BookOpen size={13} color="var(--cyan)" /> Docs
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => setDocsOpen(true)} title="Scripting Documentation">
+            <BookOpen size={13} color="var(--cyan)" /> Docs
           </button>
           <strong style={{ fontSize: '1.05rem' }}>{scenario.meta.name}</strong>
           {statusMsg && (
@@ -552,6 +563,7 @@ export function App() {
         <DiceTray logs={logs} rules={scenario.rules} onLog={addLog} onClearLogs={() => setLogs([])} />
       </div>
       {changelogOpen && <ChangelogModal onClose={() => setChangelogOpen(false)} />}
+      {docsOpen && <ScriptingDocsModal onClose={() => setDocsOpen(false)} />}
     </div>
   );
 }

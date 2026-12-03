@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import {
+  BookOpen,
   CopyPlus,
   Download,
   FilePlus2,
@@ -26,6 +27,7 @@ interface FileManagerProps {
   onExportZip: (scenario: Scenario) => void;
   onDelete: (id: string) => void;
   onOpenChangelog: () => void;
+  onOpenDocs: () => void;
 }
 
 export const FileManager: React.FC<FileManagerProps> = ({
@@ -40,6 +42,7 @@ export const FileManager: React.FC<FileManagerProps> = ({
   onExportZip,
   onDelete,
   onOpenChangelog,
+  onOpenDocs,
 }) => {
   const zipRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
@@ -66,6 +69,12 @@ export const FileManager: React.FC<FileManagerProps> = ({
             <span className="badge badge-purple">Scenario File Manager</span>
             <button type="button" className="btn btn-sm" onClick={onOpenChangelog} title="View Update Log">
               <History size={13} color="var(--gold)" /> {APP_VERSION}
+            </button>
+            <button type="button" className="btn btn-sm" onClick={onOpenDocs} title="Scripting Documentation">
+              <BookOpen size={13} color="var(--cyan)" /> Docs
+            </button>
+            <button type="button" className="btn btn-sm" onClick={onOpenDocs} title="Scripting Documentation">
+              <BookOpen size={13} color="var(--cyan)" /> Script Docs
             </button>
           </div>
           <h1 style={{ margin: '0 0 6px 0', fontSize: '1.55rem' }}>Your Tabletop Scenarios</h1>
