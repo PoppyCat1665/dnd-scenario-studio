@@ -286,6 +286,14 @@ export const NodeGraphModal: React.FC<NodeGraphModalProps> = ({
   const [edges, setEdges] = useState<GraphEdge[]>(initial.edges);
   const [dragging, setDragging] = useState<{ id: string; ox: number; oy: number } | null>(null);
   const [pendingWire, setPendingWire] = useState<{ nodeId: string; port: GraphEdge['fromPort'] } | null>(null);
+  const [dragWire, setDragWire] = useState<{
+    nodeId: string;
+    port: GraphEdge['fromPort'];
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+  } | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
 
   const addNode = (kind: GraphNode['kind']) => {
@@ -343,21 +351,38 @@ export const NodeGraphModal: React.FC<NodeGraphModalProps> = ({
     setEdges((prev) => prev.filter((e) => e.fromNode !== id && e.toNode !== id));
   };
 
+  const connectWire = (fromNode: string, fromPort: GraphEdge['fromPort'], targetNodeId: string) => {
+    if (fromNode === targetNodeId) return;
+    setEdges((prev) => [
+      ...prev.filter((e) => !(e.fromNode === fromNode && e.fromPort === fromPort)),
+      {
+        id: `e_${fromNode}_${fromPort}_${targetNodeId}`,
+        fromNode,
+        fromPort,
+        toNode: targetNodeId,
+      },
+    ]);
+  };
+
   const connectTo = (targetNodeId: string) => {
+    if (dragWire) {
+      connectWire(dragWire.nodeId, dragWire.port, targetNodeId);
+      setDragWire(null);
+      setPendingWire(null);
+      return;
+    }
     if (!pendingWire || pendingWire.nodeId === targetNodeId) {
       setPendingWire(null);
       return;
     }
-    setEdges((prev) => [
-      ...prev.filter((e) => !(e.fromNode === pendingWire.nodeId && e.fromPort === pendingWire.port)),
-      {
-        id: `e_${pendingWire.nodeId}_${pendingWire.port}_${targetNodeId}`,
-        fromNode: pendingWire.nodeId,
-        fromPort: pendingWire.port,
-        toNode: targetNodeId,
-      },
-    ]);
+    connectWire(pendingWire.nodeId, pendingWire.port, targetNodeId);
     setPendingWire(null);
+  };
+
+  const startDragWire = (node: GraphNode, port: GraphEdge['fromPort']) => {
+    const p = getPortXY(node, port);
+    setPendingWire({ nodeId: node.id, port });
+    setDragWire({ nodeId: node.id, port, x1: p.x, y1: p.y, x2: p.x, y2: p.y });
   };
 
   const getPortXY = (node: GraphNode, port: GraphEdge['fromPort'] | 'in'): { x: number; y: number } => {
@@ -452,14 +477,24 @@ export const NodeGraphModal: React.FC<NodeGraphModalProps> = ({
       <div
         ref={canvasRef}
         onMouseMove={(e) => {
-          if (!dragging || !canvasRef.current) return;
+          if (!canvasRef.current) return;
           const rect = canvasRef.current.getBoundingClientRect();
-          updateNode(dragging.id, {
-            x: Math.max(10, e.clientX - rect.left - dragging.ox),
-            y: Math.max(10, e.clientY - rect.top - dragging.oy),
-          });
+          const cx = e.clientX - rect.left + canvasRef.current.scrollLeft;
+          const cy = e.clientY - rect.top + canvasRef.current.scrollTop;
+          if (dragging) {
+            updateNode(dragging.id, {
+              x: Math.max(10, cx - dragging.ox),
+              y: Math.max(10, cy - dragging.oy),
+            });
+          }
+          if (dragWire) {
+            setDragWire((prev) => (prev ? { ...prev, x2: cx, y2: cy } : null));
+          }
         }}
-        onMouseUp={() => setDragging(null)}
+        onMouseUp={() => {
+          setDragging(null);
+          setDragWire(null);
+        }}
         style={{
           flex: 1,
           position: 'relative',
@@ -506,6 +541,19 @@ export const NodeGraphModal: React.FC<NodeGraphModalProps> = ({
               />
             );
           })}
+          {dragWire && (() => {
+            const dx = Math.max(60, Math.abs(dragWire.x2 - dragWire.x1) * 0.5);
+            const d = `M ${dragWire.x1} ${dragWire.y1} C ${dragWire.x1 + dx} ${dragWire.y1}, ${dragWire.x2 - dx} ${dragWire.y2}, ${dragWire.x2} ${dragWire.y2}`;
+            return (
+              <path
+                d={d}
+                fill="none"
+                stroke="#eab308"
+                strokeWidth={2.5}
+                strokeDasharray="6 4"
+              />
+            );
+          })()}
         </svg>
 
         {/* Nodes */}
@@ -559,11 +607,15 @@ export const NodeGraphModal: React.FC<NodeGraphModalProps> = ({
                 {node.kind !== 'start' && (
                   <button
                     type="button"
+                    onMouseUp={(e) => {
+                      e.stopPropagation();
+                      connectTo(node.id);
+                    }}
                     onClick={(e) => {
                       e.stopPropagation();
                       connectTo(node.id);
                     }}
-                    title="Input Pin"
+                    title="Input Pin (Drop wire here)"
                     style={{
                       width: 12,
                       height: 12,
@@ -593,7 +645,7 @@ export const NodeGraphModal: React.FC<NodeGraphModalProps> = ({
               {node.kind === 'start' && (
                 <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 6 }}>
                   <span>Next</span>
-                  <PortButton active={pendingWire?.nodeId === node.id} onClick={() => setPendingWire({ nodeId: node.id, port: 'next' })} />
+                  <PortButton active={pendingWire?.nodeId === node.id} onDragStart={() => startDragWire(node, 'next')} onClick={() => setPendingWire({ nodeId: node.id, port: 'next' })} />
                 </div>
               )}
 
@@ -601,16 +653,16 @@ export const NodeGraphModal: React.FC<NodeGraphModalProps> = ({
                 <>
                   <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 6 }}>
                     <span style={{ color: '#6ee7b7' }}>Yes</span>
-                    <PortButton color="#10b981" active={pendingWire?.nodeId === node.id && pendingWire.port === 'yes'} onClick={() => setPendingWire({ nodeId: node.id, port: 'yes' })} />
+                    <PortButton color="#10b981" active={pendingWire?.nodeId === node.id && pendingWire.port === 'yes'} onDragStart={() => startDragWire(node, 'yes')} onClick={() => setPendingWire({ nodeId: node.id, port: 'yes' })} />
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 6 }}>
                     <span style={{ color: '#fdba74' }}>No</span>
-                    <PortButton color="#f97316" active={pendingWire?.nodeId === node.id && pendingWire.port === 'no'} onClick={() => setPendingWire({ nodeId: node.id, port: 'no' })} />
+                    <PortButton color="#f97316" active={pendingWire?.nodeId === node.id && pendingWire.port === 'no'} onDragStart={() => startDragWire(node, 'no')} onClick={() => setPendingWire({ nodeId: node.id, port: 'no' })} />
                   </div>
                   <input
                     value={node.conditionText ?? ''}
                     onChange={(e) => updateNode(node.id, { conditionText: e.target.value })}
-                    placeholder='has_item "Key" >= 1'
+                    placeholder='has_item("Key", 1)'
                     style={{ width: '100%', fontSize: '0.74rem' }}
                   />
                 </>
@@ -620,11 +672,11 @@ export const NodeGraphModal: React.FC<NodeGraphModalProps> = ({
                 <>
                   <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 6 }}>
                     <span style={{ color: '#6ee7b7' }}>Heads</span>
-                    <PortButton color="#10b981" active={pendingWire?.nodeId === node.id && pendingWire.port === 'heads'} onClick={() => setPendingWire({ nodeId: node.id, port: 'heads' })} />
+                    <PortButton color="#10b981" active={pendingWire?.nodeId === node.id && pendingWire.port === 'heads'} onDragStart={() => startDragWire(node, 'heads')} onClick={() => setPendingWire({ nodeId: node.id, port: 'heads' })} />
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 6 }}>
                     <span style={{ color: '#fdba74' }}>Tails</span>
-                    <PortButton color="#f97316" active={pendingWire?.nodeId === node.id && pendingWire.port === 'tails'} onClick={() => setPendingWire({ nodeId: node.id, port: 'tails' })} />
+                    <PortButton color="#f97316" active={pendingWire?.nodeId === node.id && pendingWire.port === 'tails'} onDragStart={() => startDragWire(node, 'tails')} onClick={() => setPendingWire({ nodeId: node.id, port: 'tails' })} />
                   </div>
                   <input
                     type="number"
@@ -656,7 +708,7 @@ export const NodeGraphModal: React.FC<NodeGraphModalProps> = ({
                       placeholder="6..10 or Burn * 10"
                       style={{ width: 155 }}
                     />
-                    <PortButton active={pendingWire?.nodeId === node.id} onClick={() => setPendingWire({ nodeId: node.id, port: 'next' })} />
+                    <PortButton active={pendingWire?.nodeId === node.id} onDragStart={() => startDragWire(node, 'next')} onClick={() => setPendingWire({ nodeId: node.id, port: 'next' })} />
                   </div>
                 </>
               )}
@@ -678,7 +730,7 @@ export const NodeGraphModal: React.FC<NodeGraphModalProps> = ({
                       value={node.quantity ?? 1}
                       onChange={(e) => updateNode(node.id, { quantity: Number(e.target.value) })}
                     />
-                    <PortButton active={pendingWire?.nodeId === node.id} onClick={() => setPendingWire({ nodeId: node.id, port: 'next' })} />
+                    <PortButton active={pendingWire?.nodeId === node.id} onDragStart={() => startDragWire(node, 'next')} onClick={() => setPendingWire({ nodeId: node.id, port: 'next' })} />
                   </div>
                   <input
                     value={node.itemName ?? ''}
@@ -696,7 +748,7 @@ export const NodeGraphModal: React.FC<NodeGraphModalProps> = ({
                     placeholder="Say a line..."
                     style={{ width: 165 }}
                   />
-                  <PortButton active={pendingWire?.nodeId === node.id} onClick={() => setPendingWire({ nodeId: node.id, port: 'next' })} />
+                  <PortButton active={pendingWire?.nodeId === node.id} onDragStart={() => startDragWire(node, 'next')} onClick={() => setPendingWire({ nodeId: node.id, port: 'next' })} />
                 </div>
               )}
 
@@ -707,7 +759,7 @@ export const NodeGraphModal: React.FC<NodeGraphModalProps> = ({
                     onChange={(e) => updateNode(node.id, { varName: e.target.value })}
                     style={{ width: 155 }}
                   />
-                  <PortButton active={pendingWire?.nodeId === node.id} onClick={() => setPendingWire({ nodeId: node.id, port: 'next' })} />
+                  <PortButton active={pendingWire?.nodeId === node.id} onDragStart={() => startDragWire(node, 'next')} onClick={() => setPendingWire({ nodeId: node.id, port: 'next' })} />
                 </div>
               )}
             </div>
@@ -718,25 +770,30 @@ export const NodeGraphModal: React.FC<NodeGraphModalProps> = ({
   );
 };
 
-const PortButton: React.FC<{ color?: string; active?: boolean; onClick: () => void }> = ({
-  color = '#fff',
-  active,
-  onClick,
-}) => (
+const PortButton: React.FC<{
+  color?: string;
+  active?: boolean;
+  onDragStart?: () => void;
+  onClick: () => void;
+}> = ({ color = '#fff', active, onDragStart, onClick }) => (
   <button
     type="button"
+    onMouseDown={(e) => {
+      e.stopPropagation();
+      onDragStart?.();
+    }}
     onClick={(e) => {
       e.stopPropagation();
       onClick();
     }}
-    title="Output Pin"
+    title="Drag or click to connect wire"
     style={{
       width: 12,
       height: 12,
       borderRadius: '50%',
       border: `2px solid ${color}`,
       background: active ? '#eab308' : '#0d1117',
-      cursor: 'pointer',
+      cursor: 'crosshair',
       padding: 0,
     }}
   />

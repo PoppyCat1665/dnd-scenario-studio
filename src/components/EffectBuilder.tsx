@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -34,7 +34,35 @@ interface EffectBuilderProps {
   onChange: (blocks: EffectBlock[]) => void;
   title?: string;
   advancedMode?: boolean;
+  varNames?: string[];
+  itemNames?: string[];
 }
+
+interface AutocompleteItem {
+  label: string;
+  insert: string;
+  detail: string;
+}
+
+const BASE_PY_SUGGESTIONS: AutocompleteItem[] = [
+  { label: 'has_item("...", 1)', insert: 'has_item("Sunstone Shard", 1)', detail: 'Check if party has item >= qty' },
+  { label: 'deal(min..max, target)', insert: 'deal(6..10, target)', detail: 'Deal predetermined range damage' },
+  { label: 'deal("formula", target)', insert: 'deal("Burn * 10", target)', detail: 'Deal formula-based damage' },
+  { label: 'heal(min..max, self)', insert: 'heal(5..9, self)', detail: 'Heal HP within range' },
+  { label: 'shield(min..max, self)', insert: 'shield(4..7, self)', detail: 'Grant temporary shield' },
+  { label: 'buff("ac", +2, 2, self)', insert: 'buff("ac", +2, 2, self)', detail: 'Temporary stat/AC buff' },
+  { label: 'give_item("...", 1)', insert: 'give_item("Crimson Vitality Vial", 1)', detail: 'Give item to party bag' },
+  { label: 'take_item("...", 1)', insert: 'take_item("Sunstone Shard", 1)', detail: 'Take item from party bag' },
+  { label: 'add_stack("Burn", 3, 2, target)', insert: 'add_stack("Burn", 3, 2, target)', detail: 'Add Potency & Count stack' },
+  { label: 'add_var("global", "Doom", 1)', insert: 'add_var("global", "Doom", 1)', detail: 'Modify global or local variable' },
+  { label: 'deal_var("local", "Burn", "potency", target)', insert: 'deal_var("local", "Burn", "potency", target)', detail: 'Deal damage equal to variable' },
+  { label: 'flip_coins(N, "50 + Sanity * 2"):', insert: 'flip_coins(2, "50 + Sanity * 2"):\n  if_heads:\n    deal(5..8, target)\n  if_tails:\n    log("Tails!")', detail: 'Weighted multi-coin flip' },
+  { label: 'if <condition>:', insert: 'if target.hp < 50%:\n  ', detail: 'Conditional branch' },
+  { label: 'elif <condition>:', insert: 'elif has_item("Key", 1):\n  ', detail: 'Else-if branch' },
+  { label: 'else:', insert: 'else:\n  ', detail: 'Fallback branch' },
+  { label: 'for _ in range(2):', insert: 'for _ in range(2):\n  ', detail: 'Repeat N times' },
+  { label: 'log("...")', insert: 'log("Effect triggered!")', detail: 'Log narrative message' },
+];
 
 function makeDefaultBlock(type: EffectBlock['type']): EffectBlock {
   switch (type) {
@@ -790,12 +818,56 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
   onChange,
   title,
   advancedMode = true,
+  varNames = [],
+  itemNames = [],
 }) => {
   const [mode, setMode] = useState<'blocks' | 'script'>('blocks');
   const [graphOpen, setGraphOpen] = useState(false);
   const [scriptText, setScriptText] = useState(() => blocksToScript(blocks));
   const [errors, setErrors] = useState<string[]>([]);
   const [testOutput, setTestOutput] = useState<string[] | null>(null);
+  const [acPrefix, setAcPrefix] = useState('');
+  const [acIndex, setAcIndex] = useState(0);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const allSuggestions = useMemo<AutocompleteItem[]>(() => {
+    const varItems: AutocompleteItem[] = varNames.flatMap((v) => [
+      { label: `target.${v}.potency`, insert: `target.${v}.potency`, detail: `Variable "${v}" potency` },
+      { label: `target.${v}.count`, insert: `target.${v}.count`, detail: `Variable "${v}" count` },
+      { label: `global.${v}.value`, insert: `global.${v}.value`, detail: `Global "${v}" value` },
+    ]);
+    const itemSuggestions: AutocompleteItem[] = itemNames.flatMap((it) => [
+      { label: `has_item("${it}", 1)`, insert: `has_item("${it}", 1)`, detail: `Check "${it}" in bag` },
+      { label: `give_item("${it}", 1)`, insert: `give_item("${it}", 1)`, detail: `Give "${it}"` },
+      { label: `take_item("${it}", 1)`, insert: `take_item("${it}", 1)`, detail: `Take "${it}"` },
+    ]);
+    return [...BASE_PY_SUGGESTIONS, ...varItems, ...itemSuggestions];
+  }, [varNames, itemNames]);
+
+  const filteredSuggestions = useMemo(() => {
+    const q = acPrefix.trim().toLowerCase();
+    if (!q) return [];
+    return allSuggestions
+      .filter((s) => s.label.toLowerCase().includes(q) || s.insert.toLowerCase().includes(q))
+      .slice(0, 7);
+  }, [acPrefix, allSuggestions]);
+
+  const applySuggestion = (item: AutocompleteItem) => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const pos = el.selectionStart ?? scriptText.length;
+    const before = scriptText.slice(0, pos);
+    const after = scriptText.slice(pos);
+    const replacedBefore = before.replace(/[A-Za-z0-9_."]+$/, item.insert);
+    const nextVal = replacedBefore + after;
+    handleScriptChange(nextVal);
+    setAcPrefix('');
+    setAcIndex(0);
+    setTimeout(() => {
+      el.focus();
+      el.setSelectionRange(replacedBefore.length, replacedBefore.length);
+    }, 0);
+  };
 
   useEffect(() => {
     if (mode === 'blocks') {
@@ -914,16 +986,100 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
           )}
         </>
       ) : (
-        <div>
+        <div style={{ position: 'relative' }}>
           <textarea
+            ref={textareaRef}
             rows={7}
             style={{ width: '100%', fontFamily: 'ui-monospace, Consolas, monospace', fontSize: '0.84rem' }}
             value={scriptText}
-            onChange={(e) => handleScriptChange(e.target.value)}
-            placeholder={'deal 8..12 damage to target\ndeal (Burn * 10) damage to target\nif target.hp < 50% {\n  deal 4..6 damage to target\n}'}
+            onChange={(e) => {
+              const val = e.target.value;
+              handleScriptChange(val);
+              const pos = e.target.selectionStart ?? val.length;
+              const match = val.slice(0, pos).match(/([A-Za-z0-9_."]+)$/);
+              setAcPrefix(match ? match[1] : '');
+              setAcIndex(0);
+            }}
+            onKeyDown={(e) => {
+              if (filteredSuggestions.length > 0) {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setAcIndex((i) => (i + 1) % filteredSuggestions.length);
+                  return;
+                }
+                if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setAcIndex((i) => (i - 1 + filteredSuggestions.length) % filteredSuggestions.length);
+                  return;
+                }
+                if (e.key === 'Tab' || e.key === 'Enter') {
+                  e.preventDefault();
+                  applySuggestion(filteredSuggestions[acIndex] ?? filteredSuggestions[0]);
+                  return;
+                }
+                if (e.key === 'Escape') {
+                  setAcPrefix('');
+                  return;
+                }
+              }
+              if (e.key === 'Tab') {
+                e.preventDefault();
+                const el = e.currentTarget;
+                const pos = el.selectionStart ?? 0;
+                const nextVal = scriptText.slice(0, pos) + '  ' + scriptText.slice(el.selectionEnd ?? pos);
+                handleScriptChange(nextVal);
+                setTimeout(() => el.setSelectionRange(pos + 2, pos + 2), 0);
+              }
+            }}
+            placeholder={'# Python-style Script\nif has_item("Key", 1):\n  log("Unlocked!")\nelif target.hp < 50%:\n  deal("Burn * 10", target)\nelse:\n  deal(6..10, target)'}
           />
+
+          {filteredSuggestions.length > 0 && (
+            <div
+              style={{
+                position: 'absolute',
+                left: 8,
+                top: '100%',
+                zIndex: 40,
+                width: 'min(420px, 100%)',
+                background: '#1c2128',
+                border: '1px solid var(--gold)',
+                borderRadius: 8,
+                boxShadow: '0 10px 26px rgba(0,0,0,0.65)',
+                overflow: 'hidden',
+              }}
+            >
+              {filteredSuggestions.map((s, idx) => (
+                <button
+                  key={s.label}
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    applySuggestion(s);
+                  }}
+                  style={{
+                    width: '100%',
+                    textAlign: 'left',
+                    padding: '6px 10px',
+                    border: 'none',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    background: idx === acIndex ? 'var(--gold-soft)' : 'transparent',
+                    color: idx === acIndex ? 'var(--gold)' : 'var(--text)',
+                    fontSize: '0.78rem',
+                  }}
+                >
+                  <code style={{ fontWeight: 600 }}>{s.label}</code>
+                  <span style={{ color: 'var(--muted)', fontSize: '0.72rem' }}>{s.detail}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
           <div style={{ fontSize: '0.75rem', color: 'var(--muted)', marginTop: 4 }}>
-            Syntax: <code>deal 6..10 damage to target</code> | <code>deal (Burn * 10) damage to target</code> | <code>heal (Charge * 2) to self</code> | <code>add 3 potency 2 count of Burn to target</code> | <code>if target.Burn.count &gt; 0 &#123; ... &#125;</code>
+            Python syntax: <code>deal(6..10, target)</code> | <code>deal("Burn * 10", target)</code> | <code>has_item("Key", 1)</code> | <code>if ...:</code> / <code>elif ...:</code> / <code>else:</code> (type for autocomplete, Tab/Enter to insert)
           </div>
           {errors.length > 0 && (
             <div style={{ marginTop: 6, color: 'var(--crimson)', fontSize: '0.8rem' }}>

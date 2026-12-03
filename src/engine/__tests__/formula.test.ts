@@ -49,7 +49,7 @@ describe('formula & live validation', () => {
     expect(validateFormula('Burn * (10 + 2')).not.toBeNull();
     expect(validateFormula('Burn * 10')).toBeNull();
 
-    const parsed = scriptToBlocks('deal (Burn * ) damage to target');
+    const parsed = scriptToBlocks('deal("Burn * ) damage", target)');
     expect(parsed.errors.length).toBeGreaterThan(0);
 
     const blkErrors = validateBlocks([
@@ -59,7 +59,7 @@ describe('formula & live validation', () => {
   });
 
   it('executes formula damage in scriptRunner', () => {
-    const parsed = scriptToBlocks('deal (Burn * 10) damage to target');
+    const parsed = scriptToBlocks('deal("Burn * 10", target)');
     expect(parsed.errors).toEqual([]);
     const run = executeEffectBlocks(parsed.blocks, 'a1', 'e1', [actor, target]);
     const updated = run.updatedCombatants.find((c) => c.instanceId === 'e1')!;
@@ -68,19 +68,16 @@ describe('formula & live validation', () => {
 
   it('supports if / elif / else, has_item, give/take item, and weighted coin_flip', () => {
     const script = [
-      'if has_item "Sunstone Shard" >= 1 {',
-      '  take 1 "Sunstone Shard"',
-      '  log "Quest complete!"',
-      '} elif actor.hp < 50% {',
-      '  log "Low HP"',
-      '} else {',
-      '  give 2 "Flower"',
-      '}',
-      'flip 2 coins (100)% {',
-      '  heads {',
-      '    deal 3..3 damage to target',
-      '  }',
-      '}',
+      'if has_item("Sunstone Shard", 1):',
+      '  take_item("Sunstone Shard", 1)',
+      '  log("Quest complete!")',
+      'elif actor.hp < 50%:',
+      '  log("Low HP")',
+      'else:',
+      '  give_item("Flower", 2)',
+      'flip_coins(2, "100"):',
+      '  if_heads:',
+      '    deal(3..3, target)',
     ].join('\n');
 
     const parsed = scriptToBlocks(script);

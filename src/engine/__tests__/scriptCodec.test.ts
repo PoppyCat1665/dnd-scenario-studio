@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { blocksToScript, scriptToBlocks, summarizeOutcomeRange } from '../scriptCodec';
 
-describe('scriptCodec', () => {
-  it('parses and serializes nested blocks cleanly', () => {
+describe('scriptCodec (Python-style)', () => {
+  it('parses and serializes nested Python-style blocks cleanly', () => {
     const script = [
-      'deal 8..12 damage to target',
-      'if target.hp < 50% {',
-      '  deal 4..6 damage to target',
-      '  log "Execute!"',
-      '}',
+      'deal(8..12, target)',
+      'if target.hp < 50%:',
+      '  deal(4..6, target)',
+      '  log("Execute!")',
     ].join('\n');
 
     const parsed = scriptToBlocks(script);
@@ -21,7 +20,7 @@ describe('scriptCodec', () => {
   });
 
   it('reports syntax errors on invalid lines', () => {
-    const parsed = scriptToBlocks('explode 999 to moon');
+    const parsed = scriptToBlocks('explode(999, moon)');
     expect(parsed.errors.length).toBeGreaterThan(0);
   });
 });

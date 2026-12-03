@@ -16,20 +16,11 @@ export function nextBlockId(prefix = 'blk'): string {
 }
 
 function formatScope(scope: TargetScope): string {
-  switch (scope) {
-    case 'target':
-      return 'target';
-    case 'self':
-      return 'self';
-    case 'all_enemies':
-      return 'all enemies';
-    case 'all_allies':
-      return 'all allies';
-  }
+  return scope;
 }
 
 function parseScope(raw: string): TargetScope | null {
-  const norm = raw.trim().toLowerCase().replace(/\s+/g, '_');
+  const norm = raw.trim().replace(/^["']|["']$/g, '').toLowerCase().replace(/\s+/g, '_');
   if (norm === 'target' || norm === 'self' || norm === 'all_enemies' || norm === 'all_allies') {
     return norm;
   }
@@ -43,19 +34,19 @@ export function formatCondition(cond: ConditionExpr): string {
     case 'hp_above_pct':
       return `${cond.subject}.hp > ${cond.percent}%`;
     case 'coin_toss':
-      return `coin == ${cond.expected}`;
+      return `coin == "${cond.expected}"`;
     case 'dice_gte':
       return `d${cond.sides} >= ${cond.threshold}`;
     case 'var_cmp':
       return `${cond.subject}.${cond.varName}.${cond.field} ${cond.op} ${cond.value}`;
     case 'has_item':
-      return `has_item "${cond.itemName.replace(/"/g, '\\"')}" >= ${cond.minQty}`;
+      return `has_item("${cond.itemName.replace(/"/g, '\\"')}", ${cond.minQty})`;
   }
 }
 
 export function parseCondition(raw: string): ConditionExpr | null {
   const s = raw.trim();
-  let m = s.match(/^(actor|target)\.hp\s*<\s*(\d+)%$/i);
+  let m = s.match(/^(actor|target)\.hp\s*<\s*(\d+)%?$/i);
   if (m) {
     return {
       kind: 'hp_below_pct',
@@ -63,7 +54,7 @@ export function parseCondition(raw: string): ConditionExpr | null {
       percent: Number(m[2]),
     };
   }
-  m = s.match(/^(actor|target)\.hp\s*>\s*(\d+)%$/i);
+  m = s.match(/^(actor|target)\.hp\s*>\s*(\d+)%?$/i);
   if (m) {
     return {
       kind: 'hp_above_pct',
@@ -71,7 +62,7 @@ export function parseCondition(raw: string): ConditionExpr | null {
       percent: Number(m[2]),
     };
   }
-  m = s.match(/^coin\s*==\s*(heads|tails)$/i);
+  m = s.match(/^coin\s*==\s*["']?(heads|tails)["']?$/i);
   if (m) {
     return {
       kind: 'coin_toss',
@@ -97,6 +88,15 @@ export function parseCondition(raw: string): ConditionExpr | null {
       value: Number(m[5]),
     };
   }
+  // Python-style: has_item("Key", 1) or old: has_item "Key" >= 1
+  m = s.match(/^has_item\(\s*["'](.*?)["'](?:\s*,\s*(\d+))?\s*\)$/i);
+  if (m) {
+    return {
+      kind: 'has_item',
+      itemName: m[1].replace(/\\"/g, '"'),
+      minQty: m[2] ? Math.max(1, Number(m[2])) : 1,
+    };
+  }
   m = s.match(/^has_item\s+"(.*?)"(?:\s*>=\s*(\d+))?$/i);
   if (m) {
     return {
@@ -117,97 +117,98 @@ export function blocksToScript(blocks: EffectBlock[], indent = 0): string {
       case 'damage':
         lines.push(
           b.formula
-            ? `${pad}deal (${b.formula}) damage to ${formatScope(b.scope)}`
-            : `${pad}deal ${b.min}..${b.max} damage to ${formatScope(b.scope)}`
+            ? `${pad}deal("${b.formula}", ${formatScope(b.scope)})`
+            : `${pad}deal(${b.min}..${b.max}, ${formatScope(b.scope)})`
         );
         break;
       case 'heal':
         lines.push(
           b.formula
-            ? `${pad}heal (${b.formula}) to ${formatScope(b.scope)}`
-            : `${pad}heal ${b.min}..${b.max} to ${formatScope(b.scope)}`
+            ? `${pad}heal("${b.formula}", ${formatScope(b.scope)})`
+            : `${pad}heal(${b.min}..${b.max}, ${formatScope(b.scope)})`
         );
         break;
       case 'shield':
         lines.push(
           b.formula
-            ? `${pad}add (${b.formula}) shield to ${formatScope(b.scope)}`
-            : `${pad}add ${b.min}..${b.max} shield to ${formatScope(b.scope)}`
+            ? `${pad}shield("${b.formula}", ${formatScope(b.scope)})`
+            : `${pad}shield(${b.min}..${b.max}, ${formatScope(b.scope)})`
         );
         break;
       case 'buff': {
         const sign = b.amount >= 0 ? `+${b.amount}` : `${b.amount}`;
-        lines.push(`${pad}buff ${b.stat} ${sign} for ${b.turns} turns on ${formatScope(b.scope)}`);
+        lines.push(`${pad}buff("${b.stat}", ${sign}, ${b.turns}, ${formatScope(b.scope)})`);
         break;
       }
       case 'var_mod':
         if (b.varScope === 'global') {
           lines.push(
             b.op === 'add'
-              ? `${pad}add ${b.amount} to global ${b.varName}`
-              : `${pad}set global ${b.varName} = ${b.amount}`
+              ? `${pad}add_var("global", "${b.varName}", ${b.amount})`
+              : `${pad}set_var("global", "${b.varName}", ${b.amount})`
           );
         } else {
           lines.push(
             b.op === 'add'
-              ? `${pad}add ${b.amount} to local ${b.varName} on ${formatScope(b.targetScope)}`
-              : `${pad}set local ${b.varName} = ${b.amount} on ${formatScope(b.targetScope)}`
+              ? `${pad}add_var("local", "${b.varName}", ${b.amount}, ${formatScope(b.targetScope)})`
+              : `${pad}set_var("local", "${b.varName}", ${b.amount}, ${formatScope(b.targetScope)})`
           );
         }
         break;
       case 'stack_mod':
         lines.push(
-          `${pad}${b.op} ${b.potencyDelta} potency ${b.countDelta} count of ${b.varName} to ${formatScope(b.targetScope)}`
+          `${pad}${b.op}_stack("${b.varName}", ${b.potencyDelta}, ${b.countDelta}, ${formatScope(b.targetScope)})`
         );
         break;
       case 'var_damage':
         lines.push(
-          `${pad}deal ${b.varScope} ${b.varName}.${b.field} damage to ${formatScope(b.targetScope)}`
+          `${pad}deal_var("${b.varScope}", "${b.varName}", "${b.field}", ${formatScope(b.targetScope)})`
         );
         break;
       case 'item_mod':
-        lines.push(`${pad}${b.op} ${b.quantity} "${b.itemName.replace(/"/g, '\\"')}"`);
+        lines.push(`${pad}${b.op}_item("${b.itemName.replace(/"/g, '\\"')}", ${b.quantity})`);
         break;
       case 'coin_flip':
-        lines.push(`${pad}flip ${b.coins} coins (${b.headsChanceFormula})% {`);
+        lines.push(`${pad}flip_coins(${b.coins}, "${b.headsChanceFormula}"):`);
         if (b.onHeads.length > 0) {
-          lines.push(`${pad}  heads {`);
+          lines.push(`${pad}  if_heads:`);
           lines.push(blocksToScript(b.onHeads, indent + 2));
-          lines.push(`${pad}  }`);
         }
         if (b.onTails.length > 0) {
-          lines.push(`${pad}  tails {`);
+          lines.push(`${pad}  if_tails:`);
           lines.push(blocksToScript(b.onTails, indent + 2));
-          lines.push(`${pad}  }`);
         }
-        lines.push(`${pad}}`);
         break;
       case 'log':
-        lines.push(`${pad}log "${b.message.replace(/"/g, '\\"')}"`);
+        lines.push(`${pad}log("${b.message.replace(/"/g, '\\"')}")`);
         break;
       case 'repeat':
-        lines.push(`${pad}repeat ${b.times} {`);
+        lines.push(`${pad}for _ in range(${b.times}):`);
         if (b.children.length > 0) {
           lines.push(blocksToScript(b.children, indent + 1));
+        } else {
+          lines.push(`${pad}  pass`);
         }
-        lines.push(`${pad}}`);
         break;
       case 'if':
-        lines.push(`${pad}if ${formatCondition(b.condition)} {`);
+        lines.push(`${pad}if ${formatCondition(b.condition)}:`);
         if (b.thenBlocks.length > 0) {
           lines.push(blocksToScript(b.thenBlocks, indent + 1));
+        } else {
+          lines.push(`${pad}  pass`);
         }
         for (const el of b.elifBranches ?? []) {
-          lines.push(`${pad}} elif ${formatCondition(el.condition)} {`);
+          lines.push(`${pad}elif ${formatCondition(el.condition)}:`);
           if (el.blocks.length > 0) {
             lines.push(blocksToScript(el.blocks, indent + 1));
+          } else {
+            lines.push(`${pad}  pass`);
           }
         }
         if (b.elseBlocks.length > 0) {
-          lines.push(`${pad}} else {`);
+          lines.push(`${pad}else:`);
           lines.push(blocksToScript(b.elseBlocks, indent + 1));
         }
-        lines.push(`${pad}}`);
         break;
     }
   }
@@ -215,8 +216,9 @@ export function blocksToScript(blocks: EffectBlock[], indent = 0): string {
   return lines.join('\n');
 }
 
-interface ParseFrame {
-  kind: 'root' | 'repeat' | 'if_then' | 'if_elif' | 'if_else' | 'coin_root' | 'coin_heads' | 'coin_tails';
+interface PyFrame {
+  indent: number;
+  kind: 'root' | 'repeat' | 'if' | 'coin_root' | 'coin_heads' | 'coin_tails';
   blocks: EffectBlock[];
   node?: EffectBlock;
 }
@@ -227,20 +229,37 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
   const lines = script.split(/\r?\n/);
   const errors: string[] = [];
   const root: EffectBlock[] = [];
-  const stack: ParseFrame[] = [{ kind: 'root', blocks: root }];
+  const stack: PyFrame[] = [{ indent: -1, kind: 'root', blocks: root }];
 
   for (let i = 0; i < lines.length; i++) {
     const lineNum = i + 1;
-    const raw = lines[i].trim();
-    if (!raw || raw.startsWith('#') || raw.startsWith('//')) continue;
+    const rawLine = lines[i];
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('//') || trimmed === 'pass') continue;
+
+    const indent = rawLine.search(/\S/);
+
+    // Pop frames with indent >= current indent (unless this is elif/else at the same indent as its matching if)
+    const isElifOrElse = /^(?:elif\s+.+|else)\s*:$/i.test(trimmed);
+    while (stack.length > 1) {
+      const top = stack[stack.length - 1];
+      if (isElifOrElse && top.indent === indent && top.kind === 'if') {
+        break;
+      }
+      if (indent <= top.indent) {
+        stack.pop();
+      } else {
+        break;
+      }
+    }
 
     const top = stack[stack.length - 1];
 
-    // } elif <cond> {
-    let m = raw.match(/^\}\s*(?:elif|else\s+if)\s+(.+?)\s*\{$/i);
+    // elif <cond>:
+    let m = trimmed.match(/^elif\s+(.+?)\s*:$/i);
     if (m) {
-      if ((top.kind !== 'if_then' && top.kind !== 'if_elif') || top.node?.type !== 'if') {
-        errors.push(`Line ${lineNum}: Unexpected "} elif" without an open "if" block.`);
+      if (top.kind !== 'if' || top.node?.type !== 'if') {
+        errors.push(`Line ${lineNum}: "elif" must align with a preceding "if" statement.`);
         continue;
       }
       const cond = parseCondition(m[1]);
@@ -251,33 +270,22 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       top.node.elifBranches = top.node.elifBranches ?? [];
       const branch = { id: nextBlockId('elif'), condition: cond, blocks: [] as EffectBlock[] };
       top.node.elifBranches.push(branch);
-      stack.pop();
-      stack.push({ kind: 'if_elif', blocks: branch.blocks, node: top.node });
+      top.blocks = branch.blocks;
       continue;
     }
 
-    // } else {
-    if (/^\}\s*else\s*\{$/i.test(raw)) {
-      if ((top.kind !== 'if_then' && top.kind !== 'if_elif') || top.node?.type !== 'if') {
-        errors.push(`Line ${lineNum}: Unexpected "} else {" without a matching "if" block.`);
+    // else:
+    if (/^else\s*:$/i.test(trimmed)) {
+      if (top.kind !== 'if' || top.node?.type !== 'if') {
+        errors.push(`Line ${lineNum}: "else:" must align with a preceding "if" statement.`);
         continue;
       }
-      stack.pop();
-      stack.push({ kind: 'if_else', blocks: top.node.elseBlocks, node: top.node });
+      top.blocks = top.node.elseBlocks;
       continue;
     }
 
-    if (raw === '}') {
-      if (stack.length <= 1) {
-        errors.push(`Line ${lineNum}: Unexpected "}" with no open block.`);
-        continue;
-      }
-      stack.pop();
-      continue;
-    }
-
-    // flip N coins (formula)% {
-    m = raw.match(/^flip\s+(\d+)\s+coins?\s+\((.+)\)%?\s*\{$/i);
+    // flip_coins(N, "formula"):
+    m = trimmed.match(/^flip_coins\(\s*(\d+)\s*,\s*["'](.+?)["']\s*\)\s*:$/i);
     if (m) {
       const fErr = validateFormula(m[2]);
       if (fErr) {
@@ -293,36 +301,38 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
         onTails: [],
       };
       top.blocks.push(node);
-      stack.push({ kind: 'coin_root', blocks: [], node });
+      stack.push({ indent, kind: 'coin_root', blocks: [], node });
       continue;
     }
 
     if (top.kind === 'coin_root' && top.node?.type === 'coin_flip') {
-      if (/^heads\s*\{$/i.test(raw)) {
-        stack.push({ kind: 'coin_heads', blocks: top.node.onHeads, node: top.node });
+      if (/^if_heads\s*:$/i.test(trimmed)) {
+        stack.push({ indent, kind: 'coin_heads', blocks: top.node.onHeads, node: top.node });
         continue;
       }
-      if (/^tails\s*\{$/i.test(raw)) {
-        stack.push({ kind: 'coin_tails', blocks: top.node.onTails, node: top.node });
+      if (/^if_tails\s*:$/i.test(trimmed)) {
+        stack.push({ indent, kind: 'coin_tails', blocks: top.node.onTails, node: top.node });
         continue;
       }
     }
 
-    m = raw.match(/^repeat\s+(\d+)\s*\{$/i);
+    // for _ in range(N):
+    m = trimmed.match(/^for\s+\w+\s+in\s+range\(\s*(\d+)\s*\)\s*:$/i);
     if (m) {
       const times = Math.max(1, Math.min(10, Number(m[1])));
       const node: EffectBlock = { id: nextBlockId('rep'), type: 'repeat', times, children: [] };
       top.blocks.push(node);
-      stack.push({ kind: 'repeat', blocks: node.children, node });
+      stack.push({ indent, kind: 'repeat', blocks: node.children, node });
       continue;
     }
 
-    m = raw.match(/^if\s+(.+?)\s*\{$/i);
+    // if <cond>:
+    m = trimmed.match(/^if\s+(.+?)\s*:$/i);
     if (m) {
       const cond = parseCondition(m[1]);
       if (!cond) {
         errors.push(
-          `Line ${lineNum}: Invalid condition "${m[1]}". Try "target.hp < 50%", "has_item \\"Key\\" >= 1", "target.Burn.count > 0", or "coin == Heads".`
+          `Line ${lineNum}: Invalid condition "${m[1]}". Try target.hp < 50%, has_item("Key", 1), or target.Burn.count > 0.`
         );
         continue;
       }
@@ -335,25 +345,25 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
         elseBlocks: [],
       };
       top.blocks.push(node);
-      stack.push({ kind: 'if_then', blocks: node.thenBlocks, node });
+      stack.push({ indent, kind: 'if', blocks: node.thenBlocks, node });
       continue;
     }
 
-    // give / take N "Item"
-    m = raw.match(/^(give|take)\s+(\d+)\s+"(.*)"$/i);
+    // deal(X..Y, scope) or deal("formula", scope)
+    m = trimmed.match(/^deal\(\s*(\d+)\.\.(\d+)\s*,\s*([^)]+)\s*\)$/i);
     if (m) {
-      top.blocks.push({
-        id: nextBlockId('itm'),
-        type: 'item_mod',
-        op: m[1].toLowerCase() as 'give' | 'take',
-        quantity: Math.max(1, Number(m[2])),
-        itemName: m[3].replace(/\\"/g, '"'),
-      });
+      const scope = parseScope(m[3]);
+      if (!scope) {
+        errors.push(`Line ${lineNum}: Unknown target "${m[3]}".`);
+        continue;
+      }
+      const min = Number(m[1]);
+      const max = Math.max(min, Number(m[2]));
+      top.blocks.push({ id: nextBlockId('dmg'), type: 'damage', min, max, scope });
       continue;
     }
 
-    // deal (formula) damage to <scope>
-    m = raw.match(/^deal\s+\((.+)\)\s+damage\s+to\s+(.+)$/i);
+    m = trimmed.match(/^deal\(\s*["'](.+?)["']\s*,\s*([^)]+)\s*\)$/i);
     if (m) {
       const scope = parseScope(m[2]);
       if (!scope) {
@@ -369,8 +379,8 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       continue;
     }
 
-    // deal X..Y damage to <scope>
-    m = raw.match(/^deal\s+(\d+)\.\.(\d+)\s+damage\s+to\s+(.+)$/i);
+    // heal(X..Y, scope) or heal("formula", scope)
+    m = trimmed.match(/^heal\(\s*(\d+)\.\.(\d+)\s*,\s*([^)]+)\s*\)$/i);
     if (m) {
       const scope = parseScope(m[3]);
       if (!scope) {
@@ -379,121 +389,11 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       }
       const min = Number(m[1]);
       const max = Math.max(min, Number(m[2]));
-      top.blocks.push({ id: nextBlockId('dmg'), type: 'damage', min, max, scope });
+      top.blocks.push({ id: nextBlockId('heal'), type: 'heal', min, max, scope });
       continue;
     }
 
-    // deal (global|local) Name.(value|potency|count) damage to <scope>
-    m = raw.match(/^deal\s+(global|local)\s+([A-Za-z0-9_]+)\.(value|potency|count)\s+damage\s+to\s+(.+)$/i);
-    if (m) {
-      const scope = parseScope(m[4]);
-      if (!scope) {
-        errors.push(`Line ${lineNum}: Unknown target "${m[4]}".`);
-        continue;
-      }
-      top.blocks.push({
-        id: nextBlockId('vdmg'),
-        type: 'var_damage',
-        varScope: m[1].toLowerCase() as 'global' | 'local',
-        varName: m[2],
-        field: m[3].toLowerCase() as VarField,
-        targetScope: scope,
-      });
-      continue;
-    }
-
-    // add/set P potency C count of Name to <scope>
-    m = raw.match(/^(add|set)\s+(-?\d+)\s+potency\s+(-?\d+)\s+count\s+of\s+([A-Za-z0-9_]+)\s+(?:to|on)\s+(.+)$/i);
-    if (m) {
-      const scope = parseScope(m[5]);
-      if (!scope) {
-        errors.push(`Line ${lineNum}: Unknown target "${m[5]}".`);
-        continue;
-      }
-      top.blocks.push({
-        id: nextBlockId('stk'),
-        type: 'stack_mod',
-        op: m[1].toLowerCase() as 'add' | 'set',
-        potencyDelta: Number(m[2]),
-        countDelta: Number(m[3]),
-        varName: m[4],
-        targetScope: scope,
-      });
-      continue;
-    }
-
-    // add N to global Name
-    m = raw.match(/^add\s+(-?\d+)\s+to\s+global\s+([A-Za-z0-9_]+)$/i);
-    if (m) {
-      top.blocks.push({
-        id: nextBlockId('vmod'),
-        type: 'var_mod',
-        varScope: 'global',
-        varName: m[2],
-        op: 'add',
-        amount: Number(m[1]),
-        targetScope: 'self',
-      });
-      continue;
-    }
-
-    // set global Name = N
-    m = raw.match(/^set\s+global\s+([A-Za-z0-9_]+)\s*=\s*(-?\d+)$/i);
-    if (m) {
-      top.blocks.push({
-        id: nextBlockId('vmod'),
-        type: 'var_mod',
-        varScope: 'global',
-        varName: m[1],
-        op: 'set',
-        amount: Number(m[2]),
-        targetScope: 'self',
-      });
-      continue;
-    }
-
-    // add N to local Name on <scope>
-    m = raw.match(/^add\s+(-?\d+)\s+to\s+local\s+([A-Za-z0-9_]+)\s+(?:on|to)\s+(.+)$/i);
-    if (m) {
-      const scope = parseScope(m[3]);
-      if (!scope) {
-        errors.push(`Line ${lineNum}: Unknown target "${m[3]}".`);
-        continue;
-      }
-      top.blocks.push({
-        id: nextBlockId('vmod'),
-        type: 'var_mod',
-        varScope: 'local',
-        varName: m[2],
-        op: 'add',
-        amount: Number(m[1]),
-        targetScope: scope,
-      });
-      continue;
-    }
-
-    // set local Name = N on <scope>
-    m = raw.match(/^set\s+local\s+([A-Za-z0-9_]+)\s*=\s*(-?\d+)\s+(?:on|to)\s+(.+)$/i);
-    if (m) {
-      const scope = parseScope(m[3]);
-      if (!scope) {
-        errors.push(`Line ${lineNum}: Unknown target "${m[3]}".`);
-        continue;
-      }
-      top.blocks.push({
-        id: nextBlockId('vmod'),
-        type: 'var_mod',
-        varScope: 'local',
-        varName: m[1],
-        op: 'set',
-        amount: Number(m[2]),
-        targetScope: scope,
-      });
-      continue;
-    }
-
-    // heal (formula) to <scope>
-    m = raw.match(/^heal\s+\((.+)\)\s+to\s+(.+)$/i);
+    m = trimmed.match(/^heal\(\s*["'](.+?)["']\s*,\s*([^)]+)\s*\)$/i);
     if (m) {
       const scope = parseScope(m[2]);
       if (!scope) {
@@ -509,8 +409,8 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       continue;
     }
 
-    // heal X..Y to <scope>
-    m = raw.match(/^heal\s+(\d+)\.\.(\d+)\s+to\s+(.+)$/i);
+    // shield(X..Y, scope) or shield("formula", scope)
+    m = trimmed.match(/^shield\(\s*(\d+)\.\.(\d+)\s*,\s*([^)]+)\s*\)$/i);
     if (m) {
       const scope = parseScope(m[3]);
       if (!scope) {
@@ -519,12 +419,11 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       }
       const min = Number(m[1]);
       const max = Math.max(min, Number(m[2]));
-      top.blocks.push({ id: nextBlockId('heal'), type: 'heal', min, max, scope });
+      top.blocks.push({ id: nextBlockId('shd'), type: 'shield', min, max, scope });
       continue;
     }
 
-    // add (formula) shield to <scope>
-    m = raw.match(/^add\s+\((.+)\)\s+shield\s+to\s+(.+)$/i);
+    m = trimmed.match(/^shield\(\s*["'](.+?)["']\s*,\s*([^)]+)\s*\)$/i);
     if (m) {
       const scope = parseScope(m[2]);
       if (!scope) {
@@ -540,22 +439,8 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       continue;
     }
 
-    // add X..Y shield to <scope>
-    m = raw.match(/^add\s+(\d+)\.\.(\d+)\s+shield\s+to\s+(.+)$/i);
-    if (m) {
-      const scope = parseScope(m[3]);
-      if (!scope) {
-        errors.push(`Line ${lineNum}: Unknown target "${m[3]}".`);
-        continue;
-      }
-      const min = Number(m[1]);
-      const max = Math.max(min, Number(m[2]));
-      top.blocks.push({ id: nextBlockId('shd'), type: 'shield', min, max, scope });
-      continue;
-    }
-
-    // buff <stat> +N for T turns on <scope>
-    m = raw.match(/^buff\s+([a-z]+)\s+([+-]?\d+)\s+for\s+(\d+)\s+turns?\s+(?:on|to)\s+(.+)$/i);
+    // buff("ac", +2, 2, self)
+    m = trimmed.match(/^buff\(\s*["']([a-z]+)["']\s*,\s*([+-]?\d+)\s*,\s*(\d+)\s*,\s*([^)]+)\s*\)$/i);
     if (m) {
       const stat = m[1].toLowerCase() as StatKey;
       const scope = parseScope(m[4]);
@@ -578,8 +463,81 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       continue;
     }
 
-    // log "..."
-    m = raw.match(/^log\s+"(.*)"$/i);
+    // add_stack("Burn", 3, 2, target) / set_stack(...)
+    m = trimmed.match(/^(add|set)_stack\(\s*["']([A-Za-z0-9_]+)["']\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*([^)]+)\s*\)$/i);
+    if (m) {
+      const scope = parseScope(m[5]);
+      if (!scope) {
+        errors.push(`Line ${lineNum}: Unknown target "${m[5]}".`);
+        continue;
+      }
+      top.blocks.push({
+        id: nextBlockId('stk'),
+        type: 'stack_mod',
+        op: m[1].toLowerCase() as 'add' | 'set',
+        varName: m[2],
+        potencyDelta: Number(m[3]),
+        countDelta: Number(m[4]),
+        targetScope: scope,
+      });
+      continue;
+    }
+
+    // add_var("global", "Doom", 1) or add_var("local", "Charge", 1, self)
+    m = trimmed.match(/^(add|set)_var\(\s*["'](global|local)["']\s*,\s*["']([A-Za-z0-9_]+)["']\s*,\s*(-?\d+)(?:\s*,\s*([^)]+))?\s*\)$/i);
+    if (m) {
+      const varScope = m[2].toLowerCase() as 'global' | 'local';
+      const scope = m[5] ? parseScope(m[5]) : 'self';
+      if (!scope) {
+        errors.push(`Line ${lineNum}: Unknown target "${m[5]}".`);
+        continue;
+      }
+      top.blocks.push({
+        id: nextBlockId('vmod'),
+        type: 'var_mod',
+        op: m[1].toLowerCase() as 'add' | 'set',
+        varScope,
+        varName: m[3],
+        amount: Number(m[4]),
+        targetScope: scope,
+      });
+      continue;
+    }
+
+    // deal_var("local", "Burn", "potency", target)
+    m = trimmed.match(/^deal_var\(\s*["'](global|local)["']\s*,\s*["']([A-Za-z0-9_]+)["']\s*,\s*["'](value|potency|count)["']\s*,\s*([^)]+)\s*\)$/i);
+    if (m) {
+      const scope = parseScope(m[4]);
+      if (!scope) {
+        errors.push(`Line ${lineNum}: Unknown target "${m[4]}".`);
+        continue;
+      }
+      top.blocks.push({
+        id: nextBlockId('vdmg'),
+        type: 'var_damage',
+        varScope: m[1].toLowerCase() as 'global' | 'local',
+        varName: m[2],
+        field: m[3].toLowerCase() as VarField,
+        targetScope: scope,
+      });
+      continue;
+    }
+
+    // give_item("Key", 1) / take_item("Key", 1)
+    m = trimmed.match(/^(give|take)_item\(\s*["'](.*?)["'](?:\s*,\s*(\d+))?\s*\)$/i);
+    if (m) {
+      top.blocks.push({
+        id: nextBlockId('itm'),
+        type: 'item_mod',
+        op: m[1].toLowerCase() as 'give' | 'take',
+        itemName: m[2].replace(/\\"/g, '"'),
+        quantity: m[3] ? Math.max(1, Number(m[3])) : 1,
+      });
+      continue;
+    }
+
+    // log("...")
+    m = trimmed.match(/^log\(\s*["'](.*)["']\s*\)$/i);
     if (m) {
       top.blocks.push({
         id: nextBlockId('log'),
@@ -589,11 +547,7 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       continue;
     }
 
-    errors.push(`Line ${lineNum}: Unrecognized statement "${raw}".`);
-  }
-
-  if (stack.length > 1) {
-    errors.push(`Missing ${stack.length - 1} closing "}" brace(s).`);
+    errors.push(`Line ${lineNum}: Unrecognized Python statement "${trimmed}".`);
   }
 
   return { blocks: root, errors };
