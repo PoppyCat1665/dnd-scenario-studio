@@ -20,7 +20,7 @@ import { STARTER_SCENARIO } from './data/starterScenario';
 import { APP_VERSION } from './data/changelog';
 import { exportScenarioZip, importScenarioFolder, importScenarioZip } from './engine/scenarioIO';
 import { ChangelogModal } from './components/ChangelogModal';
-import { ScriptingDocsModal } from './components/ScriptingDocsModal';
+import { DocsModal } from './components/DocsModal';
 import { FileManager } from './components/FileManager';
 import { PlayAdventure } from './components/PlayAdventure';
 import { PlayerWindow } from './components/PlayerWindow';
@@ -323,7 +323,7 @@ export function App() {
           onOpenDocs={() => setDocsOpen(true)}
         />
         {changelogOpen && <ChangelogModal onClose={() => setChangelogOpen(false)} />}
-        {docsOpen && <DocsModal onClose={() => setDocsOpen(false)} />}
+        {docsOpen && <ScriptingDocsModal onClose={() => setDocsOpen(false)} />}
       </div>
     );
   }
@@ -562,7 +562,7 @@ export function App() {
         <DiceTray logs={logs} rules={scenario.rules} onLog={addLog} onClearLogs={() => setLogs([])} />
       </div>
       {changelogOpen && <ChangelogModal onClose={() => setChangelogOpen(false)} />}
-      {docsOpen && <DocsModal onClose={() => setDocsOpen(false)} />}
+      {docsOpen && <ScriptingDocsModal onClose={() => setDocsOpen(false)} />}
     </div>
   );
 }
