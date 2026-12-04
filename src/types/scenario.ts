@@ -93,6 +93,7 @@ export type EffectBlock =
   | { id: string; type: 'damage'; min: number; max: number; formula?: string; scope: TargetScope }
   | { id: string; type: 'heal'; min: number; max: number; formula?: string; scope: TargetScope }
   | { id: string; type: 'heal_sp'; min: number; max: number; formula?: string; scope: TargetScope }
+  | { id: string; type: 'heal_mana'; min: number; max: number; formula?: string; scope: TargetScope }
   | { id: string; type: 'shield'; min: number; max: number; formula?: string; scope: TargetScope }
   | { id: string; type: 'buff'; stat: StatKey; amount: number; turns: number; scope: TargetScope }
   | {
@@ -184,6 +185,7 @@ export interface Skill {
   target: 'single_enemy' | 'random_enemy' | 'all_enemies' | 'self' | 'single_ally' | 'random_ally' | 'all_allies';
   attackType?: SkillAttackType;
   spCost?: number;
+  manaCost?: number;
   cooldownTurns?: number;
   blocks: EffectBlock[];
 }
@@ -197,6 +199,7 @@ export interface Character {
   maxHp: number;
   maxSp?: number;
   spRegen?: number;
+  maxMana?: number;
   ac: number;
   backstory: string;
   skills: Skill[];
@@ -218,6 +221,7 @@ export interface Enemy {
   maxHp: number;
   maxSp?: number;
   spRegen?: number;
+  maxMana?: number;
   ac: number;
   initiativeBonus: number;
   description: string;
@@ -291,7 +295,7 @@ export interface ScenarioMeta {
 }
 
 export interface ScenarioRules {
-  coinHeadsFormula: string; // e.g. "50" or "50 + Sanity * 2"
+  coinHeadsFormula: string; // e.g. "50" or "50 + SP * 2"
   trapDc: number;
   trapDamageFormula: string; // e.g. "4" or "3 + Doom"
   turnOrderMode: 'initiative' | 'level' | 'fixed';
@@ -346,6 +350,8 @@ export interface CombatantState {
   maxSp?: number;
   currentSp?: number;
   spRegen?: number;
+  maxMana?: number;
+  currentMana?: number;
   shield: number;
   skipTurns?: number;
   ac: number;

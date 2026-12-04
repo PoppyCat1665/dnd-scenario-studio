@@ -237,7 +237,21 @@ export function executeEffectBlocks(
             const before = t.currentSp ?? maxSp;
             const after = Math.min(maxSp, before + amount);
             t.currentSp = after;
-            logs.push(`${t.name} restores ${after - before} SP -> ${after}/${maxSp} SP`);
+            logs.push(`${t.name} restores ${after - before} SP (Sanity) -> ${after}/${maxSp} SP`);
+          }
+          break;
+        }
+        case 'heal_mana': {
+          const targets = resolveTargets(block.scope, actor, target, allList);
+          for (const t of targets) {
+            const amount = block.formula
+              ? Math.max(0, evaluateFormula(block.formula, { actor, target: t, globalVars }).value)
+              : randomInt(block.min, block.max, rng);
+            const maxMana = t.maxMana ?? 50;
+            const before = t.currentMana ?? maxMana;
+            const after = Math.min(maxMana, before + amount);
+            t.currentMana = after;
+            logs.push(`${t.name} restores ${after - before} Mana -> ${after}/${maxMana} Mana`);
           }
           break;
         }

@@ -61,7 +61,7 @@ Deep beneath the Starfall Mountains lies the **Astral Labyrinth**—a sprawling 
 - **Merchant Shops & Scripted Items:** Spend Gold from defeated enemies at Shops to buy **Weapons (+Atk)**, **Armor (+AC)**, and **Scripted Consumables**.`,
 
   rules: {
-    coinHeadsFormula: '50 + Sanity * 2',
+    coinHeadsFormula: '50 + SP * 2',
     turnOrderMode: 'initiative',
     trapDc: 13,
     trapDamageFormula: '4 + Doom',
@@ -83,7 +83,6 @@ Deep beneath the Starfall Mountains lies the **Astral Labyrinth**—a sprawling 
   variables: [
     { id: 'v_burn', name: 'Burn', scope: 'local', mode: 'dict', initialDict: { dmg: 0, turns: 0 }, description: 'Fire DoT dictionary.' },
     { id: 'v_bleed', name: 'Bleed', scope: 'local', mode: 'dict', initialDict: { dmg: 0, turns: 0 }, description: 'Bleed DoT dictionary.' },
-    { id: 'v_sanity', name: 'Sanity', scope: 'local', mode: 'single', initialValue: 6, description: 'Boosts Coin Toss Heads %.' },
     { id: 'v_doom', name: 'Doom', scope: 'global', mode: 'single', initialValue: 0, description: 'Global labyrinth threat.' },
     { id: 'v_quest', name: 'Quest', scope: 'global', mode: 'dict', initialDict: { stage: 0, seals: 0 }, description: 'Global quest progress.' },
   ],

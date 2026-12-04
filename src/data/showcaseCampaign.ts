@@ -164,7 +164,7 @@ From **Oakhaven Outpost**, three heroes venture into the **Whispering Woods**, t
     },
   ],
   rules: {
-    coinHeadsFormula: '50 + Sanity * 2',
+    coinHeadsFormula: '50 + SP * 2',
     trapDc: 11,
     trapDamageFormula: '4 + Doom',
     turnOrderMode: 'initiative',
@@ -292,7 +292,7 @@ From **Oakhaven Outpost**, three heroes venture into the **Whispering Woods**, t
               id: 'b_sc_1',
               type: 'coin_flip',
               coins: 2,
-              headsChanceFormula: '50 + Sanity * 2',
+              headsChanceFormula: '50 + SP * 2',
               onHeads: [{ id: 'b_sc_h', type: 'damage', min: 7, max: 10, scope: 'target' }],
               onTails: [{ id: 'b_sc_t', type: 'heal', min: 4, max: 6, scope: 'self' }],
             },

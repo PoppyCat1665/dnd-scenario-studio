@@ -196,6 +196,8 @@ function makeDefaultBlock(type: EffectBlock['type']): EffectBlock {
       return { id: nextBlockId('heal'), type: 'heal', min: 5, max: 9, scope: 'self' };
     case 'heal_sp':
       return { id: nextBlockId('hsp'), type: 'heal_sp', min: 15, max: 15, scope: 'self' };
+    case 'heal_mana':
+      return { id: nextBlockId('mna'), type: 'heal_mana', min: 10, max: 10, scope: 'self' };
     case 'skip_turn':
       return { id: nextBlockId('skp'), type: 'skip_turn', turns: 1, scope: 'target', stackScope: 'local', stackVar: '', stackCost: 0 };
     case 'shield':
@@ -237,7 +239,7 @@ function makeDefaultBlock(type: EffectBlock['type']): EffectBlock {
         id: nextBlockId('coin'),
         type: 'coin_flip',
         coins: 1,
-        headsChanceFormula: '50 + Sanity * 2',
+        headsChanceFormula: '50 + SP * 2',
         onHeads: [{ id: nextBlockId('dmg'), type: 'damage', min: 8, max: 12, scope: 'target' }],
         onTails: [{ id: nextBlockId('log'), type: 'log', message: 'Tails!' }],
       };
@@ -311,7 +313,7 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                 {block.type}
               </span>
 
-              {(block.type === 'damage' || block.type === 'heal' || block.type === 'heal_sp' || block.type === 'shield') && (
+              {(block.type === 'damage' || block.type === 'heal' || block.type === 'heal_sp' || block.type === 'heal_mana' || block.type === 'shield') && (
                 <>
                   <button
                     type="button"
@@ -701,7 +703,7 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                     style={{ width: 145, fontFamily: 'ui-monospace, Consolas, monospace' }}
                     value={block.headsChanceFormula}
                     onChange={(e) => updateAt(idx, { ...block, headsChanceFormula: e.target.value })}
-                    placeholder="50 + Sanity * 2"
+                    placeholder="50 + SP * 2"
                   />
                 </>
               )}
@@ -886,6 +888,7 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
               'damage',
               'heal',
               'heal_sp',
+              'heal_mana',
               'shield',
               'buff',
               'skip_turn',
@@ -1243,7 +1246,7 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
         if (arg === 1) {
           return [
             { label: '"50"', insert: '"50"', detail: '50% Heads chance' },
-            { label: '"50 + Sanity * 2"', insert: '"50 + Sanity * 2"', detail: 'Sanity-scaled Heads chance' },
+            { label: '"50 + SP * 2"', insert: '"50 + SP * 2"', detail: 'Sanity-scaled Heads chance' },
             { label: '"75"', insert: '"75"', detail: '75% Heads chance' },
           ];
         }

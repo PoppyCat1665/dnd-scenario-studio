@@ -65,7 +65,7 @@ export const VariablesEditor: React.FC<VariablesEditorProps> = ({
               style={{ width: '100%', fontFamily: 'ui-monospace, Consolas, monospace' }}
               value={rules.coinHeadsFormula}
               onChange={(e) => onChangeRules({ ...rules, coinHeadsFormula: e.target.value })}
-              placeholder="50 + Sanity * 2"
+              placeholder="50 + SP * 2"
             />
           </div>
           <div>

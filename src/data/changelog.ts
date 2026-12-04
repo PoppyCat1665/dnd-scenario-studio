@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.8.0-dev5';
+export const APP_VERSION = 'v2.8.0-dev6';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,15 +10,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: 'v2.8.0-dev5',
+    version: 'v2.8.0-dev6',
     date: '2026-12-04',
     type: 'mini',
-    title: 'Turn-Start Heal SP Script, Skip Turn (with Stack Cost) & Random Target Skills',
+    title: 'Sanity (SP) Unification, Dedicated Mana API, Turn-Start Heal SP & Skip Turn',
     highlights: [
-      'Removed hardcoded per-turn SP regeneration in favor of a customizable `heal_sp` EffectBlock in Turn Start Scripts (configured in Global Turn Start for Astral Labyrinth).',
-      'Added `skip_turn` EffectBlock (with optional `Spend Stack` variable & cost) so skills can stun/skip a target\'s upcoming turn(s) by spending stacks.',
-      'Added "Random Enemy" and "Random Ally" skill targeting in Entity Creator & Combat with a Confirm / Cancel prompt.',
-      'Play Mode runs at 60fps with smooth 2D movement, [E] interactables on PC, Mobile Joystick + Interact button, and d20 Backstab rolls.',
+      'Unified `Sanity` -> `SP` across formulas, scripts, and campaigns (`50 + SP * 2`), while displaying `Sanity` on the player HUD & battle bars.',
+      'Added a dedicated **Mana** resource & API: `maxMana`, `currentMana`, skill `manaCost`, `heal_mana(amount, scope)` EffectBlock, and `Mana` / `maxMana` formula identifiers.',
+      'Removed hardcoded per-turn SP regeneration in favor of `heal_sp` in Turn Start Scripts, and added `skip_turn` with optional stack spending.',
+      'Added "Random Enemy" and "Random Ally" skill targeting with Confirm / Cancel, 60fps 2D movement, [E] interactables, and Mobile Joystick.',
     ],
   },
   {

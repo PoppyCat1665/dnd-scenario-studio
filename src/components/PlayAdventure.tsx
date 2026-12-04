@@ -111,6 +111,8 @@ function buildHeroCombatants(scenario: Scenario): CombatantState[] {
       maxSp: ch.maxSp ?? 100,
       currentSp: ch.maxSp ?? 100,
       spRegen: ch.spRegen ?? 15,
+      maxMana: ch.maxMana ?? 50,
+      currentMana: ch.maxMana ?? 50,
       shield: 0,
       ac: ch.ac,
       initiative: rollDice(20, 1, lvl).total,
@@ -349,6 +351,8 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
           maxSp: tmpl.maxSp ?? 100,
           currentSp: tmpl.maxSp ?? 100,
           spRegen: tmpl.spRegen ?? 15,
+          maxMana: tmpl.maxMana ?? 50,
+          currentMana: tmpl.maxMana ?? 50,
           shield: 0,
           ac: tmpl.ac,
           initiative: rollDice(20, 1, tmpl.initiativeBonus).total,
@@ -809,7 +813,9 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       s.blocks.some((b) => b.type === 'heal')
     );
     const affordableSkills = activeActor.skills.filter(
-      (s) => (activeActor.currentSp ?? 100) >= (s.spCost ?? 0)
+      (s) =>
+        (activeActor.currentSp ?? 100) >= (s.spCost ?? 0) &&
+        (activeActor.currentMana ?? 50) >= (s.manaCost ?? 0)
     );
     const pool = affordableSkills.length > 0 ? affordableSkills : activeActor.skills;
     const chosenSkill =
@@ -898,9 +904,15 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   const executeHeroSkillOnTarget = (skill: Skill, explicitTargetId?: string) => {
     if (!activeActor || activeActor.kind !== 'character' || battleAnim) return;
     const cost = skill.spCost ?? 0;
+    const mCost = skill.manaCost ?? 0;
     const curSp = activeActor.currentSp ?? 100;
+    const curMana = activeActor.currentMana ?? 50;
     if (curSp < cost) {
-      setBanner(`Not enough SP for ${skill.name}! (Need ${cost} SP)`);
+      setBanner(`Not enough Sanity (SP) for ${skill.name}! (Need ${cost} SP)`);
+      return;
+    }
+    if (curMana < mCost) {
+      setBanner(`Not enough Mana for ${skill.name}! (Need ${mCost} Mana)`);
       return;
     }
 
@@ -924,7 +936,13 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
 
     playSkillAnimation(activeActor.instanceId, target?.instanceId, atkType, () => {
       const withSpSpent = combatants.map((c) =>
-        c.instanceId === activeActor.instanceId ? { ...c, currentSp: Math.max(0, (c.currentSp ?? 100) - cost) } : c
+        c.instanceId === activeActor.instanceId
+          ? {
+              ...c,
+              currentSp: Math.max(0, (c.currentSp ?? 100) - cost),
+              currentMana: Math.max(0, (c.currentMana ?? 50) - mCost),
+            }
+          : c
       );
       const res = executeEffectBlocks(
         skill.blocks,
@@ -951,9 +969,15 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   const handleHeroSkill = (skill: Skill) => {
     if (!activeActor || activeActor.kind !== 'character' || battleAnim) return;
     const cost = skill.spCost ?? 0;
+    const mCost = skill.manaCost ?? 0;
     const curSp = activeActor.currentSp ?? 100;
+    const curMana = activeActor.currentMana ?? 50;
     if (curSp < cost) {
-      setBanner(`Not enough SP for ${skill.name}! (Need ${cost} SP)`);
+      setBanner(`Not enough Sanity (SP) for ${skill.name}! (Need ${cost} SP)`);
+      return;
+    }
+    if (curMana < mCost) {
+      setBanner(`Not enough Mana for ${skill.name}! (Need ${mCost} Mana)`);
       return;
     }
     if (skill.target === 'single_enemy') {
@@ -2264,6 +2288,9 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                   const spMax = h.maxSp ?? 100;
                   const spCur = h.currentSp ?? spMax;
                   const spPct = spMax > 0 ? Math.max(0, Math.min(100, (spCur / spMax) * 100)) : 0;
+                  const manaMax = h.maxMana ?? 50;
+                  const manaCur = h.currentMana ?? manaMax;
+                  const manaPct = manaMax > 0 ? Math.max(0, Math.min(100, (manaCur / manaMax) * 100)) : 0;
                   const gear = equippedGear[h.sourceId];
                   const xpNeeded = evalLevelFormula(
                     scenario.rules?.xpToNextLevelFormula ?? 'level * 100',
@@ -2278,7 +2305,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                         </strong>
                         <span>
                           <Heart size={10} color="var(--emerald)" style={{ verticalAlign: 'middle' }} /> {h.currentHp}/{h.maxHp}
-                          {h.shield > 0 ? ` (+${h.shield})` : ''} • {spCur}/{spMax} SP
+                          {h.shield > 0 ? ` (+${h.shield})` : ''} • Sanity {spCur}/{spMax} • Mana {manaCur}/{manaMax}
                         </span>
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.64rem', color: 'var(--muted)' }}>
@@ -2296,6 +2323,9 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                       </div>
                       <div className="hp-bar-bg" style={{ height: 3 }}>
                         <div className="hp-bar-fill" style={{ width: `${spPct}%`, background: '#38bdf8' }} />
+                      </div>
+                      <div className="hp-bar-bg" style={{ height: 3 }}>
+                        <div className="hp-bar-fill" style={{ width: `${manaPct}%`, background: '#a855f7' }} />
                       </div>
                     </div>
                   );
@@ -2683,6 +2713,9 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                 const spMax = h.maxSp ?? 100;
                 const spCur = h.currentSp ?? spMax;
                 const spPct = spMax > 0 ? Math.max(0, Math.min(100, (spCur / spMax) * 100)) : 0;
+                const manaMax = h.maxMana ?? 50;
+                const manaCur = h.currentMana ?? manaMax;
+                const manaPct = manaMax > 0 ? Math.max(0, Math.min(100, (manaCur / manaMax) * 100)) : 0;
                 const isLunging =
                   battleAnim?.attackerId === h.instanceId &&
                   battleAnim.kind === 'melee' &&
@@ -2729,10 +2762,16 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                         <div className="hp-bar-fill" style={{ width: `${hpPct}%` }} />
                       </div>
                       <div style={{ fontSize: '0.7rem', color: '#7dd3fc' }}>
-                        SP {spCur}/{spMax}
+                        Sanity {spCur}/{spMax}
                       </div>
-                      <div className="hp-bar-bg" style={{ height: 5 }}>
+                      <div className="hp-bar-bg" style={{ height: 5, marginBottom: 3 }}>
                         <div className="hp-bar-fill" style={{ width: `${spPct}%`, background: '#38bdf8' }} />
+                      </div>
+                      <div style={{ fontSize: '0.7rem', color: '#d8b4fe' }}>
+                        Mana {manaCur}/{manaMax}
+                      </div>
+                      <div className="hp-bar-bg" style={{ height: 4 }}>
+                        <div className="hp-bar-fill" style={{ width: `${manaPct}%`, background: '#a855f7' }} />
                       </div>
                     </div>
 
@@ -3104,7 +3143,10 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 8 }}>
                       {activeActor.skills.map((skill) => {
                         const cost = skill.spCost ?? 0;
-                        const canAfford = (activeActor.currentSp ?? 100) >= cost;
+                        const mCost = skill.manaCost ?? 0;
+                        const canAfford =
+                          (activeActor.currentSp ?? 100) >= cost &&
+                          (activeActor.currentMana ?? 50) >= mCost;
                         const atkType =
                           skill.attackType ??
                           (skill.target === 'single_enemy' || skill.target === 'random_enemy' || skill.target === 'all_enemies'
@@ -3135,6 +3177,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                               <div style={{ display: 'flex', gap: 4 }}>
                                 <span className="badge badge-purple" style={{ fontSize: '0.65rem' }}>{atkType}</span>
                                 {cost > 0 && <span className="badge badge-cyan" style={{ fontSize: '0.65rem' }}>{cost} SP</span>}
+                                {mCost > 0 && <span className="badge badge-purple" style={{ fontSize: '0.65rem' }}>{mCost} Mana</span>}
                               </div>
                             </div>
                             <div style={{ fontSize: '0.72rem', color: 'var(--gold)' }}>{summarizeOutcomeRange(skill.blocks)}</div>

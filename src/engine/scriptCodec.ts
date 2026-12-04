@@ -156,6 +156,15 @@ export function blocksToScript(blocks: EffectBlock[], indent = 0): string {
             : `${pad}heal_sp(${b.min}..${b.max}, ${formatScope(b.scope)})`
         );
         break;
+      case 'heal_mana':
+        lines.push(
+          b.formula
+            ? `${pad}heal_mana(${b.formula}, ${formatScope(b.scope)})`
+            : b.min === b.max
+            ? `${pad}heal_mana(${b.min}, ${formatScope(b.scope)})`
+            : `${pad}heal_mana(${b.min}..${b.max}, ${formatScope(b.scope)})`
+        );
+        break;
       case 'skip_turn':
         lines.push(
           b.stackVar && (b.stackCost ?? 0) > 0
@@ -399,12 +408,12 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       continue;
     }
 
-    // Unified dmg(expr, scope) / deal(expr, scope) / heal(expr, scope) / heal_sp(expr, scope) / shield(expr, scope)
-    m = trimmed.match(/^(dmg|deal|heal_sp|heal|shield)\(\s*(.+?)\s*,\s*([^,)]+)\s*\)$/i);
+    // Unified dmg(expr, scope) / deal(expr, scope) / heal(expr, scope) / heal_sp(expr, scope) / heal_mana(expr, scope) / shield(expr, scope)
+    m = trimmed.match(/^(dmg|deal|heal_sp|heal_mana|heal|shield)\(\s*(.+?)\s*,\s*([^,)]+)\s*\)$/i);
     if (m) {
       const fn = m[1].toLowerCase();
-      const blockType: 'damage' | 'heal' | 'heal_sp' | 'shield' =
-        fn === 'heal_sp' ? 'heal_sp' : fn === 'heal' ? 'heal' : fn === 'shield' ? 'shield' : 'damage';
+      const blockType: 'damage' | 'heal' | 'heal_sp' | 'heal_mana' | 'shield' =
+        fn === 'heal_sp' ? 'heal_sp' : fn === 'heal_mana' ? 'heal_mana' : fn === 'heal' ? 'heal' : fn === 'shield' ? 'shield' : 'damage';
       const rawExpr = m[2].trim().replace(/^["']|["']$/g, '');
       const scope = parseScope(m[3]);
       if (!scope) {
@@ -679,7 +688,7 @@ export function summarizeOutcomeRange(blocks: EffectBlock[]): string {
           shieldMin += b.min * mult;
           shieldMax += b.max * mult;
         }
-      } else if (b.type === 'heal_sp' || b.type === 'skip_turn' || b.type === 'dict_mod' || b.type === 'var_mod' || b.type === 'var_damage' || b.type === 'item_mod') {
+      } else if (b.type === 'heal_sp' || b.type === 'heal_mana' || b.type === 'skip_turn' || b.type === 'dict_mod' || b.type === 'var_mod' || b.type === 'var_damage' || b.type === 'item_mod') {
         hasStacks = true;
       } else if (b.type === 'coin_flip') {
         hasConditional = true;

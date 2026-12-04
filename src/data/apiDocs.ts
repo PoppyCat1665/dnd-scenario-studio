@@ -237,10 +237,10 @@ export const API_DOCS: ApiEntry[] = [
     summary: 'Flips N coins where each coin’s Heads % is computed from a formula (clamped 0–100%), running if_heads or if_tails per flip.',
     params: [
       { name: 'coins', type: 'number', description: 'Number of coins to flip (1–10)' },
-      { name: 'headsChanceFormula', type: 'string', description: 'Formula for Heads % (e.g. "50 + Sanity * 2")' },
+      { name: 'headsChanceFormula', type: 'string', description: 'Formula for Heads % (e.g. "50 + SP * 2")' },
     ],
     examples: [
-      'flip_coins(2, "50 + Sanity * 2"):\n  if_heads:\n    dmg(6..10, target)\n  if_tails:\n    log("Tails!")',
+      'flip_coins(2, "50 + SP * 2"):\n  if_heads:\n    dmg(6..10, target)\n  if_tails:\n    log("Tails!")',
     ],
   },
   {
