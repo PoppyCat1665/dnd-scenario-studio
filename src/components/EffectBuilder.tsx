@@ -912,47 +912,42 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
       ))}
 
       {depth === 0 && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-          {(
-            [
-              'damage',
-              'heal',
-              'heal_sp',
-              'heal_mana',
-              'shield',
-              'buff',
-              'skip_turn',
-              'item_mod',
-              'coin_flip',
-              'dict_mod',
-              'var_mod',
-              'var_damage',
-              'if',
-              'repeat',
-              'play_sound',
-              'log',
-            ] as EffectBlock['type'][]
-          ).map((t) => (
-            <button
-              key={t}
-              type="button"
-              className="btn btn-sm"
-              onClick={() => onChange([...blocks, makeDefaultBlock(t)])}
-            >
-              <Plus size={12} />{' '}
-              {t === 'dict_mod'
-                ? 'dict {key: val}'
-                : t === 'var_mod'
-                ? 'var'
-                : t === 'var_damage'
-                ? 'var dmg'
-                : t === 'item_mod'
-                ? 'item (give/take)'
-                : t === 'coin_flip'
-                ? 'coin flip (%)'
-                : t}
-            </button>
-          ))}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+          <select
+            value=""
+            onChange={(e) => {
+              const t = e.target.value as EffectBlock['type'] | '';
+              if (!t) return;
+              onChange([...blocks, makeDefaultBlock(t)]);
+            }}
+            style={{ width: '100%', maxWidth: 280, fontSize: '0.84rem', padding: '6px 10px' }}
+          >
+            <option value="">+ Add Block...</option>
+            <optgroup label="Combat &amp; Status">
+              <option value="damage">Damage</option>
+              <option value="heal">Heal HP</option>
+              <option value="shield">Shield</option>
+              <option value="buff">Buff / Debuff</option>
+              <option value="skip_turn">Skip Turn (Stun)</option>
+              <option value="var_damage">Variable Damage (var dmg)</option>
+            </optgroup>
+            <optgroup label="Resources &amp; Items">
+              <option value="heal_sp">Heal SP</option>
+              <option value="heal_mana">Heal Mana</option>
+              <option value="item_mod">Item (give / take)</option>
+            </optgroup>
+            <optgroup label="Control Flow &amp; Luck">
+              <option value="if">If / Elif / Else</option>
+              <option value="repeat">Repeat (Loop)</option>
+              <option value="coin_flip">Coin Flip (%)</option>
+            </optgroup>
+            <optgroup label="Variables, Audio &amp; Log">
+              <option value="var_mod">Variable (var)</option>
+              <option value="dict_mod">Dict &#123;key: val&#125;</option>
+              <option value="play_sound">Play Sound / SFX</option>
+              <option value="log">Log Message</option>
+            </optgroup>
+          </select>
         </div>
       )}
     </div>
