@@ -51,7 +51,7 @@ export const FileManager: React.FC<FileManagerProps> = ({
   const vspRef = useRef<HTMLInputElement>(null);
 
   return (
-    <div style={{ maxWidth: 1080, margin: '0 auto', padding: '28px 20px', display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <div style={{ maxWidth: 1080, margin: '0 auto', padding: '18px 14px', display: 'flex', flexDirection: 'column', gap: 18 }}>
       {/* Hero Banner */}
       <div
         className="card"
@@ -63,11 +63,12 @@ export const FileManager: React.FC<FileManagerProps> = ({
           justifyContent: 'space-between',
           alignItems: 'center',
           gap: 16,
-          padding: 22,
+          padding: 18,
+          overflow: 'hidden',
         }}
       >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+        <div style={{ minWidth: 0, flex: '1 1 320px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 8 }}>
             <span className="badge badge-gold">VoyageScript</span>
             <span className="badge badge-purple">Scenario File Manager</span>
             <button type="button" className="btn btn-sm" onClick={onOpenChangelog} title="View Update Log">
@@ -88,8 +89,8 @@ export const FileManager: React.FC<FileManagerProps> = ({
               </a>
             )}
           </div>
-          <h1 style={{ margin: '0 0 6px 0', fontSize: '1.55rem' }}>Your VoyageScript Scenarios</h1>
-          <div style={{ fontSize: '0.9rem', color: 'var(--muted)' }}>
+          <h1 style={{ margin: '0 0 6px 0', fontSize: 'clamp(1.25rem, 4vw, 1.55rem)' }}>Your VoyageScript Scenarios</h1>
+          <div style={{ fontSize: '0.88rem', color: 'var(--muted)' }}>
             Create a blank scenario template, import a <code>.vss</code> / <code>.json</code> scenario or folder, edit in Studio, or resume a <code>.vsp</code> save.
           </div>
         </div>
