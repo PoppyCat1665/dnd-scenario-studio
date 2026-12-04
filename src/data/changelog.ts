@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.8.0';
+export const APP_VERSION = 'v2.8.0-dev1';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,15 +10,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: 'v2.8.0',
+    version: 'v2.8.0-dev1',
     date: '2026-12-04',
     type: 'mini',
-    title: 'Directional Facing, Enemy Sight Cones & Directional Encounter Advantage',
+    title: '2D Continuous Movement, [E] Interactables, Mobile Joystick & d20 Backstab',
     highlights: [
-      'Both the Player ("YOU") and every roaming/guardian Enemy now track and display directional facing arrows (▲ ▼ ◀ ▶) on the Play Mode map.',
-      'Patrolling enemies only detect you when you enter their forward 90° Sight Cone (within 7 tiles and unobstructed by walls/water/closed doors). Once alerted, they chase until you break line of sight.',
-      'Striking an enemy from behind triggers an 85% Heads Backstab Coin Flip for Hero Ambush (All Heroes First + 3 Shield).',
-      'Face-to-face clashes use a Level-Difference Coin Flip (50% + 12% per level advantage, clamped 15–90%) where Heads = Hero Ambush and Tails = Enemy Advantage (All Enemies First). Being caught from behind by an enemy grants immediate Enemy Advantage.',
+      'Play Mode now runs at 60fps with smooth continuous 2D movement and wall/door sliding collision (grid is Editor-only).',
+      'Chests, Shops, Events, Doors, and Portals now show a floating [E] prompt on PC and a dedicated Interact button on mobile, paired with a Virtual Analog Joystick.',
+      'Moved Party Stats to Top-Left and Notifications/Bag to Top-Right (both collapsible) so bottom corners stay clear.',
+      'Added d20 Backstab rolls (Hero Advantage / Normal / Enemy Advantage) and full Editor customizability in Adjustable Scenario Rules, plus paused background enemy AI during combat/victory.',
     ],
   },
   {
