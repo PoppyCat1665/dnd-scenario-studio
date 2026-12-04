@@ -220,12 +220,49 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
   const skillGridRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const [viewportSize, setViewportSize] = useState({ w: 1280, h: 720 });
+type FacingDir = 'N' | 'S' | 'E' | 'W';
+
+const FACING_ARROW: Record<FacingDir, string> = {
+  N: '▲',
+  S: '▼',
+  E: '▶',
+  W: '◀',
+};
+
+const FACING_VEC: Record<FacingDir, [number, number]> = {
+  N: [0, -1],
+  S: [0, 1],
+  E: [1, 0],
+  W: [-1, 0],
+};
+
+function dirFromDelta(dx: number, dy: number, fallback: FacingDir = 'E'): FacingDir {
+  if (dx === 0 && dy === 0) return fallback;
+  if (Math.abs(dx) >= Math.abs(dy)) return dx > 0 ? 'E' : 'W';
+  return dy > 0 ? 'S' : 'N';
+}
+
+function isInSightCone(fx: number, fy: number, facing: FacingDir, tx: number, ty: number): boolean {
+  const dx = tx - fx;
+  const dy = ty - fy;
+  const [vx, vy] = FACING_VEC[facing];
+  const dot = dx * vx + dy * vy;
+  const perp = Math.abs(dx * vy - dy * vx);
+  return dot > 0 && perp <= dot;
+}
+
+function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): boolean {
+  const [vx, vy] = FACING_VEC[targetFacing];
+  return moveDx * vx + moveDy * vy > 0;
+}
+
   const [ambushPrompt, setAmbushPrompt] = useState<{
     placement: MapPlacement;
     enemyName: string;
     enemyIds: string[];
     isAmbushable: boolean;
     prevPos: { x: number; y: number };
+    encounterDirection?: 'player_behind' | 'enemy_behind' | 'front';
   } | null>(null);
   const [activeEvent, setActiveEvent] = useState<MapPlacement | null>(null);
   const [activeShop, setActiveShop] = useState<MapPlacement | null>(null);
@@ -239,8 +276,10 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
       ambushable: boolean;
       roamMode: 'stationary' | 'wander_chase';
       chasing: boolean;
+      facing: FacingDir;
     }>
   >([]);
+  const [playerFacing, setPlayerFacing] = useState<FacingDir>('E');
   const [rollOverlay, setRollOverlay] = useState<{
     kind: 'dice' | 'coin';
     title: string;
@@ -259,9 +298,13 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
   const startCombatWithEnemyIds = (
     enemyIds: string[],
     reason: string,
-    firstStrike = false,
+    advantage: boolean | 'hero' | 'enemy' | 'none' = 'none',
     placementId?: string
   ) => {
+    const advMode: 'hero' | 'enemy' | 'none' =
+      advantage === true ? 'hero' : advantage === false ? 'none' : advantage;
+    const firstStrike = advMode === 'hero';
+    const enemyFirst = advMode === 'enemy';
     if (enemyIds.length === 0) return;
     if (placementId) setActiveCombatPlacementId(placementId);
     const spawnedEnemies: CombatantState[] = enemyIds
@@ -308,6 +351,11 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     let all = firstStrike
       ? [...preparedHeroes, ...spawnedEnemies].sort((a, b) => {
           if (a.kind !== b.kind) return a.kind === 'character' ? -1 : 1;
+          return b.initiative - a.initiative;
+        })
+      : enemyFirst
+      ? [...preparedHeroes, ...spawnedEnemies].sort((a, b) => {
+          if (a.kind !== b.kind) return a.kind === 'enemy' ? -1 : 1;
           return b.initiative - a.initiative;
         })
       : turnMode === 'fixed'
@@ -370,6 +418,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
       ambushable: boolean;
       roamMode: 'stationary' | 'wander_chase';
       chasing: boolean;
+      facing: FacingDir;
     }> = [];
 
     for (const p of map.placements) {
@@ -379,6 +428,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
         const tmpl = scenario.enemies.find((e) => e.id === eIds[0]);
         const isAmb = p.ambushable !== undefined ? p.ambushable : tmpl?.encounterBehavior !== 'direct_fight';
         const roam = p.roamMode ?? (isAmb ? 'wander_chase' : 'stationary');
+        const dirs: FacingDir[] = ['N', 'S', 'E', 'W'];
         nextLive.push({
           id: p.id,
           x: p.x,
@@ -388,6 +438,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
           ambushable: isAmb,
           roamMode: roam,
           chasing: false,
+          facing: dirs[Math.floor(Math.random() * dirs.length)],
         });
       } else if (p.kind === 'spawn_zone') {
         const pool = p.enemyIds && p.enemyIds.length > 0 ? p.enemyIds : p.refId ? [p.refId] : [];
@@ -415,6 +466,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
           const cell = candidates.splice(pickIdx, 1)[0];
           const eid = pool[i % pool.length];
           const tmpl = scenario.enemies.find((e) => e.id === eid);
+          const dirs: FacingDir[] = ['N', 'S', 'E', 'W'];
           nextLive.push({
             id: spawnId,
             x: cell.x,
@@ -424,6 +476,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
             ambushable: tmpl?.encounterBehavior !== 'direct_fight',
             roamMode: 'wander_chase',
             chasing: false,
+            facing: dirs[Math.floor(Math.random() * dirs.length)],
           });
         }
       }
@@ -1058,6 +1111,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
   };
 
   const movePartyBy = (dx: number, dy: number) => {
+    setPlayerFacing(dirFromDelta(dx, dy, playerFacing));
     const map = activeMap;
     if (!map) return;
     const nx = partyPos.x + dx;
@@ -1148,6 +1202,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     } else {
       const liveFoe = liveEnemies.find((e) => e.x === nx && e.y === ny && !defeatedPlacementIds.includes(e.id));
       if (liveFoe) {
+        const encDir: 'player_behind' | 'front' = isBackstab(dx, dy, liveFoe.facing) ? 'player_behind' : 'front';
         setAmbushPrompt({
           placement: {
             id: liveFoe.id,
@@ -1163,6 +1218,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
           enemyIds: liveFoe.enemyIds,
           isAmbushable: liveFoe.ambushable,
           prevPos: { x: partyPos.x, y: partyPos.y },
+          encounterDirection: encDir,
         });
       }
     }
@@ -1214,7 +1270,8 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
             return foe;
           }
           const dist = Math.abs(partyPos.x - foe.x) + Math.abs(partyPos.y - foe.y);
-          const seesPlayer = dist <= 7 && hasLineOfSight(foe.x, foe.y, partyPos.x, partyPos.y);
+          const hasLOS = dist <= 7 && hasLineOfSight(foe.x, foe.y, partyPos.x, partyPos.y);
+          const seesPlayer = hasLOS && (foe.chasing || isInSightCone(foe.x, foe.y, foe.facing, partyPos.x, partyPos.y));
 
           const canStep = (tx: number, ty: number) => {
             if (tx < 0 || tx >= map.width || ty < 0 || ty >= map.height) return false;
@@ -1244,12 +1301,13 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
               );
             const best = options[0];
             if (best) {
+              const newFacing = dirFromDelta(best.x - foe.x, best.y - foe.y, foe.facing);
               if (best.x === partyPos.x && best.y === partyPos.y && !caughtBy) {
-                caughtBy = { ...foe, x: best.x, y: best.y, chasing: true };
+                caughtBy = { ...foe, x: best.x, y: best.y, chasing: true, facing: newFacing };
               }
-              return { ...foe, x: best.x, y: best.y, chasing: true };
+              return { ...foe, x: best.x, y: best.y, chasing: true, facing: newFacing };
             }
-            return { ...foe, chasing: true };
+            return { ...foe, chasing: true, facing: dirFromDelta(partyPos.x - foe.x, partyPos.y - foe.y, foe.facing) };
           } else {
             // Lost aggro -> wander randomly 50% of ticks
             if (Math.random() < 0.5) return { ...foe, chasing: false };
@@ -1258,12 +1316,15 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
               .filter((c) => canStep(c.x, c.y) && !(c.x === partyPos.x && c.y === partyPos.y));
             if (valid.length === 0) return { ...foe, chasing: false };
             const pick = valid[Math.floor(Math.random() * valid.length)];
-            return { ...foe, x: pick.x, y: pick.y, chasing: false };
+            const newFacing = dirFromDelta(pick.x - foe.x, pick.y - foe.y, foe.facing);
+            return { ...foe, x: pick.x, y: pick.y, chasing: false, facing: newFacing };
           }
         });
 
         if (caughtBy) {
           const foe = caughtBy as (typeof prev)[number];
+          const [fvx, fvy] = FACING_VEC[foe.facing];
+          const encDir: 'enemy_behind' | 'front' = isBackstab(fvx, fvy, playerFacing) ? 'enemy_behind' : 'front';
           setAmbushPrompt({
             placement: {
               id: foe.id,
@@ -1279,6 +1340,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
             enemyIds: foe.enemyIds,
             isAmbushable: foe.ambushable,
             prevPos: { x: partyPos.x, y: partyPos.y },
+            encounterDirection: encDir,
           });
         }
         return next;
@@ -1287,7 +1349,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
 
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inCombat, activeEvent, activeShop, ambushPrompt, rollOverlay, bagOpen, isDefeat, activeMap, partyPos, defeatedPlacementIds]);
+  }, [inCombat, activeEvent, activeShop, ambushPrompt, rollOverlay, bagOpen, isDefeat, activeMap, partyPos, playerFacing, defeatedPlacementIds]);
 
   // WASD / Arrow Key movement
   useEffect(() => {
@@ -1682,37 +1744,55 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
             {/* Live Roaming / Chasing / Guardian Enemies */}
             {liveEnemies
               .filter((e) => !defeatedPlacementIds.includes(e.id))
-              .map((foe) => (
-                <div
-                  key={foe.id}
-                  onClick={() => handleMapTileClick(foe.x, foe.y)}
-                  title={`${foe.label}${foe.chasing ? ' (Chasing!)' : foe.roamMode === 'stationary' ? ' (Guardian)' : ''}`}
-                  style={{
-                    position: 'absolute',
-                    left: foe.x * TILE_PX + 6,
-                    top: foe.y * TILE_PX + 6,
-                    width: TILE_PX - 12,
-                    height: TILE_PX - 12,
-                    borderRadius: '50%',
-                    background: foe.chasing
-                      ? 'radial-gradient(circle, #f87171, #b91c1c)'
-                      : 'radial-gradient(circle, #ef4444, #991b1b)',
-                    boxShadow: foe.chasing
-                      ? '0 0 18px rgba(239, 68, 68, 0.95), 0 0 0 3px rgba(254, 202, 202, 0.7)'
-                      : '0 0 14px rgba(239, 68, 68, 0.7)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: '#fff',
-                    fontSize: '0.68rem',
-                    fontWeight: 800,
-                    border: foe.roamMode === 'stationary' ? '2px solid #fbbf24' : '2px solid rgba(255,255,255,0.65)',
-                    transition: 'left 0.25s ease, top 0.25s ease',
-                  }}
-                >
-                  {foe.chasing ? '😡' : foe.enemyIds.length > 1 ? `x${foe.enemyIds.length}` : foe.label.slice(0, 3)}
-                </div>
-              ))}
+              .map((foe) => {
+                const arrowStyle: React.CSSProperties = {
+                  position: 'absolute',
+                  fontSize: '0.62rem',
+                  lineHeight: 1,
+                  color: '#fde047',
+                  textShadow: '0 1px 3px rgba(0,0,0,0.95)',
+                  pointerEvents: 'none',
+                  ...(foe.facing === 'N'
+                    ? { top: -8, left: '50%', transform: 'translateX(-50%)' }
+                    : foe.facing === 'S'
+                    ? { bottom: -8, left: '50%', transform: 'translateX(-50%)' }
+                    : foe.facing === 'E'
+                    ? { right: -8, top: '50%', transform: 'translateY(-50%)' }
+                    : { left: -8, top: '50%', transform: 'translateY(-50%)' }),
+                };
+                return (
+                  <div
+                    key={foe.id}
+                    onClick={() => handleMapTileClick(foe.x, foe.y)}
+                    title={`${foe.label} (Facing ${foe.facing})${foe.chasing ? ' (Chasing!)' : foe.roamMode === 'stationary' ? ' (Guardian)' : ''}`}
+                    style={{
+                      position: 'absolute',
+                      left: foe.x * TILE_PX + 6,
+                      top: foe.y * TILE_PX + 6,
+                      width: TILE_PX - 12,
+                      height: TILE_PX - 12,
+                      borderRadius: '50%',
+                      background: foe.chasing
+                        ? 'radial-gradient(circle, #f87171, #b91c1c)'
+                        : 'radial-gradient(circle, #ef4444, #991b1b)',
+                      boxShadow: foe.chasing
+                        ? '0 0 18px rgba(239, 68, 68, 0.95), 0 0 0 3px rgba(254, 202, 202, 0.7)'
+                        : '0 0 14px rgba(239, 68, 68, 0.7)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: '#fff',
+                      fontSize: '0.68rem',
+                      fontWeight: 800,
+                      border: foe.roamMode === 'stationary' ? '2px solid #fbbf24' : '2px solid rgba(255,255,255,0.65)',
+                      transition: 'left 0.25s ease, top 0.25s ease',
+                    }}
+                  >
+                    <span style={arrowStyle}>{FACING_ARROW[foe.facing]}</span>
+                    {foe.chasing ? '😡' : foe.enemyIds.length > 1 ? `x${foe.enemyIds.length}` : foe.label.slice(0, 3)}
+                  </div>
+                );
+              })}
 
             {/* Player Token ("You") */}
             <div
@@ -1736,6 +1816,25 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                 pointerEvents: 'none',
               }}
             >
+              <span
+                style={{
+                  position: 'absolute',
+                  fontSize: '0.62rem',
+                  lineHeight: 1,
+                  color: '#e0f2fe',
+                  textShadow: '0 1px 3px rgba(0,0,0,0.95)',
+                  pointerEvents: 'none',
+                  ...(playerFacing === 'N'
+                    ? { top: -8, left: '50%', transform: 'translateX(-50%)' }
+                    : playerFacing === 'S'
+                    ? { bottom: -8, left: '50%', transform: 'translateX(-50%)' }
+                    : playerFacing === 'E'
+                    ? { right: -8, top: '50%', transform: 'translateY(-50%)' }
+                    : { left: -8, top: '50%', transform: 'translateY(-50%)' }),
+                }}
+              >
+                {FACING_ARROW[playerFacing]}
+              </span>
               YOU
             </div>
           </div>
@@ -2730,13 +2829,32 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
         </div>
       )}
 
-      {/* Guardian vs Normal Enemy (SP Coin Toss) Encounter Prompt */}
+      {/* Guardian vs Directional Encounter Prompt */}
       {ambushPrompt && (() => {
         const leadHero = livingHeroes[0] ?? heroes[0];
+        const heroLevel = leadHero?.level ?? 1;
         const spMax = leadHero?.maxSp ?? 100;
         const spCur = leadHero?.currentSp ?? spMax;
         const spPct = spMax > 0 ? (spCur / spMax) * 100 : 100;
         const spCoinPct = Math.max(15, Math.min(90, Math.round(25 + spPct * 0.6)));
+        const enemyTemplates = ambushPrompt.enemyIds
+          .map((id) => scenario.enemies.find((e) => e.id === id))
+          .filter(Boolean);
+        const enemyLevel =
+          enemyTemplates.length > 0
+            ? Math.round(enemyTemplates.reduce((s, e) => s + (e?.level ?? 1), 0) / enemyTemplates.length)
+            : 1;
+        const levelClashPct = Math.max(15, Math.min(90, 50 + (heroLevel - enemyLevel) * 12));
+        const encDir = ambushPrompt.encounterDirection ?? 'front';
+
+        const badgeLabel = !ambushPrompt.isAmbushable
+          ? 'GUARDIAN'
+          : encDir === 'enemy_behind'
+          ? 'AMBUSHED!'
+          : encDir === 'player_behind'
+          ? 'BACKSTAB!'
+          : 'CLASH';
+
         return (
         <div
           style={{
@@ -2752,18 +2870,50 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
         >
           <div className="card" style={{ maxWidth: 480, width: '100%', borderColor: 'var(--crimson)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-              <span className="badge badge-crimson">{ambushPrompt.isAmbushable ? 'ENCOUNTER' : 'GUARDIAN'}</span>
+              <span className="badge badge-crimson">{badgeLabel}</span>
               <h3 style={{ margin: 0 }}>{ambushPrompt.enemyName}</h3>
             </div>
             <p style={{ color: '#d0d7de', margin: '0 0 14px 0' }}>
-              You encountered <strong>{ambushPrompt.enemyName}</strong> ({ambushPrompt.enemyIds.length}{' '}
-              {ambushPrompt.enemyIds.length === 1 ? 'enemy' : 'enemies'}).
-              {ambushPrompt.isAmbushable
-                ? ` Flip a coin (SP-scaled ${spCoinPct}% Heads) to Ambush or Escape, or fight head-on!`
-                : ' This Guardian blocks the way — engage in battle or step back?'}
+              {!ambushPrompt.isAmbushable ? (
+                <>
+                  You encountered <strong>{ambushPrompt.enemyName}</strong> ({ambushPrompt.enemyIds.length}{' '}
+                  {ambushPrompt.enemyIds.length === 1 ? 'enemy' : 'enemies'}). This Guardian blocks the way — engage in battle or step back?
+                </>
+              ) : encDir === 'enemy_behind' ? (
+                <>
+                  <strong>{ambushPrompt.enemyName}</strong> struck you from behind!{' '}
+                  <strong style={{ color: '#fca5a5' }}>Enemy Advantage — all enemies act first!</strong>
+                </>
+              ) : encDir === 'player_behind' ? (
+                <>
+                  You snuck up behind <strong>{ambushPrompt.enemyName}</strong>! Flip a coin (<strong>85% Heads</strong>) for{' '}
+                  <strong style={{ color: '#86efac' }}>Hero Ambush (All Heroes First + 3 Shield)</strong>, or try to slip past.
+                </>
+              ) : (
+                <>
+                  Face-to-face clash with <strong>{ambushPrompt.enemyName}</strong> (Lv.{enemyLevel} vs your Lv.{heroLevel})! Coin Flip (
+                  <strong>{levelClashPct}% Heads</strong>): Heads = Hero Ambush, Tails = Enemy Advantage!
+                </>
+              )}
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {ambushPrompt.isAmbushable && (
+              {ambushPrompt.isAmbushable && encDir === 'enemy_behind' && (
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  style={{ justifyContent: 'space-between' }}
+                  onClick={() => {
+                    const p = ambushPrompt;
+                    setAmbushPrompt(null);
+                    startCombatWithEnemyIds(p.enemyIds, `${p.enemyName} (Enemy Advantage!)`, 'enemy', p.placement.id);
+                  }}
+                >
+                  <span>⚠️ Brace for Ambush! (All Enemies Act First)</span>
+                  <span className="badge badge-crimson">Enemy Advantage</span>
+                </button>
+              )}
+
+              {ambushPrompt.isAmbushable && encDir === 'player_behind' && (
                 <>
                   <button
                     type="button"
@@ -2772,20 +2922,20 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                     onClick={() => {
                       const p = ambushPrompt;
                       setAmbushPrompt(null);
-                      const flip = tossCoin(Math.random, spCoinPct);
+                      const flip = tossCoin(Math.random, 85);
                       const ok = flip === 'Heads';
                       triggerAnimatedCheck(
                         'coin',
-                        `Ambush ${p.enemyName}`,
+                        `Backstab ${p.enemyName}`,
                         flip.toUpperCase(),
-                        ok ? `HEADS (${spCoinPct}%)! First Strike +3 Shield!` : `TAILS! Normal randomized combat!`,
+                        ok ? `HEADS (85%)! Hero Ambush — All Heroes First + 3 Shield!` : `TAILS! Normal randomized combat!`,
                         ok,
-                        () => startCombatWithEnemyIds(p.enemyIds, p.enemyName, ok, p.placement.id)
+                        () => startCombatWithEnemyIds(p.enemyIds, p.enemyName, ok ? 'hero' : 'none', p.placement.id)
                       );
                     }}
                   >
-                    <span>⚡ Ambush! (All Heroes Act First)</span>
-                    <span className="badge badge-gold">Coin ({spCoinPct}% Heads • SP)</span>
+                    <span>🗡️ Backstab Ambush! (All Heroes Act First)</span>
+                    <span className="badge badge-gold">Coin (85% Heads)</span>
                   </button>
                   <button
                     type="button"
@@ -2810,7 +2960,81 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                             );
                             setBanner(`Escaped from ${p.enemyName}!`);
                           } else {
-                            startCombatWithEnemyIds(p.enemyIds, `${p.enemyName} (Caught!)`, false, p.placement.id);
+                            startCombatWithEnemyIds(p.enemyIds, `${p.enemyName} (Caught!)`, 'none', p.placement.id);
+                          }
+                        }
+                      );
+                    }}
+                  >
+                    <span>🥷 Escape / Slip Past</span>
+                    <span className="badge badge-purple">Coin ({spCoinPct}% Heads • SP)</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    style={{ justifyContent: 'space-between' }}
+                    onClick={() => {
+                      const p = ambushPrompt;
+                      setAmbushPrompt(null);
+                      startCombatWithEnemyIds(p.enemyIds, p.enemyName, 'none', p.placement.id);
+                    }}
+                  >
+                    <span>⚔️ Fight! (Random Turn Order)</span>
+                    <span className="badge badge-crimson">Direct</span>
+                  </button>
+                </>
+              )}
+
+              {ambushPrompt.isAmbushable && encDir === 'front' && (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ justifyContent: 'space-between' }}
+                    onClick={() => {
+                      const p = ambushPrompt;
+                      setAmbushPrompt(null);
+                      const flip = tossCoin(Math.random, levelClashPct);
+                      const ok = flip === 'Heads';
+                      triggerAnimatedCheck(
+                        'coin',
+                        `Clash ${p.enemyName}`,
+                        flip.toUpperCase(),
+                        ok
+                          ? `HEADS (${levelClashPct}%)! Hero Ambush — All Heroes First + 3 Shield!`
+                          : `TAILS! Enemy Advantage — All Enemies Act First!`,
+                        ok,
+                        () => startCombatWithEnemyIds(p.enemyIds, p.enemyName, ok ? 'hero' : 'enemy', p.placement.id)
+                      );
+                    }}
+                  >
+                    <span>⚔️ Clash for Initiative!</span>
+                    <span className="badge badge-gold">Coin ({levelClashPct}% Heads • Lv)</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ justifyContent: 'space-between' }}
+                    onClick={() => {
+                      const p = ambushPrompt;
+                      setAmbushPrompt(null);
+                      const flip = tossCoin(Math.random, spCoinPct);
+                      const ok = flip === 'Heads';
+                      triggerAnimatedCheck(
+                        'coin',
+                        `Escape ${p.enemyName}`,
+                        flip.toUpperCase(),
+                        ok ? 'HEADS! Slipped away safely!' : 'TAILS! Caught in battle!',
+                        ok,
+                        () => {
+                          if (ok) {
+                            setPartyPos(p.prevPos);
+                            setLiveEnemies((prev) =>
+                              prev.map((e) => (e.id === p.placement.id ? { ...e, chasing: false } : e))
+                            );
+                            setBanner(`Escaped from ${p.enemyName}!`);
+                          } else {
+                            startCombatWithEnemyIds(p.enemyIds, `${p.enemyName} (Caught!)`, 'none', p.placement.id);
                           }
                         }
                       );
@@ -2821,34 +3045,37 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                   </button>
                 </>
               )}
-              <button
-                type="button"
-                className="btn btn-danger"
-                style={{ justifyContent: 'space-between' }}
-                onClick={() => {
-                  const p = ambushPrompt;
-                  setAmbushPrompt(null);
-                  startCombatWithEnemyIds(p.enemyIds, p.enemyName, false, p.placement.id);
-                }}
-              >
-                <span>⚔️ {ambushPrompt.isAmbushable ? 'Fight! (Random Turn Order)' : 'Engage & Fight!'}</span>
-                <span className="badge badge-crimson">Direct</span>
-              </button>
+
               {!ambushPrompt.isAmbushable && (
-                <button
-                  type="button"
-                  className="btn"
-                  style={{ justifyContent: 'space-between' }}
-                  onClick={() => {
-                    const p = ambushPrompt;
-                    setAmbushPrompt(null);
-                    setPartyPos(p.prevPos);
-                    setBanner(`Stepped back from ${p.enemyName}.`);
-                  }}
-                >
-                  <span>↩️ I&apos;m not ready (Step Back)</span>
-                  <span className="badge badge-cyan">Retreat</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    style={{ justifyContent: 'space-between' }}
+                    onClick={() => {
+                      const p = ambushPrompt;
+                      setAmbushPrompt(null);
+                      startCombatWithEnemyIds(p.enemyIds, p.enemyName, 'none', p.placement.id);
+                    }}
+                  >
+                    <span>⚔️ Engage &amp; Fight!</span>
+                    <span className="badge badge-crimson">Direct</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ justifyContent: 'space-between' }}
+                    onClick={() => {
+                      const p = ambushPrompt;
+                      setAmbushPrompt(null);
+                      setPartyPos(p.prevPos);
+                      setBanner(`Stepped back from ${p.enemyName}.`);
+                    }}
+                  >
+                    <span>↩️ I&apos;m not ready (Step Back)</span>
+                    <span className="badge badge-cyan">Retreat</span>
+                  </button>
+                </>
               )}
             </div>
           </div>

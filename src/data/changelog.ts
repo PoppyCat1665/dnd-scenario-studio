@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.7.0';
+export const APP_VERSION = 'v2.8.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -9,6 +9,18 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.8.0',
+    date: '2026-12-04',
+    type: 'mini',
+    title: 'Directional Facing, Enemy Sight Cones & Directional Encounter Advantage',
+    highlights: [
+      'Both the Player ("YOU") and every roaming/guardian Enemy now track and display directional facing arrows (▲ ▼ ◀ ▶) on the Play Mode map.',
+      'Patrolling enemies only detect you when you enter their forward 90° Sight Cone (within 7 tiles and unobstructed by walls/water/closed doors). Once alerted, they chase until you break line of sight.',
+      'Striking an enemy from behind triggers an 85% Heads Backstab Coin Flip for Hero Ambush (All Heroes First + 3 Shield).',
+      'Face-to-face clashes use a Level-Difference Coin Flip (50% + 12% per level advantage, clamped 15–90%) where Heads = Hero Ambush and Tails = Enemy Advantage (All Enemies First). Being caught from behind by an enemy grants immediate Enemy Advantage.',
+    ],
+  },
   {
     version: 'v2.7.0',
     date: '2026-12-04',
