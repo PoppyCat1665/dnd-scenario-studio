@@ -1144,7 +1144,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     prevPos: { x: number; y: number },
     encDir: 'player_behind' | 'enemy_behind' | 'front'
   ) => {
-    if (inCombat || isVictory || isDefeat || combatants.length > 0 || rollOverlay || ambushPrompt) return;
+    if (inCombat || isDefeat || rollOverlay || ambushPrompt) return;
     const rules = scenario.rules;
     if (!isAmbushable) {
       // Guardian: show Engage & Fight / I'm not ready (Step Back)
@@ -1401,15 +1401,14 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
 
   const isMapPaused =
     inCombat ||
-    isVictory ||
     isDefeat ||
-    combatants.length > 0 ||
     Boolean(activeEvent || activeShop || ambushPrompt || rollOverlay || bagOpen);
   const isMapPausedRef = useRef(isMapPaused);
   useEffect(() => {
     isMapPausedRef.current = isMapPaused;
     if (!isMapPaused) {
       encounterCooldownRef.current = performance.now() + 1200;
+      keysHeldRef.current = {};
     }
   }, [isMapPaused]);
 
@@ -1494,7 +1493,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       let enemiesChanged = false;
 
       const nextEnemies = prevEnemies.map((foe) => {
-        if (defeatedPlacementIds.includes(foe.id)) return foe;
+        if (defeatedPlacementIds.includes(foe.id) || foe.id === activeCombatPlacementId) return foe;
         let fx = foe.x;
         let fy = foe.y;
         let chasing = foe.chasing;

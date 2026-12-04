@@ -1,7 +1,7 @@
 {
   "name": "dnd-scenario-studio",
   "private": true,
-  "version": "2.8.0-dev1",
+  "version": "2.8.0-dev2",
   "type": "module",
   "scripts": {
     "dev": "vite",
