@@ -111,9 +111,9 @@ export function App() {
             localStorage.setItem('dnd_showcase_seeded_v2', '1');
             list = [...list.filter((s: Scenario) => s.meta?.id !== SHOWCASE_CAMPAIGN.meta.id), SHOWCASE_CAMPAIGN];
           }
-          const aethelgardSeeded = localStorage.getItem('dnd_aethelgard_seeded_v1');
+          const aethelgardSeeded = localStorage.getItem('dnd_aethelgard_seeded_v2');
           if (!aethelgardSeeded) {
-            localStorage.setItem('dnd_aethelgard_seeded_v1', '1');
+            localStorage.setItem('dnd_aethelgard_seeded_v2', '1');
             list = [...list.filter((s: Scenario) => s.meta?.id !== AETHELGARD_CAMPAIGN.meta.id), AETHELGARD_CAMPAIGN];
           }
           return list;

@@ -99,8 +99,10 @@ function buildHeroCombatants(scenario: Scenario): CombatantState[] {
 
 function formatVarStateSummary(v: VariableState): string {
   if (v.mode === 'dict') {
-    const entries = Object.entries(v.dict ?? {}).filter(([, val]) => val !== 0);
-    return entries.map(([k, val]) => `${k}:${val}`).join(' ');
+    const all = Object.entries(v.dict ?? {});
+    const nonZero = all.filter(([, val]) => val !== 0);
+    const list = nonZero.length > 0 ? nonZero : all;
+    return list.length > 0 ? list.map(([k, val]) => `${k}:${val}`).join(' ') : '0';
   }
   return String(v.value);
 }

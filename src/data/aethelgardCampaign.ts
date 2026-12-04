@@ -751,7 +751,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
       tiles: walled(32, 22, 'stone', [
         { x: 2, y: 2, w: 8, h: 6, tile: 'grass' },
         { x: 24, y: 0, w: 1, h: 22, tile: 'wall' },
-        { x: 24, y: 10, w: 1, h: 2, tile: 'door' },
+        { x: 24, y: 10, w: 1, h: 1, tile: 'door' },
       ]),
       placements: [
         { id: 'ae_p1_hero', kind: 'hero', refId: 'hero_kaelen', x: 4, y: 10, label: 'Party' },
@@ -790,7 +790,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
         { x: 10, y: 3, w: 4, h: 10, tile: 'water' },
         { x: 10, y: 11, w: 4, h: 2, tile: 'stone' },
         { x: 26, y: 0, w: 1, h: 24, tile: 'wall' },
-        { x: 26, y: 11, w: 1, h: 2, tile: 'door' },
+        { x: 26, y: 11, w: 1, h: 1, tile: 'door' },
       ]),
       placements: [
         { id: 'ae_p2_back', kind: 'portal', refId: 'map_ae_1', x: 1, y: 11, targetX: 27, targetY: 10, label: 'To Bastion' },
@@ -835,7 +835,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
         { x: 6, y: 16, w: 18, h: 4, tile: 'water' },
         { x: 15, y: 10, w: 1, h: 2, tile: 'trap' },
         { x: 26, y: 0, w: 1, h: 24, tile: 'wall' },
-        { x: 26, y: 11, w: 1, h: 2, tile: 'door' },
+        { x: 26, y: 11, w: 1, h: 1, tile: 'door' },
       ]),
       placements: [
         { id: 'ae_p3_back', kind: 'portal', refId: 'map_ae_2', x: 1, y: 11, targetX: 29, targetY: 11, label: 'To Wilds' },
@@ -875,7 +875,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
       height: 24,
       tiles: walled(36, 24, 'stone', [
         { x: 27, y: 0, w: 1, h: 24, tile: 'wall' },
-        { x: 27, y: 11, w: 1, h: 2, tile: 'door' },
+        { x: 27, y: 11, w: 1, h: 1, tile: 'door' },
       ]),
       placements: [
         { id: 'ae_p4_back', kind: 'portal', refId: 'map_ae_3', x: 1, y: 11, targetX: 29, targetY: 11, label: 'To Aqueduct' },
@@ -903,7 +903,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
       tiles: walled(36, 26, 'stone', [
         { x: 8, y: 3, w: 18, h: 5, tile: 'water' },
         { x: 27, y: 0, w: 1, h: 26, tile: 'wall' },
-        { x: 27, y: 12, w: 1, h: 2, tile: 'door' },
+        { x: 27, y: 12, w: 1, h: 1, tile: 'door' },
       ]),
       placements: [
         { id: 'ae_p5_back', kind: 'portal', refId: 'map_ae_4', x: 1, y: 12, targetX: 31, targetY: 11, label: 'To Outpost' },
@@ -942,7 +942,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
       tiles: walled(36, 26, 'stone', [
         { x: 14, y: 12, w: 2, h: 1, tile: 'trap' },
         { x: 27, y: 0, w: 1, h: 26, tile: 'wall' },
-        { x: 27, y: 12, w: 1, h: 2, tile: 'door' },
+        { x: 27, y: 12, w: 1, h: 1, tile: 'door' },
       ]),
       placements: [
         { id: 'ae_p6_back', kind: 'portal', refId: 'map_ae_5', x: 1, y: 12, targetX: 31, targetY: 12, label: 'To Frostspire' },
@@ -1005,7 +1005,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
       tiles: walled(40, 28, 'stone', [
         { x: 12, y: 4, w: 14, h: 3, tile: 'lava' },
         { x: 30, y: 0, w: 1, h: 28, tile: 'wall' },
-        { x: 30, y: 13, w: 1, h: 2, tile: 'door' },
+        { x: 30, y: 13, w: 1, h: 1, tile: 'door' },
       ]),
       placements: [
         { id: 'ae_p9_back', kind: 'portal', refId: 'map_ae_8', x: 1, y: 13, targetX: 33, targetY: 13, label: 'To Observatory' },
@@ -1034,7 +1034,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
         { x: 6, y: 4, w: 28, h: 3, tile: 'lava' },
         { x: 6, y: 21, w: 28, h: 3, tile: 'lava' },
         { x: 28, y: 0, w: 1, h: 28, tile: 'wall' },
-        { x: 28, y: 13, w: 1, h: 2, tile: 'door' },
+        { x: 28, y: 13, w: 1, h: 1, tile: 'door' },
       ]),
       placements: [
         { id: 'ae_p10_back', kind: 'portal', refId: 'map_ae_9', x: 1, y: 13, targetX: 35, targetY: 13, label: 'To Ramparts' },
