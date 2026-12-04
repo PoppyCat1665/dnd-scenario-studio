@@ -171,7 +171,7 @@ export interface Skill {
   id: string;
   name: string;
   description: string;
-  target: 'single_enemy' | 'all_enemies' | 'self' | 'single_ally' | 'all_allies';
+  target: 'single_enemy' | 'random_enemy' | 'all_enemies' | 'self' | 'single_ally' | 'random_ally' | 'all_allies';
   attackType?: SkillAttackType;
   spCost?: number;
   cooldownTurns?: number;

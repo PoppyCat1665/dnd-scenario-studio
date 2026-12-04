@@ -650,13 +650,15 @@ const SkillListEditor: React.FC<{
                 onChange={(e) => updateSkill(idx, { ...skill, target: e.target.value as Skill['target'] })}
               >
                 <option value="single_enemy">Single Enemy</option>
+                <option value="random_enemy">Random Enemy</option>
                 <option value="all_enemies">All Enemies</option>
                 <option value="self">Self</option>
                 <option value="single_ally">Single Ally</option>
+                <option value="random_ally">Random Ally</option>
                 <option value="all_allies">All Allies</option>
               </select>
               <select
-                value={skill.attackType ?? (skill.target === 'single_enemy' || skill.target === 'all_enemies' ? 'melee' : 'support')}
+                value={skill.attackType ?? (skill.target === 'single_enemy' || skill.target === 'random_enemy' || skill.target === 'all_enemies' ? 'melee' : 'support')}
                 onChange={(e) => updateSkill(idx, { ...skill, attackType: e.target.value as SkillAttackType })}
                 title="Battle animation type"
               >

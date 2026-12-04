@@ -199,6 +199,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     | { kind: 'item'; awarded: AwardedItem; targetSide: 'enemy' | 'ally' }
     | null
   >(null);
+  const [pendingConfirmSkill, setPendingConfirmSkill] = useState<Skill | null>(null);
   const [showTouchControls, setShowTouchControls] = useState(() =>
     typeof window !== 'undefined' &&
     (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window)
@@ -816,10 +817,18 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         ? healSkill
         : pool[Math.floor(Math.random() * pool.length)];
 
-    const target = aliveHeroes[Math.floor(Math.random() * aliveHeroes.length)];
+    const aliveEnemies = combatants.filter((c) => c.kind === 'enemy' && c.currentHp > 0);
+    const target =
+      chosenSkill.target === 'single_ally' || chosenSkill.target === 'random_ally'
+        ? aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)] ?? activeActor
+        : chosenSkill.target === 'self'
+        ? activeActor
+        : aliveHeroes[Math.floor(Math.random() * aliveHeroes.length)];
     const atkType: SkillAttackType =
       chosenSkill.attackType ??
-      (chosenSkill.target === 'single_enemy' || chosenSkill.target === 'all_enemies' ? 'melee' : 'support');
+      (chosenSkill.target === 'single_enemy' || chosenSkill.target === 'random_enemy' || chosenSkill.target === 'all_enemies'
+        ? 'melee'
+        : 'support');
 
     setBanner(`${activeActor.name} is choosing an action...`);
     setEnemyAiPreview({
@@ -896,14 +905,22 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     }
 
     setPendingTargetAction(null);
+    setPendingConfirmSkill(null);
     const target =
       (explicitTargetId ? combatants.find((c) => c.instanceId === explicitTargetId) : undefined) ??
-      combatants.find((c) => c.instanceId === selectedTargetId && c.currentHp > 0) ??
-      livingEnemies[0];
+      (skill.target === 'random_enemy'
+        ? livingEnemies[Math.floor(Math.random() * livingEnemies.length)]
+        : skill.target === 'random_ally'
+        ? livingHeroes[Math.floor(Math.random() * livingHeroes.length)]
+        : skill.target === 'self'
+        ? activeActor
+        : combatants.find((c) => c.instanceId === selectedTargetId && c.currentHp > 0) ?? livingEnemies[0]);
 
     const atkType: SkillAttackType =
       skill.attackType ??
-      (skill.target === 'single_enemy' || skill.target === 'all_enemies' ? 'melee' : 'support');
+      (skill.target === 'single_enemy' || skill.target === 'random_enemy' || skill.target === 'all_enemies'
+        ? 'melee'
+        : 'support');
 
     playSkillAnimation(activeActor.instanceId, target?.instanceId, atkType, () => {
       const withSpSpent = combatants.map((c) =>
@@ -940,13 +957,21 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       return;
     }
     if (skill.target === 'single_enemy') {
+      setPendingConfirmSkill(null);
       setPendingTargetAction({ kind: 'skill', skill, targetSide: 'enemy' });
       setBanner(`Select an Enemy target for "${skill.name}"...`);
       return;
     }
     if (skill.target === 'single_ally') {
+      setPendingConfirmSkill(null);
       setPendingTargetAction({ kind: 'skill', skill, targetSide: 'ally' });
       setBanner(`Select an Ally target for "${skill.name}"...`);
+      return;
+    }
+    if (skill.target === 'random_enemy' || skill.target === 'random_ally') {
+      setPendingTargetAction(null);
+      setPendingConfirmSkill(skill);
+      setBanner(`Confirm "${skill.name}" (picks a random ${skill.target === 'random_enemy' ? 'Enemy' : 'Ally'})...`);
       return;
     }
     executeHeroSkillOnTarget(skill);
@@ -1854,6 +1879,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
 
   useEffect(() => {
     setHoveredCombatantId(null);
+    setPendingConfirmSkill(null);
   }, [inCombat, turnIndex, activeEvent, pendingTargetAction]);
 
   useEffect(() => {
@@ -3012,7 +3038,42 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                     </button>
                   </div>
 
-                  {pendingTargetAction ? (
+                  {pendingConfirmSkill ? (
+                    <div
+                      style={{
+                        padding: '12px 16px',
+                        borderRadius: 8,
+                        background: 'rgba(250, 204, 21, 0.12)',
+                        border: '1px solid var(--gold)',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 12,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <strong style={{ color: 'var(--gold)', fontSize: '0.9rem' }}>
+                        Confirm "{pendingConfirmSkill.name}"? (Targets a random{' '}
+                        {pendingConfirmSkill.target === 'random_enemy' ? 'Enemy' : 'Ally'})
+                      </strong>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          onClick={() => executeHeroSkillOnTarget(pendingConfirmSkill)}
+                        >
+                          Confirm
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger"
+                          onClick={() => setPendingConfirmSkill(null)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : pendingTargetAction ? (
                     <div
                       style={{
                         padding: '14px 16px',
@@ -3046,7 +3107,9 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                         const canAfford = (activeActor.currentSp ?? 100) >= cost;
                         const atkType =
                           skill.attackType ??
-                          (skill.target === 'single_enemy' || skill.target === 'all_enemies' ? 'melee' : 'support');
+                          (skill.target === 'single_enemy' || skill.target === 'random_enemy' || skill.target === 'all_enemies'
+                            ? 'melee'
+                            : 'support');
                         return (
                           <button
                             key={skill.id}

@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.8.0-dev3';
+export const APP_VERSION = 'v2.8.0-dev4';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,15 +10,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: 'v2.8.0-dev3',
+    version: 'v2.8.0-dev4',
     date: '2026-12-04',
     type: 'mini',
-    title: '2D Continuous Movement, [E] Interactables, Mobile Joystick & d20 Backstab',
+    title: '2D Continuous Movement, [E] Interactables, Mobile Joystick, d20 Backstab & Random Target Skills',
     highlights: [
+      'Added "Random Enemy" and "Random Ally" skill targeting in Entity Creator & Combat, with a Confirm / Cancel prompt before rolling the random target.',
       'Play Mode now runs at 60fps with smooth continuous 2D movement and wall/door sliding collision (grid is Editor-only).',
       'Chests, Shops, Events, Doors, and Portals now show a floating [E] prompt on PC and a dedicated Interact button on mobile, paired with a Virtual Analog Joystick.',
       'Moved Party Stats to Top-Left and Notifications/Bag to Top-Right (both collapsible) so bottom corners stay clear.',
-      'Added d20 Backstab rolls (Hero Advantage / Normal / Enemy Advantage) and full Editor customizability in Adjustable Scenario Rules, plus paused background enemy AI during combat/victory.',
+      'Added d20 Backstab rolls (Hero Advantage / Normal / Enemy Advantage) and full Editor customizability in Adjustable Scenario Rules, plus fixed post-combat rAF loop lock.',
     ],
   },
   {
