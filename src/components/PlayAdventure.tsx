@@ -228,6 +228,19 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     prevPos: { x: number; y: number };
   } | null>(null);
   const [activeEvent, setActiveEvent] = useState<MapPlacement | null>(null);
+  const [activeShop, setActiveShop] = useState<MapPlacement | null>(null);
+  const [liveEnemies, setLiveEnemies] = useState<
+    Array<{
+      id: string;
+      x: number;
+      y: number;
+      enemyIds: string[];
+      label: string;
+      ambushable: boolean;
+      roamMode: 'stationary' | 'wander_chase';
+      chasing: boolean;
+    }>
+  >([]);
   const [rollOverlay, setRollOverlay] = useState<{
     kind: 'dice' | 'coin';
     title: string;
@@ -282,19 +295,26 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
 
     if (spawnedEnemies.length === 0) return;
 
-    const preparedHeroes = heroes.map((h) => ({
-      ...h,
-      initiative: firstStrike ? h.initiative + 100 : h.initiative,
-      shield: firstStrike ? h.shield + 3 : h.shield,
-    }));
+    const preparedHeroes = heroes.map((h) => {
+      const freshInit = rollDice(20, 1, h.level ?? 1).total;
+      return {
+        ...h,
+        initiative: firstStrike ? freshInit + 100 : freshInit,
+        shield: firstStrike ? h.shield + 3 : h.shield,
+      };
+    });
 
     const turnMode = scenario.rules?.turnOrderMode ?? 'initiative';
-    let all =
-      turnMode === 'fixed'
-        ? [...preparedHeroes, ...spawnedEnemies]
-        : turnMode === 'level'
-        ? [...preparedHeroes, ...spawnedEnemies].sort((a, b) => (b.level ?? 1) - (a.level ?? 1))
-        : [...preparedHeroes, ...spawnedEnemies].sort((a, b) => b.initiative - a.initiative);
+    let all = firstStrike
+      ? [...preparedHeroes, ...spawnedEnemies].sort((a, b) => {
+          if (a.kind !== b.kind) return a.kind === 'character' ? -1 : 1;
+          return b.initiative - a.initiative;
+        })
+      : turnMode === 'fixed'
+      ? [...preparedHeroes, ...spawnedEnemies]
+      : turnMode === 'level'
+      ? [...preparedHeroes, ...spawnedEnemies].sort((a, b) => (b.level ?? 1) - (a.level ?? 1))
+      : [...preparedHeroes, ...spawnedEnemies].sort((a, b) => b.initiative - a.initiative);
     let curGlobal = globalVars;
     const combatStartLogs: string[] = [];
 
@@ -325,11 +345,90 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     });
   };
 
-  // Clear combat when switching map areas (enemies trigger when approached on the map!)
+  // Clear combat & initialize live roaming/spawned enemies when switching map areas
   useEffect(() => {
     setCombatants([]);
     setTurnIndex(0);
     setActiveCombatPlacementId(null);
+    setActiveShop(null);
+
+    const map = activeMap;
+    if (!map) {
+      setLiveEnemies([]);
+      return;
+    }
+
+    const heroPlc = map.placements.find((p) => p.kind === 'hero');
+    const safeOrigin = heroPlc ? { x: heroPlc.x, y: heroPlc.y } : partyPos;
+
+    const nextLive: Array<{
+      id: string;
+      x: number;
+      y: number;
+      enemyIds: string[];
+      label: string;
+      ambushable: boolean;
+      roamMode: 'stationary' | 'wander_chase';
+      chasing: boolean;
+    }> = [];
+
+    for (const p of map.placements) {
+      if (p.kind === 'enemy' && !defeatedPlacementIds.includes(p.id)) {
+        const eIds = p.enemyIds && p.enemyIds.length > 0 ? p.enemyIds : p.refId ? [p.refId] : [];
+        if (eIds.length === 0) continue;
+        const tmpl = scenario.enemies.find((e) => e.id === eIds[0]);
+        const isAmb = p.ambushable !== undefined ? p.ambushable : tmpl?.encounterBehavior !== 'direct_fight';
+        const roam = p.roamMode ?? (isAmb ? 'wander_chase' : 'stationary');
+        nextLive.push({
+          id: p.id,
+          x: p.x,
+          y: p.y,
+          enemyIds: eIds,
+          label: p.label && p.label !== 'Enemy' ? p.label : tmpl?.name ?? 'Enemy',
+          ambushable: isAmb,
+          roamMode: roam,
+          chasing: false,
+        });
+      } else if (p.kind === 'spawn_zone') {
+        const pool = p.enemyIds && p.enemyIds.length > 0 ? p.enemyIds : p.refId ? [p.refId] : [];
+        if (pool.length === 0) continue;
+        const count = p.spawnCount ?? 2;
+        const radius = p.spawnRadius ?? 6;
+        const minDist = p.minPlayerDist ?? 5;
+        const candidates: Array<{ x: number; y: number }> = [];
+        for (let yy = Math.max(1, p.y - radius); yy <= Math.min(map.height - 2, p.y + radius); yy++) {
+          for (let xx = Math.max(1, p.x - radius); xx <= Math.min(map.width - 2, p.x + radius); xx++) {
+            const tile = map.tiles[yy * map.width + xx];
+            if (tile === 'wall' || tile === 'water') continue;
+            const distToPlayer = Math.abs(xx - safeOrigin.x) + Math.abs(yy - safeOrigin.y);
+            if (distToPlayer < minDist) continue;
+            const hasBlockingToken = map.placements.some(
+              (pl) => pl.x === xx && pl.y === yy && (pl.kind === 'door' || pl.kind === 'portal' || pl.kind === 'shop')
+            );
+            if (!hasBlockingToken) candidates.push({ x: xx, y: yy });
+          }
+        }
+        for (let i = 0; i < count && candidates.length > 0; i++) {
+          const spawnId = `${p.id}_sp_${i}`;
+          if (defeatedPlacementIds.includes(spawnId)) continue;
+          const pickIdx = Math.floor(Math.random() * candidates.length);
+          const cell = candidates.splice(pickIdx, 1)[0];
+          const eid = pool[i % pool.length];
+          const tmpl = scenario.enemies.find((e) => e.id === eid);
+          nextLive.push({
+            id: spawnId,
+            x: cell.x,
+            y: cell.y,
+            enemyIds: [eid],
+            label: tmpl?.name ?? 'Roaming Foe',
+            ambushable: tmpl?.encounterBehavior !== 'direct_fight',
+            roamMode: 'wander_chase',
+            chasing: false,
+          });
+        }
+      }
+    }
+    setLiveEnemies(nextLive);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentMapId, scenario.meta.id]);
 
@@ -1042,40 +1141,158 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
       openSpecificChest(token.refId, false);
     } else if (token && token.kind === 'portal') {
       switchMapArea(token.refId, token.targetX, token.targetY);
+    } else if (token && token.kind === 'shop') {
+      setActiveShop(token);
     } else if (token && token.kind === 'event' && !resolvedEventIds.includes(token.id)) {
       setActiveEvent(token);
-    } else if (token && token.kind === 'enemy' && !defeatedPlacementIds.includes(token.id)) {
-      const nodeEnemyIds =
-        token.enemyIds && token.enemyIds.length > 0
-          ? token.enemyIds
-          : token.refId
-          ? [token.refId]
-          : [];
-      const tmpl = scenario.enemies.find((e) => e.id === nodeEnemyIds[0]);
-      const encounterName =
-        token.label && token.label !== 'Enemy'
-          ? token.label
-          : nodeEnemyIds.length > 1
-          ? `${tmpl?.name ?? 'Enemy'} + ${nodeEnemyIds.length - 1} more`
-          : tmpl?.name ?? 'Enemy';
-      const isAmbushable =
-        token.ambushable !== undefined
-          ? token.ambushable
-          : tmpl?.encounterBehavior !== 'direct_fight';
-      setAmbushPrompt({
-        placement: token,
-        enemyName: encounterName,
-        enemyIds: nodeEnemyIds,
-        isAmbushable,
-        prevPos: { x: partyPos.x, y: partyPos.y },
-      });
+    } else {
+      const liveFoe = liveEnemies.find((e) => e.x === nx && e.y === ny && !defeatedPlacementIds.includes(e.id));
+      if (liveFoe) {
+        setAmbushPrompt({
+          placement: {
+            id: liveFoe.id,
+            kind: 'enemy',
+            refId: liveFoe.enemyIds[0] ?? '',
+            enemyIds: liveFoe.enemyIds,
+            ambushable: liveFoe.ambushable,
+            x: liveFoe.x,
+            y: liveFoe.y,
+            label: liveFoe.label,
+          },
+          enemyName: liveFoe.label,
+          enemyIds: liveFoe.enemyIds,
+          isAmbushable: liveFoe.ambushable,
+          prevPos: { x: partyPos.x, y: partyPos.y },
+        });
+      }
     }
   };
+
+  // Line-of-Sight raycast blocked by walls, water, and closed doors
+  const hasLineOfSight = (x0: number, y0: number, x1: number, y1: number): boolean => {
+    const map = activeMap;
+    if (!map) return false;
+    let cx = x0;
+    let cy = y0;
+    const dx = Math.abs(x1 - x0);
+    const dy = Math.abs(y1 - y0);
+    const sx = x0 < x1 ? 1 : -1;
+    const sy = y0 < y1 ? 1 : -1;
+    let err = dx - dy;
+
+    while (cx !== x1 || cy !== y1) {
+      if (!(cx === x0 && cy === y0)) {
+        const tile = map.tiles[cy * map.width + cx];
+        if (tile === 'wall' || tile === 'water') return false;
+        const door = map.placements.find((p) => p.x === cx && p.y === cy && p.kind === 'door');
+        if (door && !isDoorOpen(door)) return false;
+      }
+      const e2 = 2 * err;
+      if (e2 > -dy) {
+        err -= dy;
+        cx += sx;
+      }
+      if (e2 < dx) {
+        err += dx;
+        cy += sy;
+      }
+    }
+    return true;
+  };
+
+  // Real-time 700ms enemy wander & LOS chase tick
+  useEffect(() => {
+    if (inCombat || activeEvent || activeShop || ambushPrompt || rollOverlay || bagOpen || isDefeat) return;
+    const map = activeMap;
+    if (!map) return;
+
+    const timer = setInterval(() => {
+      setLiveEnemies((prev) => {
+        let caughtBy: (typeof prev)[number] | null = null;
+        const next = prev.map((foe) => {
+          if (defeatedPlacementIds.includes(foe.id) || foe.roamMode !== 'wander_chase') {
+            return foe;
+          }
+          const dist = Math.abs(partyPos.x - foe.x) + Math.abs(partyPos.y - foe.y);
+          const seesPlayer = dist <= 7 && hasLineOfSight(foe.x, foe.y, partyPos.x, partyPos.y);
+
+          const canStep = (tx: number, ty: number) => {
+            if (tx < 0 || tx >= map.width || ty < 0 || ty >= map.height) return false;
+            const tile = map.tiles[ty * map.width + tx];
+            if (tile === 'wall' || tile === 'water') return false;
+            const door = map.placements.find((p) => p.x === tx && p.y === ty && p.kind === 'door');
+            if (door && !isDoorOpen(door)) return false;
+            return true;
+          };
+
+          const dirs = [
+            { dx: 1, dy: 0 },
+            { dx: -1, dy: 0 },
+            { dx: 0, dy: 1 },
+            { dx: 0, dy: -1 },
+          ];
+
+          if (seesPlayer) {
+            const options = dirs
+              .map((d) => ({ x: foe.x + d.dx, y: foe.y + d.dy }))
+              .filter((c) => canStep(c.x, c.y))
+              .sort(
+                (a, b) =>
+                  Math.abs(a.x - partyPos.x) +
+                  Math.abs(a.y - partyPos.y) -
+                  (Math.abs(b.x - partyPos.x) + Math.abs(b.y - partyPos.y))
+              );
+            const best = options[0];
+            if (best) {
+              if (best.x === partyPos.x && best.y === partyPos.y && !caughtBy) {
+                caughtBy = { ...foe, x: best.x, y: best.y, chasing: true };
+              }
+              return { ...foe, x: best.x, y: best.y, chasing: true };
+            }
+            return { ...foe, chasing: true };
+          } else {
+            // Lost aggro -> wander randomly 50% of ticks
+            if (Math.random() < 0.5) return { ...foe, chasing: false };
+            const valid = dirs
+              .map((d) => ({ x: foe.x + d.dx, y: foe.y + d.dy }))
+              .filter((c) => canStep(c.x, c.y) && !(c.x === partyPos.x && c.y === partyPos.y));
+            if (valid.length === 0) return { ...foe, chasing: false };
+            const pick = valid[Math.floor(Math.random() * valid.length)];
+            return { ...foe, x: pick.x, y: pick.y, chasing: false };
+          }
+        });
+
+        if (caughtBy) {
+          const foe = caughtBy as (typeof prev)[number];
+          setAmbushPrompt({
+            placement: {
+              id: foe.id,
+              kind: 'enemy',
+              refId: foe.enemyIds[0] ?? '',
+              enemyIds: foe.enemyIds,
+              ambushable: foe.ambushable,
+              x: foe.x,
+              y: foe.y,
+              label: foe.label,
+            },
+            enemyName: foe.label,
+            enemyIds: foe.enemyIds,
+            isAmbushable: foe.ambushable,
+            prevPos: { x: partyPos.x, y: partyPos.y },
+          });
+        }
+        return next;
+      });
+    }, 700);
+
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inCombat, activeEvent, activeShop, ambushPrompt, rollOverlay, bagOpen, isDefeat, activeMap, partyPos, defeatedPlacementIds]);
 
   // WASD / Arrow Key movement
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (activeEvent || rollOverlay || ambushPrompt || inCombat) return;
+      if (activeEvent || activeShop || rollOverlay || ambushPrompt || inCombat) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
@@ -1393,15 +1610,13 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
               });
             })}
 
-            {/* Map Entities (Chests, Grouped Enemies, Portals, Events) */}
+            {/* Map Entities (Chests, Portals, Events, Doors, Shops) */}
             {activeMap.placements
-              .filter((p) => p.kind !== 'hero')
+              .filter((p) => p.kind !== 'hero' && p.kind !== 'enemy' && p.kind !== 'spawn_zone')
               .map((p) => {
                 const chestOpened = p.kind === 'chest' && openedChestIds.includes(p.refId);
                 const evtDone = p.kind === 'event' && resolvedEventIds.includes(p.id);
-                const enemyDead = p.kind === 'enemy' && defeatedPlacementIds.includes(p.id);
-                if (chestOpened || evtDone || enemyDead) return null;
-                const enemyCount = p.kind === 'enemy' ? (p.enemyIds?.length || (p.refId ? 1 : 0)) : 0;
+                if (chestOpened || evtDone) return null;
                 const doorOpen = p.kind === 'door' && isDoorOpen(p);
 
                 return (
@@ -1415,14 +1630,14 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                       top: p.y * TILE_PX + 6,
                       width: TILE_PX - 12,
                       height: TILE_PX - 12,
-                      borderRadius: p.kind === 'portal' || p.kind === 'enemy' ? '50%' : 8,
+                      borderRadius: p.kind === 'portal' ? '50%' : 8,
                       background:
-                        p.kind === 'enemy'
-                          ? 'radial-gradient(circle, #ef4444, #991b1b)'
-                          : p.kind === 'portal'
+                        p.kind === 'portal'
                           ? 'radial-gradient(circle, #38bdf8, #0369a1)'
                           : p.kind === 'event'
                           ? 'radial-gradient(circle, #a855f7, #6b21a8)'
+                          : p.kind === 'shop'
+                          ? 'radial-gradient(circle, #14b8a6, #0f766e)'
                           : p.kind === 'door'
                           ? doorOpen
                             ? 'radial-gradient(circle, #10b981, #047857)'
@@ -1431,10 +1646,10 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                       boxShadow:
                         p.kind === 'portal'
                           ? '0 0 14px rgba(56, 189, 248, 0.85)'
-                          : p.kind === 'enemy'
-                          ? '0 0 14px rgba(239, 68, 68, 0.7)'
                           : p.kind === 'event'
                           ? '0 0 12px rgba(168, 85, 247, 0.8)'
+                          : p.kind === 'shop'
+                          ? '0 0 12px rgba(20, 184, 166, 0.8)'
                           : p.kind === 'door' && !doorOpen
                           ? '0 0 12px rgba(245, 158, 11, 0.8)'
                           : '0 4px 10px rgba(0,0,0,0.6)',
@@ -1453,16 +1668,51 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                       ? '❗'
                       : p.kind === 'chest'
                       ? '📦'
+                      : p.kind === 'shop'
+                      ? '🛍️'
                       : p.kind === 'door'
                       ? doorOpen
                         ? '🔓'
                         : '🔒'
-                      : enemyCount > 1
-                      ? `x${enemyCount}`
-                      : (p.label ?? 'FOE').slice(0, 4)}
+                      : p.kind}
                   </div>
                 );
               })}
+
+            {/* Live Roaming / Chasing / Guardian Enemies */}
+            {liveEnemies
+              .filter((e) => !defeatedPlacementIds.includes(e.id))
+              .map((foe) => (
+                <div
+                  key={foe.id}
+                  onClick={() => handleMapTileClick(foe.x, foe.y)}
+                  title={`${foe.label}${foe.chasing ? ' (Chasing!)' : foe.roamMode === 'stationary' ? ' (Guardian)' : ''}`}
+                  style={{
+                    position: 'absolute',
+                    left: foe.x * TILE_PX + 6,
+                    top: foe.y * TILE_PX + 6,
+                    width: TILE_PX - 12,
+                    height: TILE_PX - 12,
+                    borderRadius: '50%',
+                    background: foe.chasing
+                      ? 'radial-gradient(circle, #f87171, #b91c1c)'
+                      : 'radial-gradient(circle, #ef4444, #991b1b)',
+                    boxShadow: foe.chasing
+                      ? '0 0 18px rgba(239, 68, 68, 0.95), 0 0 0 3px rgba(254, 202, 202, 0.7)'
+                      : '0 0 14px rgba(239, 68, 68, 0.7)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: '#fff',
+                    fontSize: '0.68rem',
+                    fontWeight: 800,
+                    border: foe.roamMode === 'stationary' ? '2px solid #fbbf24' : '2px solid rgba(255,255,255,0.65)',
+                    transition: 'left 0.25s ease, top 0.25s ease',
+                  }}
+                >
+                  {foe.chasing ? '😡' : foe.enemyIds.length > 1 ? `x${foe.enemyIds.length}` : foe.label.slice(0, 3)}
+                </div>
+              ))}
 
             {/* Player Token ("You") */}
             <div
@@ -2480,8 +2730,14 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
         </div>
       )}
 
-      {/* Ambush / Sneak vs Direct Fight Prompt */}
-      {ambushPrompt && (
+      {/* Guardian vs Normal Enemy (SP Coin Toss) Encounter Prompt */}
+      {ambushPrompt && (() => {
+        const leadHero = livingHeroes[0] ?? heroes[0];
+        const spMax = leadHero?.maxSp ?? 100;
+        const spCur = leadHero?.currentSp ?? spMax;
+        const spPct = spMax > 0 ? (spCur / spMax) * 100 : 100;
+        const spCoinPct = Math.max(15, Math.min(90, Math.round(25 + spPct * 0.6)));
+        return (
         <div
           style={{
             position: 'fixed',
@@ -2496,15 +2752,15 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
         >
           <div className="card" style={{ maxWidth: 480, width: '100%', borderColor: 'var(--crimson)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-              <span className="badge badge-crimson">ENCOUNTER</span>
+              <span className="badge badge-crimson">{ambushPrompt.isAmbushable ? 'ENCOUNTER' : 'GUARDIAN'}</span>
               <h3 style={{ margin: 0 }}>{ambushPrompt.enemyName}</h3>
             </div>
             <p style={{ color: '#d0d7de', margin: '0 0 14px 0' }}>
               You encountered <strong>{ambushPrompt.enemyName}</strong> ({ambushPrompt.enemyIds.length}{' '}
               {ambushPrompt.enemyIds.length === 1 ? 'enemy' : 'enemies'}).
               {ambushPrompt.isAmbushable
-                ? ' Ambush for First Strike, sneak past, fight head-on, or step back?'
-                : ' Are you ready to fight, or do you want to step back?'}
+                ? ` Flip a coin (SP-scaled ${spCoinPct}% Heads) to Ambush or Escape, or fight head-on!`
+                : ' This Guardian blocks the way — engage in battle or step back?'}
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {ambushPrompt.isAmbushable && (
@@ -2516,20 +2772,20 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                     onClick={() => {
                       const p = ambushPrompt;
                       setAmbushPrompt(null);
-                      const roll = rollDice(20, 1, 0, 'normal', 10);
-                      const ok = Boolean(roll.success);
+                      const flip = tossCoin(Math.random, spCoinPct);
+                      const ok = flip === 'Heads';
                       triggerAnimatedCheck(
-                        'dice',
+                        'coin',
                         `Ambush ${p.enemyName}`,
-                        String(roll.total),
-                        ok ? 'AMBUSH SUCCESS! First Strike +3 Shield!' : 'Spotted! Normal Combat!',
+                        flip.toUpperCase(),
+                        ok ? `HEADS (${spCoinPct}%)! First Strike +3 Shield!` : `TAILS! Normal randomized combat!`,
                         ok,
                         () => startCombatWithEnemyIds(p.enemyIds, p.enemyName, ok, p.placement.id)
                       );
                     }}
                   >
-                    <span>⚡ Ambush! (First Strike)</span>
-                    <span className="badge badge-gold">Luck d20 &gt;= 10</span>
+                    <span>⚡ Ambush! (All Heroes Act First)</span>
+                    <span className="badge badge-gold">Coin ({spCoinPct}% Heads • SP)</span>
                   </button>
                   <button
                     type="button"
@@ -2538,18 +2794,21 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                     onClick={() => {
                       const p = ambushPrompt;
                       setAmbushPrompt(null);
-                      const roll = rollDice(20, 1, 0, 'normal', 13);
-                      const ok = Boolean(roll.success);
+                      const flip = tossCoin(Math.random, spCoinPct);
+                      const ok = flip === 'Heads';
                       triggerAnimatedCheck(
-                        'dice',
-                        `Sneak Past ${p.enemyName}`,
-                        String(roll.total),
-                        ok ? 'Slipped past unnoticed!' : 'Caught! Prepare to fight!',
+                        'coin',
+                        `Escape ${p.enemyName}`,
+                        flip.toUpperCase(),
+                        ok ? 'HEADS! Slipped away safely!' : 'TAILS! Caught in battle!',
                         ok,
                         () => {
                           if (ok) {
-                            setDefeatedPlacementIds((prev) => [...prev, p.placement.id]);
-                            setBanner(`Sneaked past ${p.enemyName}!`);
+                            setPartyPos(p.prevPos);
+                            setLiveEnemies((prev) =>
+                              prev.map((e) => (e.id === p.placement.id ? { ...e, chasing: false } : e))
+                            );
+                            setBanner(`Escaped from ${p.enemyName}!`);
                           } else {
                             startCombatWithEnemyIds(p.enemyIds, `${p.enemyName} (Caught!)`, false, p.placement.id);
                           }
@@ -2557,8 +2816,8 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                       );
                     }}
                   >
-                    <span>🥷 Sneak Past</span>
-                    <span className="badge badge-purple">Luck d20 &gt;= 13</span>
+                    <span>🥷 Escape / Slip Past</span>
+                    <span className="badge badge-purple">Coin ({spCoinPct}% Heads • SP)</span>
                   </button>
                 </>
               )}
@@ -2572,23 +2831,110 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                   startCombatWithEnemyIds(p.enemyIds, p.enemyName, false, p.placement.id);
                 }}
               >
-                <span>⚔️ {ambushPrompt.isAmbushable ? 'Walk Up & Fight' : 'Engage & Fight!'}</span>
+                <span>⚔️ {ambushPrompt.isAmbushable ? 'Fight! (Random Turn Order)' : 'Engage & Fight!'}</span>
                 <span className="badge badge-crimson">Direct</span>
               </button>
-              <button
-                type="button"
-                className="btn"
-                style={{ justifyContent: 'space-between' }}
-                onClick={() => {
-                  const p = ambushPrompt;
-                  setAmbushPrompt(null);
-                  setPartyPos(p.prevPos);
-                  setBanner(`Stepped back from ${p.enemyName}.`);
-                }}
-              >
-                <span>↩️ I&apos;m not ready (Step Back)</span>
-                <span className="badge badge-cyan">Retreat</span>
-              </button>
+              {!ambushPrompt.isAmbushable && (
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ justifyContent: 'space-between' }}
+                  onClick={() => {
+                    const p = ambushPrompt;
+                    setAmbushPrompt(null);
+                    setPartyPos(p.prevPos);
+                    setBanner(`Stepped back from ${p.enemyName}.`);
+                  }}
+                >
+                  <span>↩️ I&apos;m not ready (Step Back)</span>
+                  <span className="badge badge-cyan">Retreat</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+        );
+      })()}
+
+      {/* Shop Node Modal */}
+      {activeShop && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.75)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 55,
+            padding: 20,
+          }}
+        >
+          <div className="card" style={{ maxWidth: 540, width: '100%', borderColor: '#14b8a6' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span className="badge badge-cyan">SHOP</span>
+                <h3 style={{ margin: 0 }}>{activeShop.shopName ?? activeShop.label ?? 'Merchant'}</h3>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span className="badge badge-gold"><Coins size={12} /> {partyGold}g</span>
+                <button type="button" className="btn btn-sm" onClick={() => setActiveShop(null)}>
+                  Leave
+                </button>
+              </div>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: '60vh', overflowY: 'auto' }}>
+              {(activeShop.shopItems ?? []).length === 0 ? (
+                <p className="muted">This merchant has nothing in stock.</p>
+              ) : (
+                (activeShop.shopItems ?? []).map((si) => {
+                  const canAfford = partyGold >= si.price;
+                  return (
+                    <div
+                      key={si.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 10,
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        background: 'var(--surface-2)',
+                        border: '1px solid var(--border)',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>
+                          {si.item.name}
+                          {si.item.type === 'weapon' && (
+                            <span className="badge badge-crimson" style={{ marginLeft: 6, fontSize: '0.66rem' }}>
+                              +{si.item.atkBonus ?? 3} Atk
+                            </span>
+                          )}
+                          {si.item.type === 'armor' && (
+                            <span className="badge badge-cyan" style={{ marginLeft: 6, fontSize: '0.66rem' }}>
+                              +{si.item.acBonus ?? 2} AC
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ fontSize: '0.74rem', color: 'var(--muted)' }}>{si.item.description}</div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        disabled={!canAfford}
+                        onClick={() => {
+                          if (!canAfford) return;
+                          onAwardLoot(-si.price, [{ item: si.item, quantity: 1 }]);
+                          setBanner(`Bought ${si.item.name} for ${si.price}g!`);
+                        }}
+                      >
+                        Buy ({si.price}g)
+                      </button>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
         </div>

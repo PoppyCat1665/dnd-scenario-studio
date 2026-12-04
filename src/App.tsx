@@ -19,6 +19,7 @@ import type { AwardedItem, Scenario, ScenarioRules, SessionLogEntry } from './ty
 import { STARTER_SCENARIO } from './data/starterScenario';
 import { SHOWCASE_CAMPAIGN } from './data/showcaseCampaign';
 import { AETHELGARD_CAMPAIGN } from './data/aethelgardCampaign';
+import { VERIDIAN_CAMPAIGN } from './data/veridianCampaign';
 import { APP_VERSION } from './data/changelog';
 import { exportScenarioZip, importScenarioFolder, importScenarioZip } from './engine/scenarioIO';
 import { ChangelogModal } from './components/ChangelogModal';
@@ -119,6 +120,11 @@ export function App() {
             localStorage.setItem('dnd_aethelgard_seeded_v2', '1');
             list = [...list.filter((s: Scenario) => s.meta?.id !== AETHELGARD_CAMPAIGN.meta.id), AETHELGARD_CAMPAIGN];
           }
+          const veridianSeeded = localStorage.getItem('dnd_veridian_seeded_v1');
+          if (!veridianSeeded) {
+            localStorage.setItem('dnd_veridian_seeded_v1', '1');
+            list = [...list.filter((s: Scenario) => s.meta?.id !== VERIDIAN_CAMPAIGN.meta.id), VERIDIAN_CAMPAIGN];
+          }
           return list;
         }
       }
@@ -126,8 +132,9 @@ export function App() {
       // ignore corrupt storage
     }
     localStorage.setItem('dnd_showcase_seeded_v2', '1');
-    localStorage.setItem('dnd_aethelgard_seeded_v1', '1');
-    return [STARTER_SCENARIO, SHOWCASE_CAMPAIGN, AETHELGARD_CAMPAIGN];
+    localStorage.setItem('dnd_aethelgard_seeded_v2', '1');
+    localStorage.setItem('dnd_veridian_seeded_v1', '1');
+    return [STARTER_SCENARIO, SHOWCASE_CAMPAIGN, AETHELGARD_CAMPAIGN, VERIDIAN_CAMPAIGN];
   });
 
   const [activeId, setActiveId] = useState<string>(() => {

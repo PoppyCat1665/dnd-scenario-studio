@@ -1,16 +1,20 @@
 import React, { useState } from 'react';
-import { DoorOpen, Eraser, GitBranch, Lock, Map as MapIcon, MessageSquareWarning, Package, Plus, Shield, Skull, Swords, Trash2 } from 'lucide-react';
+import { Compass, DoorOpen, Eraser, GitBranch, Lock, Map as MapIcon, MessageSquareWarning, Package, Plus, Shield, ShoppingBag, Skull, Swords, Trash2 } from 'lucide-react';
 import type {
   Character,
   Chest,
   CompareOp,
   DoorCondition,
   Enemy,
+  ItemRarity,
+  ItemType,
   MapPlacement,
   ScenarioMap,
   SceneChoice,
+  ShopItem,
   TerrainType,
 } from '../types/scenario';
+import { EffectBuilder } from './EffectBuilder';
 import { WorldPortalGraphModal } from './WorldPortalGraphModal';
 
 interface MapEditorProps {
@@ -39,7 +43,7 @@ type BrushMode =
   | { kind: 'terrain'; terrain: TerrainType }
   | {
       kind: 'place';
-      placementKind: 'hero' | 'enemy' | 'chest' | 'portal' | 'event' | 'door';
+      placementKind: 'hero' | 'enemy' | 'chest' | 'portal' | 'event' | 'door' | 'shop' | 'spawn_zone';
       refId: string;
       label: string;
       targetX?: number;
@@ -59,6 +63,9 @@ export const MapEditor: React.FC<MapEditorProps> = ({
   const [selectedPortalId, setSelectedPortalId] = useState<string | null>(null);
   const [selectedEnemyId, setSelectedEnemyId] = useState<string | null>(null);
   const [selectedDoorId, setSelectedDoorId] = useState<string | null>(null);
+  const [selectedShopId, setSelectedShopId] = useState<string | null>(null);
+  const [selectedSpawnId, setSelectedSpawnId] = useState<string | null>(null);
+  const [scriptShopItemId, setScriptShopItemId] = useState<string | null>(null);
   const [portalGraphOpen, setPortalGraphOpen] = useState(false);
   const [tilePx, setTilePx] = useState<number>(36);
   const [brush, setBrush] = useState<BrushMode>({ kind: 'terrain', terrain: 'stone' });
@@ -135,6 +142,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
         ? {
             enemyIds: enemies[0] ? [enemies[0].id] : [],
             ambushable: true,
+            roamMode: 'wander_chase' as const,
           }
         : {}),
       ...(brush.placementKind === 'event'
@@ -154,29 +162,44 @@ export const MapEditor: React.FC<MapEditorProps> = ({
             },
           }
         : {}),
+      ...(brush.placementKind === 'shop'
+        ? {
+            shopName: 'Traveling Merchant',
+            shopItems: [
+              {
+                id: `si_${Date.now().toString(36)}`,
+                price: 35,
+                item: {
+                  id: `it_shop_${Date.now().toString(36)}`,
+                  name: 'Steel Shortsword',
+                  type: 'weapon' as const,
+                  rarity: 'uncommon' as const,
+                  description: '+3 Attack Damage',
+                  quantityMin: 1,
+                  quantityMax: 1,
+                  dropChance: 100,
+                  atkBonus: 3,
+                },
+              },
+            ],
+          }
+        : {}),
+      ...(brush.placementKind === 'spawn_zone'
+        ? {
+            enemyIds: enemies[0] ? [enemies[0].id] : [],
+            spawnRadius: 6,
+            spawnCount: 2,
+            minPlayerDist: 5,
+          }
+        : {}),
     };
     updateCurrentMap({ ...map, placements: [...withoutCell, nextPlacement] });
-    if (nextPlacement.kind === 'event') {
-      setSelectedEventId(nextPlacement.id);
-      setSelectedPortalId(null);
-      setSelectedEnemyId(null);
-      setSelectedDoorId(null);
-    } else if (nextPlacement.kind === 'portal') {
-      setSelectedPortalId(nextPlacement.id);
-      setSelectedEventId(null);
-      setSelectedEnemyId(null);
-      setSelectedDoorId(null);
-    } else if (nextPlacement.kind === 'enemy') {
-      setSelectedEnemyId(nextPlacement.id);
-      setSelectedEventId(null);
-      setSelectedPortalId(null);
-      setSelectedDoorId(null);
-    } else if (nextPlacement.kind === 'door') {
-      setSelectedDoorId(nextPlacement.id);
-      setSelectedEventId(null);
-      setSelectedPortalId(null);
-      setSelectedEnemyId(null);
-    }
+    setSelectedEventId(nextPlacement.kind === 'event' ? nextPlacement.id : null);
+    setSelectedPortalId(nextPlacement.kind === 'portal' ? nextPlacement.id : null);
+    setSelectedEnemyId(nextPlacement.kind === 'enemy' ? nextPlacement.id : null);
+    setSelectedDoorId(nextPlacement.kind === 'door' ? nextPlacement.id : null);
+    setSelectedShopId(nextPlacement.kind === 'shop' ? nextPlacement.id : null);
+    setSelectedSpawnId(nextPlacement.kind === 'spawn_zone' ? nextPlacement.id : null);
   };
 
   const resizeMap = (newW: number, newH: number) => {
@@ -400,6 +423,36 @@ export const MapEditor: React.FC<MapEditorProps> = ({
 
             <button
               type="button"
+              className={`btn btn-sm ${brush.kind === 'place' && brush.placementKind === 'shop' ? 'btn-primary' : ''}`}
+              onClick={() =>
+                setBrush({
+                  kind: 'place',
+                  placementKind: 'shop',
+                  refId: 'shop',
+                  label: 'Merchant Shop',
+                })
+              }
+            >
+              <ShoppingBag size={12} color="#2dd4bf" /> Shop Node
+            </button>
+
+            <button
+              type="button"
+              className={`btn btn-sm ${brush.kind === 'place' && brush.placementKind === 'spawn_zone' ? 'btn-primary' : ''}`}
+              onClick={() =>
+                setBrush({
+                  kind: 'place',
+                  placementKind: 'spawn_zone',
+                  refId: enemies[0]?.id ?? '',
+                  label: 'Enemy Spawn Zone',
+                })
+              }
+            >
+              <Compass size={12} color="#c084fc" /> Enemy Spawn Zone
+            </button>
+
+            <button
+              type="button"
               className={`btn btn-sm ${brush.kind === 'erase_token' ? 'btn-danger' : ''}`}
               onClick={() => setBrush({ kind: 'erase_token' })}
             >
@@ -454,6 +507,26 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                       setSelectedPortalId(null);
                       setSelectedEventId(null);
                       setSelectedEnemyId(null);
+                      setSelectedShopId(null);
+                      setSelectedSpawnId(null);
+                      return;
+                    }
+                    if (token && token.kind === 'shop' && brush.kind !== 'erase_token') {
+                      setSelectedShopId(token.id);
+                      setSelectedPortalId(null);
+                      setSelectedEventId(null);
+                      setSelectedEnemyId(null);
+                      setSelectedDoorId(null);
+                      setSelectedSpawnId(null);
+                      return;
+                    }
+                    if (token && token.kind === 'spawn_zone' && brush.kind !== 'erase_token') {
+                      setSelectedSpawnId(token.id);
+                      setSelectedPortalId(null);
+                      setSelectedEventId(null);
+                      setSelectedEnemyId(null);
+                      setSelectedDoorId(null);
+                      setSelectedShopId(null);
                       return;
                     }
                     setPainting(true);
@@ -496,6 +569,10 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                             ? '#7e22ce'
                             : token.kind === 'door'
                             ? '#b45309'
+                            : token.kind === 'shop'
+                            ? '#0d9488'
+                            : token.kind === 'spawn_zone'
+                            ? '#9333ea'
                             : '#ca8a04',
                         color: '#fff',
                         maxWidth: Math.max(12, tilePx - 4),
@@ -504,7 +581,13 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      {token.kind === 'door' ? '🔒' : (token.label ?? token.kind).slice(0, tilePx >= 28 ? 4 : 2)}
+                      {token.kind === 'door'
+                        ? '🔒'
+                        : token.kind === 'shop'
+                        ? '🛍'
+                        : token.kind === 'spawn_zone'
+                        ? '📍'
+                        : (token.label ?? token.kind).slice(0, tilePx >= 28 ? 4 : 2)}
                     </span>
                   )}
                 </div>
@@ -556,8 +639,15 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                   checked={isAmbushable}
                   onChange={(e) => updateEnemyNode({ ambushable: e.target.checked })}
                 />
-                <span>Ambushable (allow Sneak / Ambush check before fight)</span>
+                <span>Ambushable (Coin Toss; unchecked = Guardian)</span>
               </label>
+              <select
+                value={enemyNode.roamMode ?? (isAmbushable ? 'wander_chase' : 'stationary')}
+                onChange={(e) => updateEnemyNode({ roamMode: e.target.value as 'stationary' | 'wander_chase' })}
+              >
+                <option value="wander_chase">Wander &amp; Chase (LOS)</option>
+                <option value="stationary">Stationary (Guardian)</option>
+              </select>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <strong style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>
@@ -1171,6 +1261,220 @@ export const MapEditor: React.FC<MapEditorProps> = ({
           </div>
         );
       })()}
+      {/* Selected Shop Node Editor */}
+      {(() => {
+        const shop = map.placements.find((p) => p.id === selectedShopId && p.kind === 'shop');
+        if (!shop) return null;
+        const updateShop = (patch: Partial<MapPlacement>) => {
+          updateCurrentMap({
+            ...map,
+            placements: map.placements.map((p) => (p.id === shop.id ? { ...p, ...patch } : p)),
+          });
+        };
+        const items = shop.shopItems ?? [];
+        return (
+          <div className="card" style={{ borderColor: '#14b8a6' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <h4 style={{ margin: 0, color: '#2dd4bf', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <ShoppingBag size={15} /> Shop Node at ({shop.x}, {shop.y})
+              </h4>
+              <button type="button" className="btn btn-sm" onClick={() => setSelectedShopId(null)}>
+                Close
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 10 }}>
+              <input
+                value={shop.shopName ?? ''}
+                onChange={(e) => updateShop({ shopName: e.target.value, label: e.target.value || 'Shop' })}
+                placeholder="Shop Name"
+                style={{ minWidth: 200, flex: 1 }}
+              />
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => {
+                  const newEntry: ShopItem = {
+                    id: `si_${Date.now().toString(36)}`,
+                    price: 25,
+                    item: {
+                      id: `it_s_${Date.now().toString(36)}`,
+                      name: 'Healing Draught',
+                      type: 'consumable',
+                      rarity: 'common',
+                      description: 'Restores 15 HP.',
+                      quantityMin: 1,
+                      quantityMax: 1,
+                      dropChance: 100,
+                      useBlocks: [{ id: `ub_${Date.now().toString(36)}`, type: 'heal', min: 15, max: 15, scope: 'target' }],
+                    },
+                  };
+                  updateShop({ shopItems: [...items, newEntry] });
+                }}
+              >
+                <Plus size={12} /> Add Shop Item
+              </button>
+            </div>
+            {items.map((si, sIdx) => {
+              const updateSi = (patch: Partial<ShopItem>) => {
+                const next = [...items];
+                next[sIdx] = { ...si, ...patch };
+                updateShop({ shopItems: next });
+              };
+              const updateIt = (patch: Partial<ShopItem['item']>) => {
+                updateSi({ item: { ...si.item, ...patch } });
+              };
+              return (
+                <div key={si.id} className="card" style={{ background: 'var(--surface-2)', marginBottom: 8 }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                    <input
+                      style={{ minWidth: 140, flex: 1 }}
+                      value={si.item.name}
+                      onChange={(e) => updateIt({ name: e.target.value })}
+                      placeholder="Item Name"
+                    />
+                    <select value={si.item.type} onChange={(e) => updateIt({ type: e.target.value as ItemType })}>
+                      <option value="weapon">Weapon</option>
+                      <option value="armor">Armor</option>
+                      <option value="consumable">Consumable</option>
+                      <option value="quest">Quest/Key</option>
+                      <option value="treasure">Treasure</option>
+                    </select>
+                    <select value={si.item.rarity} onChange={(e) => updateIt({ rarity: e.target.value as ItemRarity })}>
+                      <option value="common">Common</option>
+                      <option value="uncommon">Uncommon</option>
+                      <option value="rare">Rare</option>
+                      <option value="epic">Epic</option>
+                      <option value="legendary">Legendary</option>
+                    </select>
+                    <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>
+                      Gold:
+                      <input type="number" min={0} style={{ width: 58, marginLeft: 3 }} value={si.price} onChange={(e) => updateSi({ price: Math.max(0, Number(e.target.value)) })} />
+                    </label>
+                    {si.item.type === 'weapon' && (
+                      <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>
+                        Atk+
+                        <input type="number" style={{ width: 48, marginLeft: 3 }} value={si.item.atkBonus ?? 3} onChange={(e) => updateIt({ atkBonus: Number(e.target.value) })} />
+                      </label>
+                    )}
+                    {si.item.type === 'armor' && (
+                      <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>
+                        AC+
+                        <input type="number" style={{ width: 48, marginLeft: 3 }} value={si.item.acBonus ?? 2} onChange={(e) => updateIt({ acBonus: Number(e.target.value) })} />
+                      </label>
+                    )}
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${scriptShopItemId === si.id ? 'btn-primary' : ''}`}
+                      onClick={() => setScriptShopItemId(scriptShopItemId === si.id ? null : si.id)}
+                    >
+                      Script ({(si.item.useBlocks ?? []).length})
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger"
+                      onClick={() => updateShop({ shopItems: items.filter((_, i) => i !== sIdx) })}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                  <input
+                    style={{ width: '100%', marginTop: 6 }}
+                    value={si.item.description}
+                    onChange={(e) => updateIt({ description: e.target.value })}
+                    placeholder="Item description..."
+                  />
+                  {scriptShopItemId === si.id && (
+                    <div style={{ marginTop: 8 }}>
+                      <EffectBuilder
+                        blocks={si.item.useBlocks ?? []}
+                        onChange={(useBlocks) => updateIt({ useBlocks })}
+                        title={`On-Use Script: ${si.item.name}`}
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        );
+      })()}
+
+      {/* Selected Enemy Spawn Zone Editor */}
+      {(() => {
+        const zone = map.placements.find((p) => p.id === selectedSpawnId && p.kind === 'spawn_zone');
+        if (!zone) return null;
+        const updateZone = (patch: Partial<MapPlacement>) => {
+          updateCurrentMap({
+            ...map,
+            placements: map.placements.map((p) => (p.id === zone.id ? { ...p, ...patch } : p)),
+          });
+        };
+        const poolIds = zone.enemyIds ?? (zone.refId ? [zone.refId] : []);
+        return (
+          <div className="card" style={{ borderColor: '#a855f7' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <h4 style={{ margin: 0, color: '#d8b4fe', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Compass size={15} /> Enemy Spawn Zone at ({zone.x}, {zone.y})
+              </h4>
+              <button type="button" className="btn btn-sm" onClick={() => setSelectedSpawnId(null)}>
+                Close
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 8 }}>
+              <label style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
+                Count:
+                <input type="number" min={1} max={10} style={{ width: 54, marginLeft: 4 }} value={zone.spawnCount ?? 2} onChange={(e) => updateZone({ spawnCount: Math.max(1, Number(e.target.value)) })} />
+              </label>
+              <label style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
+                Radius:
+                <input type="number" min={2} max={20} style={{ width: 54, marginLeft: 4 }} value={zone.spawnRadius ?? 6} onChange={(e) => updateZone({ spawnRadius: Math.max(2, Number(e.target.value)) })} />
+              </label>
+              <label style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
+                Min Safe Dist from Player:
+                <input type="number" min={2} max={15} style={{ width: 54, marginLeft: 4 }} value={zone.minPlayerDist ?? 5} onChange={(e) => updateZone({ minPlayerDist: Math.max(2, Number(e.target.value)) })} />
+              </label>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+              {poolIds.map((eid, idx) => {
+                const tmpl = enemies.find((e) => e.id === eid);
+                return (
+                  <span key={`${eid}-${idx}`} className="badge badge-crimson" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    {tmpl?.name ?? eid}
+                    <button
+                      type="button"
+                      onClick={() => updateZone({ enemyIds: poolIds.filter((_, i) => i !== idx) })}
+                      style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0 }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                );
+              })}
+              {enemies.length > 0 && (
+                <>
+                  <select id={`zone-en-${zone.id}`} defaultValue={enemies[0].id} style={{ maxWidth: 180 }}>
+                    {enemies.map((e) => (
+                      <option key={e.id} value={e.id}>{e.name}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      const sel = document.getElementById(`zone-en-${zone.id}`) as HTMLSelectElement | null;
+                      const picked = sel?.value || enemies[0].id;
+                      updateZone({ enemyIds: [...poolIds, picked] });
+                    }}
+                  >
+                    + Add to Pool
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
       {portalGraphOpen && (
         <WorldPortalGraphModal
           maps={maps}

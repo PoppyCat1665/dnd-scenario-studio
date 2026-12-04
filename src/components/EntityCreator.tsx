@@ -36,6 +36,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
   const [subTab, setSubTab] = useState<'characters' | 'enemies'>('characters');
   const [selectedCharId, setSelectedCharId] = useState<string>(characters[0]?.id ?? '');
   const [selectedEnemyId, setSelectedEnemyId] = useState<string>(enemies[0]?.id ?? '');
+  const [scriptDropId, setScriptDropId] = useState<string | null>(null);
 
   const activeChar = characters.find((c) => c.id === selectedCharId) ?? characters[0];
   const activeEnemy = enemies.find((e) => e.id === selectedEnemyId) ?? enemies[0];
@@ -475,50 +476,70 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                     updateEnemy({ ...activeEnemy, lootDrops: next });
                   };
                   return (
-                    <div key={drop.id} style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginBottom: 6 }}>
-                      <input
-                        style={{ minWidth: 140, flex: 1 }}
-                        value={drop.name}
-                        onChange={(e) => updateDrop({ name: e.target.value })}
-                        placeholder="Item Name"
-                      />
-                      <select value={drop.type} onChange={(e) => updateDrop({ type: e.target.value as ItemType })}>
-                        <option value="weapon">Weapon</option>
-                        <option value="armor">Armor</option>
-                        <option value="consumable">Consumable</option>
-                        <option value="treasure">Treasure</option>
-                        <option value="quest">Quest</option>
-                      </select>
-                      <select value={drop.rarity} onChange={(e) => updateDrop({ rarity: e.target.value as ItemRarity })}>
-                        <option value="common">Common</option>
-                        <option value="uncommon">Uncommon</option>
-                        <option value="rare">Rare</option>
-                        <option value="epic">Epic</option>
-                        <option value="legendary">Legendary</option>
-                      </select>
-                      {drop.type === 'weapon' && (
+                    <div key={drop.id} style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 8 }}>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                        <input
+                          style={{ minWidth: 140, flex: 1 }}
+                          value={drop.name}
+                          onChange={(e) => updateDrop({ name: e.target.value })}
+                          placeholder="Item Name"
+                        />
+                        <select value={drop.type} onChange={(e) => updateDrop({ type: e.target.value as ItemType })}>
+                          <option value="weapon">Weapon</option>
+                          <option value="armor">Armor</option>
+                          <option value="consumable">Consumable</option>
+                          <option value="treasure">Treasure</option>
+                          <option value="quest">Quest</option>
+                        </select>
+                        <select value={drop.rarity} onChange={(e) => updateDrop({ rarity: e.target.value as ItemRarity })}>
+                          <option value="common">Common</option>
+                          <option value="uncommon">Uncommon</option>
+                          <option value="rare">Rare</option>
+                          <option value="epic">Epic</option>
+                          <option value="legendary">Legendary</option>
+                        </select>
+                        {drop.type === 'weapon' && (
+                          <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>
+                            Atk+
+                            <input type="number" style={{ width: 48, marginLeft: 3 }} value={drop.atkBonus ?? 3} onChange={(e) => updateDrop({ atkBonus: Number(e.target.value) })} />
+                          </label>
+                        )}
+                        {drop.type === 'armor' && (
+                          <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>
+                            AC+
+                            <input type="number" style={{ width: 48, marginLeft: 3 }} value={drop.acBonus ?? 2} onChange={(e) => updateDrop({ acBonus: Number(e.target.value) })} />
+                          </label>
+                        )}
                         <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>
-                          Atk+
-                          <input type="number" style={{ width: 48, marginLeft: 3 }} value={drop.atkBonus ?? 3} onChange={(e) => updateDrop({ atkBonus: Number(e.target.value) })} />
+                          %
+                          <input type="number" min={1} max={100} style={{ width: 48, marginLeft: 3 }} value={drop.dropChance} onChange={(e) => updateDrop({ dropChance: Math.max(1, Math.min(100, Number(e.target.value))) })} />
                         </label>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${scriptDropId === drop.id ? 'btn-primary' : ''}`}
+                          onClick={() => setScriptDropId(scriptDropId === drop.id ? null : drop.id)}
+                          title="Script item On-Use effect"
+                        >
+                          Script ({(drop.useBlocks ?? []).length})
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger"
+                          onClick={() => updateEnemy({ ...activeEnemy, lootDrops: (activeEnemy.lootDrops ?? []).filter((_, i) => i !== dIdx) })}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                      {scriptDropId === drop.id && (
+                        <EffectBuilder
+                          blocks={drop.useBlocks ?? []}
+                          onChange={(useBlocks) => updateDrop({ useBlocks })}
+                          title={`On-Use Script: ${drop.name}`}
+                          advancedMode={advancedMode}
+                          varNames={varNames}
+                          itemNames={itemNames}
+                        />
                       )}
-                      {drop.type === 'armor' && (
-                        <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>
-                          AC+
-                          <input type="number" style={{ width: 48, marginLeft: 3 }} value={drop.acBonus ?? 2} onChange={(e) => updateDrop({ acBonus: Number(e.target.value) })} />
-                        </label>
-                      )}
-                      <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>
-                        %
-                        <input type="number" min={1} max={100} style={{ width: 48, marginLeft: 3 }} value={drop.dropChance} onChange={(e) => updateDrop({ dropChance: Math.max(1, Math.min(100, Number(e.target.value))) })} />
-                      </label>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-danger"
-                        onClick={() => updateEnemy({ ...activeEnemy, lootDrops: (activeEnemy.lootDrops ?? []).filter((_, i) => i !== dIdx) })}
-                      >
-                        <Trash2 size={12} />
-                      </button>
                     </div>
                   );
                 })}

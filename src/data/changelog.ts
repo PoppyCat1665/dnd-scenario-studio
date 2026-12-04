@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.6.0';
+export const APP_VERSION = 'v2.7.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -9,6 +9,18 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.7.0',
+    date: '2026-12-04',
+    type: 'mini',
+    title: 'Wandering/LOS Chasing Enemies, Safe Spawn Zones, Shop Nodes, Scripted Drops & Astral Labyrinth',
+    highlights: [
+      'Enemies set to "Wander & Chase" patrol the map and chase you when in Line of Sight (7 tiles) — duck behind walls or closed doors to break aggro!',
+      'Added Enemy Spawn Zones (spawnCount, spawnRadius, minPlayerDist) so enemies never spawn right next to the player.',
+      'Guardians offer "I\'m not ready (Step Back)"; normal enemies use SP-scaled Coin Flips for Ambush (All Heroes First) or Escape, with randomized individual turn order in normal fights.',
+      'Added Merchant Shop Nodes (kind: "shop"), On-Use Script editors on Enemy Loot Drops & Shop Items, and the new "Chronicles of the Astral Labyrinth" maze campaign.',
+    ],
+  },
   {
     version: 'v2.6.0',
     date: '2026-12-04',

@@ -10,12 +10,22 @@ export type DoorCondition =
   | { kind: 'event_resolved'; placementId: string }
   | { kind: 'global_var'; varName: string; field?: string; op: CompareOp; value: number };
 
+export interface ShopItem {
+  id: string;
+  price: number;
+  item: LootItem;
+}
+
 export interface MapPlacement {
   id: string;
-  kind: 'hero' | 'enemy' | 'chest' | 'portal' | 'event' | 'door';
+  kind: 'hero' | 'enemy' | 'chest' | 'portal' | 'event' | 'door' | 'shop' | 'spawn_zone';
   refId: string;
   enemyIds?: string[];
   ambushable?: boolean;
+  roamMode?: 'stationary' | 'wander_chase';
+  spawnRadius?: number;
+  spawnCount?: number;
+  minPlayerDist?: number;
   x: number;
   y: number;
   targetX?: number;
@@ -25,6 +35,8 @@ export interface MapPlacement {
   eventNarrative?: string;
   eventChoices?: SceneChoice[];
   doorCondition?: DoorCondition;
+  shopName?: string;
+  shopItems?: ShopItem[];
 }
 
 export interface ScenarioMap {
