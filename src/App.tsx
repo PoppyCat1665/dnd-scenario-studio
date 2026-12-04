@@ -400,7 +400,7 @@ export function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
           <button type="button" className="btn btn-sm" onClick={() => setView('home')}>
             <ArrowLeft size={14} /> Scenarios
           </button>
