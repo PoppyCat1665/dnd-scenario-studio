@@ -110,7 +110,7 @@ export const SHOWCASE_CAMPAIGN: Scenario = {
   meta: {
     id: 'chronicles-of-emberfall-01',
     name: 'Chronicles of Emberfall (Extended Campaign)',
-    author: 'D&D Scenario Studio',
+    author: 'VoyageScript',
     version: '2.2.0',
     summary:
       'An 8-area campaign with branching paths, 8 enemy types, multi-enemy encounters, chests, events, SP/Mana skills, status stacks, cure, revive, and gold rewards.',

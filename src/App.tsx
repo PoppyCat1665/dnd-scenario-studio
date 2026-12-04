@@ -16,13 +16,13 @@ import {
   Upload,
   Users,
 } from 'lucide-react';
-import type { AwardedItem, Scenario, ScenarioRules, SessionLogEntry } from './types/scenario';
+import type { AwardedItem, Scenario, ScenarioRules, SessionLogEntry, VoyageScriptSave } from './types/scenario';
 import { STARTER_SCENARIO } from './data/starterScenario';
 import { SHOWCASE_CAMPAIGN } from './data/showcaseCampaign';
 import { AETHELGARD_CAMPAIGN } from './data/aethelgardCampaign';
 import { VERIDIAN_CAMPAIGN } from './data/veridianCampaign';
 import { APP_VERSION } from './data/changelog';
-import { exportScenarioZip, importScenarioFolder, importScenarioZip } from './engine/scenarioIO';
+import { exportScenarioVss, importSaveVsp, importScenarioFile, importScenarioFolder } from './engine/scenarioIO';
 import { ChangelogModal } from './components/ChangelogModal';
 import { ScriptingDocsModal } from './components/ScriptingDocsModal';
 import { FileManager } from './components/FileManager';
@@ -36,8 +36,10 @@ import { ChestManager } from './components/ChestManager';
 import { EncounterRunner } from './components/EncounterRunner';
 import { MediaPoolManager } from './components/MediaPoolManager';
 
-const LIBRARY_KEY = 'dnd_scenario_studio_library_v1';
-const ACTIVE_KEY = 'dnd_scenario_studio_active_v1';
+const LIBRARY_KEY = 'voyagescript_library_v1';
+const ACTIVE_KEY = 'voyagescript_active_v1';
+const LEGACY_LIBRARY_KEY = 'dnd_scenario_studio_library_v1';
+const LEGACY_ACTIVE_KEY = 'dnd_scenario_studio_active_v1';
 
 type ActiveTab = 'play' | 'map' | 'media' | 'variables' | 'encounter' | 'creator' | 'chests' | 'world';
 
@@ -49,7 +51,7 @@ function createBlankScenario(): Scenario {
       name: 'Untitled Scenario',
       author: 'Creator',
       version: '1.0.0',
-      summary: 'A fresh blank D&D scenario.',
+      summary: 'A fresh blank VoyageScript scenario.',
     },
     worldMarkdown: '# New World\n\nDescribe your world background, factions, and rules here.',
     characters: [
@@ -107,25 +109,32 @@ const DEFAULT_RULES: ScenarioRules = {
 export function App() {
   const [library, setLibrary] = useState<Scenario[]>(() => {
     try {
-      const saved = localStorage.getItem(LIBRARY_KEY);
+      const saved = localStorage.getItem(LIBRARY_KEY) ?? localStorage.getItem(LEGACY_LIBRARY_KEY);
       if (saved) {
+        localStorage.setItem(LIBRARY_KEY, saved);
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
           let list: Scenario[] = parsed;
-          const seededFlag = localStorage.getItem('dnd_showcase_seeded_v2');
+          const seededFlag = localStorage.getItem('voyagescript_showcase_seeded_v2') ?? localStorage.getItem('dnd_showcase_seeded_v2');
           if (!seededFlag) {
-            localStorage.setItem('dnd_showcase_seeded_v2', '1');
+            localStorage.setItem('voyagescript_showcase_seeded_v2', '1');
             list = [...list.filter((s: Scenario) => s.meta?.id !== SHOWCASE_CAMPAIGN.meta.id), SHOWCASE_CAMPAIGN];
+          } else {
+            localStorage.setItem('voyagescript_showcase_seeded_v2', '1');
           }
-          const aethelgardSeeded = localStorage.getItem('dnd_aethelgard_seeded_v2');
+          const aethelgardSeeded = localStorage.getItem('voyagescript_aethelgard_seeded_v2') ?? localStorage.getItem('dnd_aethelgard_seeded_v2');
           if (!aethelgardSeeded) {
-            localStorage.setItem('dnd_aethelgard_seeded_v2', '1');
+            localStorage.setItem('voyagescript_aethelgard_seeded_v2', '1');
             list = [...list.filter((s: Scenario) => s.meta?.id !== AETHELGARD_CAMPAIGN.meta.id), AETHELGARD_CAMPAIGN];
+          } else {
+            localStorage.setItem('voyagescript_aethelgard_seeded_v2', '1');
           }
-          const veridianSeeded = localStorage.getItem('dnd_veridian_seeded_v1');
+          const veridianSeeded = localStorage.getItem('voyagescript_veridian_seeded_v1') ?? localStorage.getItem('dnd_veridian_seeded_v1');
           if (!veridianSeeded) {
-            localStorage.setItem('dnd_veridian_seeded_v1', '1');
+            localStorage.setItem('voyagescript_veridian_seeded_v1', '1');
             list = [...list.filter((s: Scenario) => s.meta?.id !== VERIDIAN_CAMPAIGN.meta.id), VERIDIAN_CAMPAIGN];
+          } else {
+            localStorage.setItem('voyagescript_veridian_seeded_v1', '1');
           }
           return list;
         }
@@ -133,16 +142,19 @@ export function App() {
     } catch {
       // ignore corrupt storage
     }
-    localStorage.setItem('dnd_showcase_seeded_v2', '1');
-    localStorage.setItem('dnd_aethelgard_seeded_v2', '1');
-    localStorage.setItem('dnd_veridian_seeded_v1', '1');
+    localStorage.setItem('voyagescript_showcase_seeded_v2', '1');
+    localStorage.setItem('voyagescript_aethelgard_seeded_v2', '1');
+    localStorage.setItem('voyagescript_veridian_seeded_v1', '1');
     return [STARTER_SCENARIO, SHOWCASE_CAMPAIGN, AETHELGARD_CAMPAIGN, VERIDIAN_CAMPAIGN];
   });
 
   const [activeId, setActiveId] = useState<string>(() => {
     try {
-      const savedActive = localStorage.getItem(ACTIVE_KEY);
-      if (savedActive) return savedActive;
+      const savedActive = localStorage.getItem(ACTIVE_KEY) ?? localStorage.getItem(LEGACY_ACTIVE_KEY);
+      if (savedActive) {
+        localStorage.setItem(ACTIVE_KEY, savedActive);
+        return savedActive;
+      }
     } catch {
       // ignore
     }
@@ -162,6 +174,7 @@ export function App() {
   const [logs, setLogs] = useState<SessionLogEntry[]>([]);
   const [partyGold, setPartyGold] = useState(25);
   const [inventory, setInventory] = useState<AwardedItem[]>([]);
+  const [pendingSave, setPendingSave] = useState<VoyageScriptSave | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const zipInputRef = useRef<HTMLInputElement>(null);
@@ -241,10 +254,28 @@ export function App() {
 
   const handleImportZipFile = async (file: File) => {
     try {
-      const loaded = await importScenarioZip(file);
-      addOrReplaceImported(loaded, 'ZIP');
+      const loaded = await importScenarioFile(file);
+      addOrReplaceImported(loaded, file.name.endsWith('.json') ? '.json' : '.vss');
     } catch (err) {
-      setStatusMsg(`Failed to import ZIP: ${(err as Error).message}`);
+      setStatusMsg(`Failed to import scenario: ${(err as Error).message}`);
+    }
+  };
+
+  const handleImportVspFile = async (file: File) => {
+    try {
+      const save = await importSaveVsp(file);
+      const target = library.find((s) => s.meta.id === save.scenarioId);
+      if (!target) {
+        alert(`Scenario "${save.scenarioName}" (${save.scenarioId}) is not in your library. Import its .vss file first!`);
+        return;
+      }
+      setActiveId(target.meta.id);
+      setPartyGold(save.partyGold ?? 0);
+      setInventory(save.inventory ?? []);
+      setPendingSave(save);
+      setIsPlayerMode(true);
+    } catch (err) {
+      alert(`Failed to load .vsp save: ${(err as Error).message}`);
     }
   };
 
@@ -321,11 +352,19 @@ export function App() {
         partyGold={partyGold}
         inventory={inventory}
         logs={logs}
+        initialSave={pendingSave}
         onAwardLoot={handleAwardLoot}
         onConsumeItem={handleConsumeItem}
+        onRestoreState={(gold, items) => {
+          setPartyGold(gold);
+          setInventory(items);
+        }}
         onLog={addLog}
         onClearLogs={() => setLogs([])}
-        onExitToStudio={handleExitPlayerMode}
+        onExitToStudio={() => {
+          setPendingSave(null);
+          handleExitPlayerMode();
+        }}
       />
     );
   }
@@ -340,12 +379,16 @@ export function App() {
             setActiveId(scn.meta.id);
             setView('studio');
           }}
-          onStartPlay={(scn) => handleStartScenario(scn)}
+          onStartPlay={(scn) => {
+            setPendingSave(null);
+            handleStartScenario(scn);
+          }}
           onCreateBlank={handleCreateBlank}
           onCreateFromStarter={handleCreateFromStarter}
           onImportZip={handleImportZipFile}
           onImportFolder={handleImportFolderFiles}
-          onExportZip={(scn) => exportScenarioZip(scn)}
+          onExportZip={(scn) => exportScenarioVss(scn)}
+          onImportVsp={handleImportVspFile}
           onDelete={handleDeleteScenario}
           onOpenChangelog={() => setChangelogOpen(true)}
           onOpenDocs={() => setDocsOpen(true)}
@@ -363,7 +406,7 @@ export function App() {
           <button type="button" className="btn btn-sm" onClick={() => setView('home')}>
             <ArrowLeft size={14} /> Scenarios
           </button>
-          <span className="badge badge-gold">D&amp;D Scenario Studio</span>
+          <span className="badge badge-gold">VoyageScript</span>
           <button type="button" className="btn btn-sm" onClick={() => setChangelogOpen(true)} title="Update Log">
             <History size={13} color="var(--gold)" /> {APP_VERSION}
           </button>
@@ -380,7 +423,7 @@ export function App() {
           <input
             ref={zipInputRef}
             type="file"
-            accept=".zip"
+            accept=".vss,.json,.zip"
             style={{ display: 'none' }}
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -416,10 +459,10 @@ export function App() {
             <FolderOpen size={14} /> Import Folder
           </button>
           <button type="button" className="btn btn-sm" onClick={() => zipInputRef.current?.click()}>
-            <Upload size={14} /> Import ZIP
+            <Upload size={14} /> Import .vss / .json
           </button>
-          <button type="button" className="btn btn-sm" onClick={() => exportScenarioZip(scenario)}>
-            <Download size={14} /> Export Scenario ZIP
+          <button type="button" className="btn btn-sm" onClick={() => exportScenarioVss(scenario)}>
+            <Download size={14} /> Export .vss
           </button>
           <button
             type="button"
@@ -502,6 +545,10 @@ export function App() {
               inventory={inventory}
               onAwardLoot={handleAwardLoot}
               onConsumeItem={handleConsumeItem}
+              onRestoreState={(gold, items) => {
+                setPartyGold(gold);
+                setInventory(items);
+              }}
               onLog={addLog}
             />
           )}

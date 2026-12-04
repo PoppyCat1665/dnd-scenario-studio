@@ -42,7 +42,7 @@ export interface ShopItem {
 
 export interface MapPlacement {
   id: string;
-  kind: 'hero' | 'enemy' | 'chest' | 'portal' | 'event' | 'door' | 'shop' | 'spawn_zone';
+  kind: 'hero' | 'enemy' | 'chest' | 'portal' | 'event' | 'door' | 'shop' | 'spawn_zone' | 'savepoint';
   refId: string;
   enemyIds?: string[];
   ambushable?: boolean;
@@ -405,4 +405,24 @@ export interface SessionLogEntry {
   category: 'auto_skill' | 'dice_luck' | 'coin_toss' | 'loot_chest' | 'item_use' | 'system';
   title: string;
   details: string[];
+}
+
+export interface VoyageScriptSave {
+  format: 'voyagescript-save';
+  version: number;
+  savedAt: string;
+  scenarioId: string;
+  scenarioName: string;
+  currentMapId: string;
+  playerPos: { x: number; y: number };
+  playerFacing: 'N' | 'S' | 'E' | 'W';
+  heroes: CombatantState[];
+  globalVars: Record<string, VariableState>;
+  openedChestIds: string[];
+  resolvedEventIds: string[];
+  defeatedPlacementIds: string[];
+  unlockedDoorIds: string[];
+  partyGold: number;
+  inventory: AwardedItem[];
+  equippedGear: Record<string, { weapon?: LootItem; armor?: LootItem }>;
 }

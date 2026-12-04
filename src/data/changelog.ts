@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.8.0-dev8';
+export const APP_VERSION = 'v2.8.0-dev9';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,18 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.8.0-dev9',
+    date: '2026-12-04',
+    type: 'mini',
+    title: 'VoyageScript Rebrand, .vss Scenario Format & Savepoint .vsp Saves',
+    downloadZip: './downloads/voyagescript-v2.8.0-dev9.zip',
+    highlights: [
+      'Rebranded the entire application, UI headers, HTML title, package metadata, and starter campaigns to **VoyageScript** (with automatic `localStorage` migration from legacy keys).',
+      'Native **`.vss`** (VoyageScript Scenario) export/import format (preserving custom ground types & media pool), with backward-compatible `.json` and `.zip` file picker support.',
+      'Added **Savepoint** map nodes (`💾`) in Map Editor and Play Mode to download **`.vsp`** (VoyageScript Progress) save files, plus **Load Save (`.vsp`)** in both File Manager and Play Mode.',
+    ],
+  },
   {
     version: 'v2.8.0-dev8',
     date: '2026-12-04',
@@ -207,7 +219,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     version: 'v1.0.0',
     date: '2026-12-03',
     type: 'major',
-    title: 'D&D Scenario Studio — Full Release',
+    title: 'VoyageScript — Full Release',
     highlights: [
       'Scenario File Manager landing page with Blank Template, Starter Clone, and Folder/ZIP import & export.',
       'Seamless 2D multi-area Game Map with WASD/Arrow movement, Area Portals, and Map-Triggered Event Popups.',

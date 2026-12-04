@@ -44,7 +44,7 @@ export const VERIDIAN_CAMPAIGN: Scenario = {
   meta: {
     id: 'scn_astral_labyrinth_mega',
     name: 'Chronicles of the Astral Labyrinth (LOS Chase, Shops & Scripted Loot)',
-    author: 'D&D Scenario Studio',
+    author: 'VoyageScript',
     version: '1.0.0',
     summary:
       'Huge walled labyrinth campaign featuring Wandering/Chasing Enemies with Line-of-Sight walls, Safe Spawn Zones, Merchant Shops, Scripted Items, Guardian "I\'m not ready" prompts, SP Coin Flips, Level/XP scaling, and Python-Dict mechanics.',

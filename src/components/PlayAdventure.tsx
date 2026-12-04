@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
+  BookmarkCheck,
   Briefcase,
   ChevronDown,
   ChevronUp,
@@ -15,6 +16,7 @@ import {
   Sparkles,
   Swords,
   Trophy,
+  Upload,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -31,6 +33,7 @@ import type {
   SkillAttackType,
   VariableDef,
   VariableState,
+  VoyageScriptSave,
 } from '../types/scenario';
 import { evaluateCondition, executeEffectBlocks } from '../engine/scriptRunner';
 import { summarizeOutcomeRange } from '../engine/scriptCodec';
@@ -38,14 +41,17 @@ import { randomInt, rollDice, tossCoin } from '../engine/dice';
 import { evaluateFormula } from '../engine/formula';
 import { openChest } from '../engine/loot';
 import { audioEngine } from '../engine/audioEngine';
+import { exportSaveVsp, importSaveVsp } from '../engine/scenarioIO';
 
 interface PlayAdventureProps {
   scenario: Scenario;
   partyGold: number;
   inventory: AwardedItem[];
   logs?: SessionLogEntry[];
+  initialSave?: VoyageScriptSave | null;
   onAwardLoot: (gold: number, items: AwardedItem[]) => void;
   onConsumeItem: (itemId: string) => void;
+  onRestoreState?: (gold: number, items: AwardedItem[]) => void;
   onLog: (entry: Omit<SessionLogEntry, 'id' | 'timestamp'>) => void;
   onExitToStudio?: () => void;
 }
@@ -168,8 +174,10 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
   partyGold,
   inventory,
   logs = [],
+  initialSave,
   onAwardLoot,
   onConsumeItem,
+  onRestoreState,
   onLog,
   onExitToStudio,
 }) => {
@@ -180,24 +188,26 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
       ? [scenario.map]
       : [];
 
-  const [currentMapId, setCurrentMapId] = useState<string>(maps[0]?.id ?? '');
+  const [currentMapId, setCurrentMapId] = useState<string>(initialSave?.currentMapId ?? maps[0]?.id ?? '');
   const activeMap = maps.find((m) => m.id === currentMapId) ?? maps[0];
 
-  const [heroes, setHeroes] = useState<CombatantState[]>(() => buildHeroCombatants(scenario));
+  const [heroes, setHeroes] = useState<CombatantState[]>(() => initialSave?.heroes ?? buildHeroCombatants(scenario));
   const [globalVars, setGlobalVars] = useState<Record<string, VariableState>>(() =>
-    buildInitialGlobalVars(scenario.variables)
+    initialSave?.globalVars ?? buildInitialGlobalVars(scenario.variables)
   );
   const [combatants, setCombatants] = useState<CombatantState[]>([]);
   const [turnIndex, setTurnIndex] = useState(0);
   const [selectedTargetId, setSelectedTargetId] = useState<string>('');
-  const [openedChestIds, setOpenedChestIds] = useState<string[]>([]);
-  const [resolvedEventIds, setResolvedEventIds] = useState<string[]>([]);
-  const [defeatedPlacementIds, setDefeatedPlacementIds] = useState<string[]>([]);
-  const [unlockedDoorIds, setUnlockedDoorIds] = useState<string[]>([]);
+  const [openedChestIds, setOpenedChestIds] = useState<string[]>(() => initialSave?.openedChestIds ?? []);
+  const [resolvedEventIds, setResolvedEventIds] = useState<string[]>(() => initialSave?.resolvedEventIds ?? []);
+  const [defeatedPlacementIds, setDefeatedPlacementIds] = useState<string[]>(() => initialSave?.defeatedPlacementIds ?? []);
+  const [unlockedDoorIds, setUnlockedDoorIds] = useState<string[]>(() => initialSave?.unlockedDoorIds ?? []);
   const [activeCombatPlacementId, setActiveCombatPlacementId] = useState<string | null>(null);
   const [battleSubMenu, setBattleSubMenu] = useState<'skills' | 'items'>('skills');
   const [bagOpen, setBagOpen] = useState(false);
-  const [equippedGear, setEquippedGear] = useState<Record<string, { weapon?: LootItem; armor?: LootItem }>>({});
+  const [equippedGear, setEquippedGear] = useState<Record<string, { weapon?: LootItem; armor?: LootItem }>>(
+    () => initialSave?.equippedGear ?? {}
+  );
   const [pendingBagItem, setPendingBagItem] = useState<AwardedItem | null>(null);
   const [pendingEquipItem, setPendingEquipItem] = useState<AwardedItem | null>(null);
   const [pendingTargetAction, setPendingTargetAction] = useState<
@@ -278,6 +288,8 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   } | null>(null);
   const [activeEvent, setActiveEvent] = useState<MapPlacement | null>(null);
   const [activeShop, setActiveShop] = useState<MapPlacement | null>(null);
+  const [activeSavepoint, setActiveSavepoint] = useState<MapPlacement | null>(null);
+  const vspInputRef = useRef<HTMLInputElement>(null);
   const [liveEnemies, setLiveEnemies] = useState<
     Array<{
       id: string;
@@ -291,7 +303,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       facing: FacingDir;
     }>
   >([]);
-  const [playerFacing, setPlayerFacing] = useState<FacingDir>('E');
+  const [playerFacing, setPlayerFacing] = useState<FacingDir>(initialSave?.playerFacing ?? 'E');
   const liveEnemiesRef = useRef(liveEnemies);
   const [rollOverlay, setRollOverlay] = useState<{
     kind: 'dice' | 'coin';
@@ -304,6 +316,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   } | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
   const [partyPos, setPartyPos] = useState<{ x: number; y: number }>(() => {
+    if (initialSave?.playerPos) return initialSave.playerPos;
     const heroPlc = activeMap?.placements.find((p) => p.kind === 'hero');
     return heroPlc ? { x: heroPlc.x, y: heroPlc.y } : { x: 1, y: 2 };
   });
@@ -443,6 +456,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     setTurnIndex(0);
     setActiveCombatPlacementId(null);
     setActiveShop(null);
+    setActiveSavepoint(null);
 
     const map = activeMap;
     if (!map) {
@@ -1437,6 +1451,9 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       } else if (p.kind === 'shop') {
         const d = Math.hypot(p.x - px, p.y - py);
         if (d <= 1.25 && (!best || d < best.dist)) best = { placement: p, actionLabel: p.label || 'Shop', dist: d };
+      } else if (p.kind === 'savepoint') {
+        const d = Math.hypot(p.x - px, p.y - py);
+        if (d <= 1.25 && (!best || d < best.dist)) best = { placement: p, actionLabel: p.label || 'Save (.vsp)', dist: d };
       } else if (p.kind === 'event' && !resolvedEventIds.includes(p.id)) {
         const d = Math.hypot(p.x - px, p.y - py);
         if (d <= 1.25 && (!best || d < best.dist)) best = { placement: p, actionLabel: p.label || 'Inspect', dist: d };
@@ -1458,6 +1475,8 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       openSpecificChest(p.refId, false);
     } else if (p.kind === 'shop') {
       setActiveShop(p);
+    } else if (p.kind === 'savepoint') {
+      setActiveSavepoint(p);
     } else if (p.kind === 'event' && !resolvedEventIds.includes(p.id)) {
       setActiveEvent(p);
     } else if (p.kind === 'portal') {
@@ -1531,7 +1550,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   const isMapPaused =
     inCombat ||
     isDefeat ||
-    Boolean(activeEvent || activeShop || ambushPrompt || rollOverlay || bagOpen);
+    Boolean(activeEvent || activeShop || activeSavepoint || ambushPrompt || rollOverlay || bagOpen);
   const resolveEncounterRef = useRef(resolveDirectionalEncounter);
   useEffect(() => {
     resolveEncounterRef.current = resolveDirectionalEncounter;
@@ -1773,7 +1792,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   // Keyboard held movement (WASD / Arrows) & [E] Interact
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (activeEvent || activeShop || rollOverlay || ambushPrompt || inCombat) return;
+      if (activeEvent || activeShop || activeSavepoint || rollOverlay || ambushPrompt || inCombat) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
@@ -2132,6 +2151,8 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                           ? 'radial-gradient(circle, #a855f7, #6b21a8)'
                           : p.kind === 'shop'
                           ? 'radial-gradient(circle, #14b8a6, #0f766e)'
+                          : p.kind === 'savepoint'
+                          ? 'radial-gradient(circle, #34d399, #059669)'
                           : p.kind === 'door'
                           ? doorOpen
                             ? 'radial-gradient(circle, #10b981, #047857)'
@@ -2144,6 +2165,8 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                           ? '0 0 12px rgba(168, 85, 247, 0.8)'
                           : p.kind === 'shop'
                           ? '0 0 12px rgba(20, 184, 166, 0.8)'
+                          : p.kind === 'savepoint'
+                          ? '0 0 14px rgba(52, 211, 153, 0.85)'
                           : p.kind === 'door' && !doorOpen
                           ? '0 0 12px rgba(245, 158, 11, 0.8)'
                           : '0 4px 10px rgba(0,0,0,0.6)',
@@ -2164,6 +2187,8 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                       ? '📦'
                       : p.kind === 'shop'
                       ? '🛍️'
+                      : p.kind === 'savepoint'
+                      ? '💾'
                       : p.kind === 'door'
                       ? doorOpen
                         ? '🔓'
@@ -2340,6 +2365,49 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                   ))}
                 </select>
               )}
+              <input
+                ref={vspInputRef}
+                type="file"
+                accept=".vsp"
+                style={{ display: 'none' }}
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (f) {
+                    try {
+                      const save = await importSaveVsp(f);
+                      setCurrentMapId(save.currentMapId);
+                      setPartyPos(save.playerPos);
+                      partyPosRef.current = save.playerPos;
+                      setPlayerFacing(save.playerFacing ?? 'E');
+                      setHeroes(save.heroes);
+                      setGlobalVars(save.globalVars ?? {});
+                      setOpenedChestIds(save.openedChestIds ?? []);
+                      setResolvedEventIds(save.resolvedEventIds ?? []);
+                      setDefeatedPlacementIds(save.defeatedPlacementIds ?? []);
+                      setUnlockedDoorIds(save.unlockedDoorIds ?? []);
+                      setEquippedGear(save.equippedGear ?? {});
+                      onRestoreState?.(save.partyGold ?? 0, save.inventory ?? []);
+                      setBanner(`Loaded save from ${new Date(save.savedAt).toLocaleString()}!`);
+                      onLog({
+                        category: 'system',
+                        title: 'Loaded .vsp Save',
+                        details: [`Restored "${save.scenarioName}" at (${save.playerPos.x}, ${save.playerPos.y})`],
+                      });
+                    } catch (err) {
+                      setBanner(`Failed to load .vsp: ${(err as Error).message}`);
+                    }
+                  }
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => vspInputRef.current?.click()}
+                title="Load .vsp Save File"
+              >
+                <Upload size={13} color="var(--emerald)" />
+              </button>
               <button type="button" className="btn btn-sm" onClick={restartAdventure} title="Restart Adventure">
                 <RotateCcw size={13} />
               </button>
@@ -3702,6 +3770,111 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         </div>
         );
       })()}
+
+      {/* Savepoint Node Modal (.vsp) */}
+      {activeSavepoint && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.75)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 55,
+            padding: 20,
+          }}
+        >
+          <div className="card" style={{ maxWidth: 460, width: '100%', borderColor: '#10b981' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span className="badge badge-emerald">SAVEPOINT</span>
+                <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <BookmarkCheck size={17} color="#34d399" /> {activeSavepoint.label ?? 'Crystal Savepoint'}
+                </h3>
+              </div>
+              <button type="button" className="btn btn-sm" onClick={() => setActiveSavepoint(null)}>
+                Close
+              </button>
+            </div>
+            <p style={{ fontSize: '0.88rem', color: '#d0d7de', marginTop: 0 }}>
+              {activeSavepoint.eventNarrative ||
+                'A warm crystal hums softly. Download your .vsp (VoyageScript Progress) save file to continue later!'}
+            </p>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 14 }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  const savePayload: VoyageScriptSave = {
+                    format: 'voyagescript-save',
+                    version: 1,
+                    savedAt: new Date().toISOString(),
+                    scenarioId: scenario.meta.id,
+                    scenarioName: scenario.meta.name,
+                    currentMapId,
+                    playerPos: { x: Math.round(partyPos.x), y: Math.round(partyPos.y) },
+                    playerFacing,
+                    heroes,
+                    globalVars,
+                    openedChestIds,
+                    resolvedEventIds,
+                    defeatedPlacementIds,
+                    unlockedDoorIds,
+                    partyGold,
+                    inventory,
+                    equippedGear,
+                  };
+                  exportSaveVsp(savePayload);
+                  setBanner('Saved progress to .vsp file!');
+                  onLog({
+                    category: 'system',
+                    title: 'Saved .vsp Progress',
+                    details: [`Area: ${activeMap?.name ?? currentMapId}`],
+                  });
+                }}
+              >
+                <BookmarkCheck size={14} /> Save &amp; Download .vsp
+              </button>
+              {onExitToStudio && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    const savePayload: VoyageScriptSave = {
+                      format: 'voyagescript-save',
+                      version: 1,
+                      savedAt: new Date().toISOString(),
+                      scenarioId: scenario.meta.id,
+                      scenarioName: scenario.meta.name,
+                      currentMapId,
+                      playerPos: { x: Math.round(partyPos.x), y: Math.round(partyPos.y) },
+                      playerFacing,
+                      heroes,
+                      globalVars,
+                      openedChestIds,
+                      resolvedEventIds,
+                      defeatedPlacementIds,
+                      unlockedDoorIds,
+                      partyGold,
+                      inventory,
+                      equippedGear,
+                    };
+                    exportSaveVsp(savePayload);
+                    setActiveSavepoint(null);
+                    onExitToStudio();
+                  }}
+                >
+                  <LogOut size={14} /> Save &amp; Quit
+                </button>
+              )}
+              <button type="button" className="btn" onClick={() => setActiveSavepoint(null)}>
+                Continue
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Shop Node Modal */}
       {activeShop && (
