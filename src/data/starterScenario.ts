@@ -60,7 +60,6 @@ Eldervale is a misty frontier valley bordered by the **Ashen Spine Mountains**. 
       level: 3,
       maxHp: 34,
       ac: 17,
-      stats: { str: 16, dex: 10, con: 15, int: 10, wis: 12, cha: 14 },
       backstory: 'Sworn protector of Oakhaven carrying an ember-forged greatsword.',
       skills: [
         {
@@ -101,7 +100,6 @@ Eldervale is a misty frontier valley bordered by the **Ashen Spine Mountains**. 
       level: 3,
       maxHp: 24,
       ac: 13,
-      stats: { str: 8, dex: 14, con: 12, int: 17, wis: 13, cha: 11 },
       backstory: 'Arcane scholar who bends predictable storm arcs rather than wild magic.',
       skills: [
         {

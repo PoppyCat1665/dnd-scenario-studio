@@ -78,9 +78,36 @@ export const VariablesEditor: React.FC<VariablesEditorProps> = ({
               }
             >
               <option value="initiative">d20 + Bonus (Initiative)</option>
-              <option value="dex">Highest DEX First</option>
+              <option value="level">Highest Level First</option>
               <option value="fixed">Party First, Then Enemies</option>
             </select>
+          </div>
+          <div>
+            <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>XP to Next Level Formula</label>
+            <input
+              style={{ width: '100%', fontFamily: 'ui-monospace, Consolas, monospace' }}
+              value={rules.xpToNextLevelFormula ?? 'level * 100'}
+              onChange={(e) => onChangeRules({ ...rules, xpToNextLevelFormula: e.target.value })}
+              placeholder="level * 100"
+            />
+          </div>
+          <div>
+            <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>HP Gain / Level Formula</label>
+            <input
+              style={{ width: '100%', fontFamily: 'ui-monospace, Consolas, monospace' }}
+              value={rules.hpPerLevelFormula ?? '8'}
+              onChange={(e) => onChangeRules({ ...rules, hpPerLevelFormula: e.target.value })}
+              placeholder="8"
+            />
+          </div>
+          <div>
+            <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Dmg Bonus / Level Formula</label>
+            <input
+              style={{ width: '100%', fontFamily: 'ui-monospace, Consolas, monospace' }}
+              value={rules.dmgPerLevelFormula ?? 'level * 2'}
+              onChange={(e) => onChangeRules({ ...rules, dmgPerLevelFormula: e.target.value })}
+              placeholder="level * 2"
+            />
           </div>
           <div>
             <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Trap DC</label>

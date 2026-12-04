@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Plus, Skull, Swords, Trash2, User } from 'lucide-react';
-import type { AbilityStats, Character, Enemy, Skill, SkillAttackType } from '../types/scenario';
+import { Package, Plus, Skull, Swords, Trash2, User } from 'lucide-react';
+import type { Character, Enemy, ItemRarity, ItemType, LootItem, Skill, SkillAttackType } from '../types/scenario';
 import { EffectBuilder } from './EffectBuilder';
 import { nextBlockId } from '../engine/scriptCodec';
 
@@ -12,20 +12,6 @@ interface EntityCreatorProps {
   itemNames?: string[];
   onChangeCharacters: (chars: Character[]) => void;
   onChangeEnemies: (enemies: Enemy[]) => void;
-}
-
-const STAT_INFO: Record<keyof AbilityStats, { label: string; desc: string }> = {
-  str: { label: 'Strength', desc: 'Melee power, athletics & carrying capacity' },
-  dex: { label: 'Dexterity', desc: 'Initiative order, stealth, acrobatics & dodging' },
-  con: { label: 'Constitution', desc: 'Max HP, stamina & resisting poison/fatigue' },
-  int: { label: 'Intelligence', desc: 'Arcana, investigation & tactical knowledge' },
-  wis: { label: 'Wisdom', desc: 'Perception, insight, survival & willpower' },
-  cha: { label: 'Charisma', desc: 'Persuasion, intimidation & leadership' },
-};
-
-function formatStatMod(score: number): string {
-  const mod = Math.floor((score - 10) / 2);
-  return mod >= 0 ? `+${mod}` : `${mod}`;
 }
 
 function makeBlankSkill(): Skill {
@@ -61,9 +47,9 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
       name: 'New Adventurer',
       role: 'Fighter',
       level: 1,
+      xp: 0,
       maxHp: 24,
       ac: 15,
-      stats: { str: 14, dex: 12, con: 14, int: 10, wis: 10, cha: 10 },
       backstory: '',
       skills: [makeBlankSkill()],
     };
@@ -87,6 +73,10 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
       id,
       name: 'New Monster',
       tier: 'standard',
+      level: 1,
+      xpReward: 30,
+      goldReward: 15,
+      lootDrops: [],
       maxHp: 20,
       ac: 13,
       initiativeBonus: 1,
@@ -225,42 +215,16 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                     onChange={(e) => updateChar({ ...activeChar, spRegen: Math.max(0, Number(e.target.value)) })}
                   />
                 </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
-                {(['str', 'dex', 'con', 'int', 'wis', 'cha'] as (keyof AbilityStats)[]).map((stat) => (
-                  <div
-                    key={stat}
-                    style={{
-                      padding: 8,
-                      borderRadius: 6,
-                      background: 'var(--surface-2)',
-                      border: '1px solid var(--border)',
-                    }}
-                    title={STAT_INFO[stat].desc}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                      <label style={{ fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase' }}>
-                        {stat} <span style={{ color: 'var(--muted)', fontWeight: 400 }}>({STAT_INFO[stat].label})</span>
-                      </label>
-                      <span className="badge badge-gold">{formatStatMod(activeChar.stats[stat])}</span>
-                    </div>
-                    <input
-                      type="number"
-                      style={{ width: '100%' }}
-                      value={activeChar.stats[stat]}
-                      onChange={(e) =>
-                        updateChar({
-                          ...activeChar,
-                          stats: { ...activeChar.stats, [stat]: Number(e.target.value) },
-                        })
-                      }
-                    />
-                    <div style={{ fontSize: '0.7rem', color: 'var(--muted)', marginTop: 4 }}>
-                      {STAT_INFO[stat].desc}
-                    </div>
-                  </div>
-                ))}
+                <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Starting XP</label>
+                  <input
+                    type="number"
+                    min={0}
+                    style={{ width: '100%' }}
+                    value={activeChar.xp ?? 0}
+                    onChange={(e) => updateChar({ ...activeChar, xp: Math.max(0, Number(e.target.value)) })}
+                  />
+                </div>
               </div>
 
               <div>
@@ -445,6 +409,119 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                     onChange={(e) => updateEnemy({ ...activeEnemy, spRegen: Math.max(0, Number(e.target.value)) })}
                   />
                 </div>
+                <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Level</label>
+                  <input
+                    type="number"
+                    min={1}
+                    style={{ width: '100%' }}
+                    value={activeEnemy.level ?? 1}
+                    onChange={(e) => updateEnemy({ ...activeEnemy, level: Math.max(1, Number(e.target.value)) })}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>XP Reward</label>
+                  <input
+                    type="number"
+                    min={0}
+                    style={{ width: '100%' }}
+                    value={activeEnemy.xpReward ?? 30}
+                    onChange={(e) => updateEnemy({ ...activeEnemy, xpReward: Math.max(0, Number(e.target.value)) })}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Gold Reward</label>
+                  <input
+                    type="number"
+                    min={0}
+                    style={{ width: '100%' }}
+                    value={activeEnemy.goldReward ?? 15}
+                    onChange={(e) => updateEnemy({ ...activeEnemy, goldReward: Math.max(0, Number(e.target.value)) })}
+                  />
+                </div>
+              </div>
+
+              {/* Enemy Loot Drops */}
+              <div className="card" style={{ background: 'var(--surface-2)', padding: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <strong style={{ fontSize: '0.84rem', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <Package size={14} color="var(--gold)" /> Loot Drops ({(activeEnemy.lootDrops ?? []).length})
+                  </strong>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={() => {
+                      const newDrop: LootItem = {
+                        id: `drop_${Date.now().toString(36)}`,
+                        name: 'Iron Longsword',
+                        type: 'weapon',
+                        rarity: 'uncommon',
+                        description: 'Dropped by defeated foe.',
+                        quantityMin: 1,
+                        quantityMax: 1,
+                        dropChance: 60,
+                        atkBonus: 3,
+                      };
+                      updateEnemy({ ...activeEnemy, lootDrops: [...(activeEnemy.lootDrops ?? []), newDrop] });
+                    }}
+                  >
+                    <Plus size={12} /> Add Drop
+                  </button>
+                </div>
+                {(activeEnemy.lootDrops ?? []).map((drop, dIdx) => {
+                  const updateDrop = (patch: Partial<LootItem>) => {
+                    const next = [...(activeEnemy.lootDrops ?? [])];
+                    next[dIdx] = { ...drop, ...patch };
+                    updateEnemy({ ...activeEnemy, lootDrops: next });
+                  };
+                  return (
+                    <div key={drop.id} style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginBottom: 6 }}>
+                      <input
+                        style={{ minWidth: 140, flex: 1 }}
+                        value={drop.name}
+                        onChange={(e) => updateDrop({ name: e.target.value })}
+                        placeholder="Item Name"
+                      />
+                      <select value={drop.type} onChange={(e) => updateDrop({ type: e.target.value as ItemType })}>
+                        <option value="weapon">Weapon</option>
+                        <option value="armor">Armor</option>
+                        <option value="consumable">Consumable</option>
+                        <option value="treasure">Treasure</option>
+                        <option value="quest">Quest</option>
+                      </select>
+                      <select value={drop.rarity} onChange={(e) => updateDrop({ rarity: e.target.value as ItemRarity })}>
+                        <option value="common">Common</option>
+                        <option value="uncommon">Uncommon</option>
+                        <option value="rare">Rare</option>
+                        <option value="epic">Epic</option>
+                        <option value="legendary">Legendary</option>
+                      </select>
+                      {drop.type === 'weapon' && (
+                        <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>
+                          Atk+
+                          <input type="number" style={{ width: 48, marginLeft: 3 }} value={drop.atkBonus ?? 3} onChange={(e) => updateDrop({ atkBonus: Number(e.target.value) })} />
+                        </label>
+                      )}
+                      {drop.type === 'armor' && (
+                        <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>
+                          AC+
+                          <input type="number" style={{ width: 48, marginLeft: 3 }} value={drop.acBonus ?? 2} onChange={(e) => updateDrop({ acBonus: Number(e.target.value) })} />
+                        </label>
+                      )}
+                      <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>
+                        %
+                        <input type="number" min={1} max={100} style={{ width: 48, marginLeft: 3 }} value={drop.dropChance} onChange={(e) => updateDrop({ dropChance: Math.max(1, Math.min(100, Number(e.target.value))) })} />
+                      </label>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-danger"
+                        onClick={() => updateEnemy({ ...activeEnemy, lootDrops: (activeEnemy.lootDrops ?? []).filter((_, i) => i !== dIdx) })}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
 
               <div>

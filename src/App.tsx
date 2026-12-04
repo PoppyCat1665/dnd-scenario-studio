@@ -55,9 +55,9 @@ function createBlankScenario(): Scenario {
         name: 'Adventurer',
         role: 'Fighter',
         level: 1,
+        xp: 0,
         maxHp: 24,
         ac: 14,
-        stats: { str: 14, dex: 12, con: 14, int: 10, wis: 10, cha: 10 },
         backstory: '',
         skills: [
           {
@@ -96,6 +96,9 @@ const DEFAULT_RULES: ScenarioRules = {
   critMin: 20,
   fumbleMax: 1,
   customDiceSides: [4, 6, 8, 10, 12, 20, 100],
+  xpToNextLevelFormula: 'level * 100',
+  hpPerLevelFormula: '8',
+  dmgPerLevelFormula: 'level * 2',
 };
 
 export function App() {

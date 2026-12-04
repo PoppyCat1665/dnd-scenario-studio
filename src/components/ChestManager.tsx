@@ -273,6 +273,28 @@ export const ChestManager: React.FC<ChestManagerProps> = ({
                         <option value="epic">Epic</option>
                         <option value="legendary">Legendary</option>
                       </select>
+                      {item.type === 'weapon' && (
+                        <label style={{ fontSize: '0.75rem', color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                          Atk +
+                          <input
+                            type="number"
+                            style={{ width: 52 }}
+                            value={item.atkBonus ?? 3}
+                            onChange={(e) => updateItem({ ...item, atkBonus: Number(e.target.value) })}
+                          />
+                        </label>
+                      )}
+                      {item.type === 'armor' && (
+                        <label style={{ fontSize: '0.75rem', color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                          AC +
+                          <input
+                            type="number"
+                            style={{ width: 52 }}
+                            value={item.acBonus ?? 2}
+                            onChange={(e) => updateItem({ ...item, acBonus: Number(e.target.value) })}
+                          />
+                        </label>
+                      )}
                       <label style={{ fontSize: '0.75rem', color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
                         Qty
                         <input

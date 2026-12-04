@@ -25,12 +25,13 @@ export const EncounterRunner: React.FC<EncounterRunnerProps> = ({
   const [selectedTargetId, setSelectedTargetId] = useState<string>('');
 
   const spawnCharacter = (ch: Character) => {
-    const init = rollDice(20, 1, Math.floor((ch.stats.dex - 10) / 2)).total;
+    const init = rollDice(20, 1, ch.level).total;
     const next: CombatantState = {
       instanceId: `c_${ch.id}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 4)}`,
       sourceId: ch.id,
       kind: 'character',
       name: ch.name,
+      level: ch.level,
       maxHp: ch.maxHp,
       currentHp: ch.maxHp,
       shield: 0,
@@ -50,6 +51,7 @@ export const EncounterRunner: React.FC<EncounterRunnerProps> = ({
       sourceId: en.id,
       kind: 'enemy',
       name: count > 1 ? `${en.name} #${count}` : en.name,
+      level: en.level ?? 1,
       maxHp: en.maxHp,
       currentHp: en.maxHp,
       shield: 0,
@@ -69,11 +71,12 @@ export const EncounterRunner: React.FC<EncounterRunnerProps> = ({
         sourceId: ch.id,
         kind: 'character',
         name: ch.name,
+        level: ch.level,
         maxHp: ch.maxHp,
         currentHp: ch.maxHp,
         shield: 0,
         ac: ch.ac,
-        initiative: rollDice(20, 1, Math.floor((ch.stats.dex - 10) / 2)).total,
+        initiative: rollDice(20, 1, ch.level).total,
         buffs: [],
         skills: ch.skills,
       });

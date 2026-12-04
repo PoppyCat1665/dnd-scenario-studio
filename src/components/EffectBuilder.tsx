@@ -55,12 +55,7 @@ const SCOPE_SUGGESTIONS: AutocompleteItem[] = [
 
 const STAT_SUGGESTIONS: AutocompleteItem[] = [
   { label: '"ac"', insert: '"ac"', detail: 'Armor Class' },
-  { label: '"str"', insert: '"str"', detail: 'Strength' },
-  { label: '"dex"', insert: '"dex"', detail: 'Dexterity' },
-  { label: '"con"', insert: '"con"', detail: 'Constitution' },
-  { label: '"int"', insert: '"int"', detail: 'Intelligence' },
-  { label: '"wis"', insert: '"wis"', detail: 'Wisdom' },
-  { label: '"cha"', insert: '"cha"', detail: 'Charisma' },
+  { label: '"atk"', insert: '"atk"', detail: 'Attack Damage Bonus' },
 ];
 
 const FN_SIGNATURES: Record<string, string[]> = {
@@ -371,7 +366,7 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                     value={block.stat}
                     onChange={(e) => updateAt(idx, { ...block, stat: e.target.value as StatKey })}
                   >
-                    {(['str', 'dex', 'con', 'int', 'wis', 'cha', 'ac'] as StatKey[]).map((s) => (
+                    {(['ac', 'atk'] as StatKey[]).map((s) => (
                       <option key={s} value={s}>{s.toUpperCase()}</option>
                     ))}
                   </select>

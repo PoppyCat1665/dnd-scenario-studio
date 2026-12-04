@@ -182,7 +182,6 @@ From **Oakhaven Outpost**, three heroes venture into the **Whispering Woods**, t
       maxSp: 100,
       spRegen: 20,
       ac: 16,
-      stats: { str: 16, dex: 12, con: 15, int: 10, wis: 11, cha: 12 },
       backstory: 'A seasoned shield-bearer sworn to seal the Sunken Foundry.',
       skills: [
         {
@@ -254,7 +253,6 @@ From **Oakhaven Outpost**, three heroes venture into the **Whispering Woods**, t
       maxSp: 120,
       spRegen: 25,
       ac: 13,
-      stats: { str: 8, dex: 14, con: 12, int: 17, wis: 13, cha: 14 },
       backstory: 'An arcane scholar who channels volatile fire stacks.',
       skills: [
         {
@@ -323,7 +321,6 @@ From **Oakhaven Outpost**, three heroes venture into the **Whispering Woods**, t
       maxSp: 100,
       spRegen: 20,
       ac: 15,
-      stats: { str: 12, dex: 17, con: 12, int: 13, wis: 14, cha: 11 },
       backstory: 'A sharp-eyed tracker who exploits relics and enemy wounds.',
       skills: [
         {

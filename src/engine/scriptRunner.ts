@@ -184,13 +184,17 @@ export function executeEffectBlocks(
       switch (block.type) {
         case 'damage': {
           const targets = resolveTargets(block.scope, actor, target, allList);
+          const atkBuffSum = actor.buffs
+            .filter((b) => b.stat === 'atk' && b.turnsRemaining > 0)
+            .reduce((s, b) => s + b.amount, 0);
+          const bonusAtk = (actor.atkBonus ?? 0) + atkBuffSum;
           for (const t of targets) {
             if (block.formula) {
               const res = evaluateFormula(block.formula, { actor, target: t, globalVars });
-              applyDamage(t, res.value, `formula ${block.formula}`);
+              applyDamage(t, res.value + bonusAtk, `formula ${block.formula}${bonusAtk ? ` + ${bonusAtk} atk` : ''}`);
             } else {
               const raw = randomInt(block.min, block.max, rng);
-              applyDamage(t, raw, `range ${block.min}–${block.max}`);
+              applyDamage(t, raw + bonusAtk, `range ${block.min}–${block.max}${bonusAtk ? ` + ${bonusAtk} atk` : ''}`);
             }
           }
           break;

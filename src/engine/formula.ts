@@ -101,6 +101,7 @@ function resolveIdentifier(name: string, ctx: FormulaContext): number {
     const k = parts[0];
     if (k.toLowerCase() === 'hp') return target.currentHp;
     if (k.toLowerCase() === 'maxhp') return target.maxHp;
+    if (k.toLowerCase() === 'level') return ctx.actor.level ?? 1;
     // Check target localVars, then actor localVars, then globalVars
     if (target.localVars && k in target.localVars) return lookupVar(target.localVars, k);
     if (ctx.actor.localVars && k in ctx.actor.localVars) return lookupVar(ctx.actor.localVars, k);
@@ -119,6 +120,8 @@ function resolveIdentifier(name: string, ctx: FormulaContext): number {
     if (key.toLowerCase() === 'maxhp') return unit.maxHp;
     if (key.toLowerCase() === 'ac') return unit.ac;
     if (key.toLowerCase() === 'shield') return unit.shield;
+    if (key.toLowerCase() === 'level') return unit.level ?? 1;
+    if (key.toLowerCase() === 'atk') return unit.atkBonus ?? 0;
     return lookupVar(unit.localVars, key, parts[2]);
   }
 

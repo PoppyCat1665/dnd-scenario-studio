@@ -257,7 +257,7 @@ interface PyFrame {
   node?: EffectBlock;
 }
 
-const VALID_STATS: StatKey[] = ['str', 'dex', 'con', 'int', 'wis', 'cha', 'ac'];
+const VALID_STATS: StatKey[] = ['ac', 'atk'];
 
 export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors: string[] } {
   const lines = script.split(/\r?\n/);

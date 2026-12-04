@@ -67,6 +67,9 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
     critMin: 20,
     fumbleMax: 1,
     customDiceSides: [4, 6, 8, 10, 12, 20, 100],
+    xpToNextLevelFormula: 'level * 100',
+    hpPerLevelFormula: '8',
+    dmgPerLevelFormula: 'level * 2',
   },
 
   variables: [
@@ -158,7 +161,6 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
       maxSp: 100,
       spRegen: 18,
       ac: 18,
-      stats: { str: 18, dex: 12, con: 17, int: 10, wis: 14, cha: 15 },
       backstory: 'Oathbound shield-captain of Sunhaven Bastion.',
       skills: [
         {
@@ -217,7 +219,6 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
       maxSp: 130,
       spRegen: 22,
       ac: 14,
-      stats: { str: 8, dex: 15, con: 13, int: 19, wis: 13, cha: 14 },
       backstory: 'Keeper of the Ember Conclave who bends Burn and Frost dictionaries.',
       skills: [
         {
@@ -270,7 +271,6 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
       maxSp: 120,
       spRegen: 20,
       ac: 16,
-      stats: { str: 11, dex: 12, con: 15, int: 13, wis: 19, cha: 16 },
       backstory: 'Oracle of the Sunken Aqueduct, master of restoration and purification.',
       skills: [
         {
@@ -321,7 +321,6 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
       maxSp: 110,
       spRegen: 20,
       ac: 17,
-      stats: { str: 11, dex: 19, con: 13, int: 14, wis: 11, cha: 17 },
       backstory: 'Master lockpick and fate-bender who bets on weighted coins.',
       skills: [
         {
@@ -372,6 +371,12 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
       id: 'en_mire_goblin',
       name: 'Mire Cutthroat',
       tier: 'minion',
+      level: 2,
+      xpReward: 40,
+      goldReward: 15,
+      lootDrops: [
+        { id: 'drop_mg_shiv', name: 'Mirefang Dagger', type: 'weapon', rarity: 'uncommon', description: '+2 Attack Damage', quantityMin: 1, quantityMax: 1, dropChance: 45, atkBonus: 2 },
+      ],
       encounterBehavior: 'ambushable',
       maxHp: 22,
       ac: 12,
@@ -385,6 +390,12 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
       id: 'en_timberjaw_alpha',
       name: 'Timberjaw Alpha',
       tier: 'elite',
+      level: 4,
+      xpReward: 120,
+      goldReward: 45,
+      lootDrops: [
+        { id: 'drop_ta_pelt', name: 'Timberjaw Hide Armor', type: 'armor', rarity: 'rare', description: '+2 AC', quantityMin: 1, quantityMax: 1, dropChance: 100, acBonus: 2 },
+      ],
       encounterBehavior: 'direct_fight',
       maxHp: 58,
       ac: 14,
@@ -409,6 +420,9 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
       id: 'en_aqueduct_ooze',
       name: 'Sluice Stalker',
       tier: 'standard',
+      level: 4,
+      xpReward: 65,
+      goldReward: 25,
       encounterBehavior: 'ambushable',
       maxHp: 34,
       ac: 12,
@@ -422,6 +436,12 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
       id: 'en_iron_captain',
       name: 'Ironclad Captain',
       tier: 'elite',
+      level: 5,
+      xpReward: 150,
+      goldReward: 60,
+      lootDrops: [
+        { id: 'drop_ic_halb', name: 'Ironclad Halberd', type: 'weapon', rarity: 'rare', description: '+4 Attack Damage', quantityMin: 1, quantityMax: 1, dropChance: 100, atkBonus: 4 },
+      ],
       encounterBehavior: 'direct_fight',
       maxHp: 64,
       ac: 16,

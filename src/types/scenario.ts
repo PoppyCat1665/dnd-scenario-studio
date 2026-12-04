@@ -1,6 +1,6 @@
 export type TargetScope = 'target' | 'self' | 'all_enemies' | 'all_allies';
 
-export type StatKey = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha' | 'ac';
+export type StatKey = 'ac' | 'atk';
 
 export type TerrainType = 'grass' | 'stone' | 'wall' | 'water' | 'lava' | 'door' | 'trap';
 
@@ -166,25 +166,16 @@ export interface Skill {
   blocks: EffectBlock[];
 }
 
-export interface AbilityStats {
-  str: number;
-  dex: number;
-  con: number;
-  int: number;
-  wis: number;
-  cha: number;
-}
-
 export interface Character {
   id: string;
   name: string;
   role: string;
   level: number;
+  xp?: number;
   maxHp: number;
   maxSp?: number;
   spRegen?: number;
   ac: number;
-  stats: AbilityStats;
   backstory: string;
   skills: Skill[];
   onTurnStart?: EffectBlock[];
@@ -197,6 +188,10 @@ export interface Enemy {
   id: string;
   name: string;
   tier: 'minion' | 'standard' | 'elite' | 'boss';
+  level?: number;
+  xpReward?: number;
+  goldReward?: number;
+  lootDrops?: LootItem[];
   encounterBehavior?: 'ambushable' | 'direct_fight';
   maxHp: number;
   maxSp?: number;
@@ -223,6 +218,8 @@ export interface LootItem {
   quantityMin: number;
   quantityMax: number;
   dropChance: number;
+  atkBonus?: number;
+  acBonus?: number;
   useBlocks?: EffectBlock[];
 }
 
@@ -275,10 +272,13 @@ export interface ScenarioRules {
   coinHeadsFormula: string; // e.g. "50" or "50 + Sanity * 2"
   trapDc: number;
   trapDamageFormula: string; // e.g. "4" or "3 + Doom"
-  turnOrderMode: 'initiative' | 'dex' | 'fixed';
+  turnOrderMode: 'initiative' | 'level' | 'fixed';
   critMin: number; // e.g. 20
   fumbleMax: number; // e.g. 1
   customDiceSides: number[]; // e.g. [4, 6, 8, 10, 12, 20, 100]
+  xpToNextLevelFormula?: string; // e.g. "level * 100"
+  hpPerLevelFormula?: string; // e.g. "8"
+  dmgPerLevelFormula?: string; // e.g. "level * 2"
 }
 
 export interface Scenario {
@@ -309,6 +309,9 @@ export interface CombatantState {
   sourceId: string;
   kind: 'character' | 'enemy';
   name: string;
+  level?: number;
+  xp?: number;
+  atkBonus?: number;
   maxHp: number;
   currentHp: number;
   maxSp?: number;

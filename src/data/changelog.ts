@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.5.0';
+export const APP_VERSION = 'v2.6.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -9,6 +9,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.6.0',
+    date: '2026-12-04',
+    type: 'mini',
+    title: 'Level & XP Scaling, Enemy Loot Drops, Equippable Gear & Retreat Prompt',
+    highlights: [
+      'Removed legacy STR/DEX/CON/INT/WIS/CHA stats in favor of Level + XP scaling with editable formulas (XP to Next Level, HP Gain/Level, Dmg Bonus/Level) in Rules.',
+      'Enemies now have Level, XP Reward, Gold Reward, and configurable Loot Drops (including Weapons with +Atk and Armor with +AC that can be equipped on Heroes from the Bag).',
+      'Approaching any enemy (including Direct Fight guards/bosses) now offers an "I\'m not ready (Step Back)" option to retreat to your previous tile.',
+    ],
+  },
   {
     version: 'v2.5.0',
     date: '2026-12-04',
