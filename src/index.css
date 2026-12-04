@@ -168,14 +168,8 @@ textarea:focus {
 
 .main-grid {
   display: grid;
-  grid-template-columns: 1fr 360px;
+  grid-template-columns: 1fr;
   min-height: 0;
-}
-
-@media (max-width: 1080px) {
-  .main-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
 .workspace-pane {

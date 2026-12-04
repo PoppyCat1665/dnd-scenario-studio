@@ -31,7 +31,6 @@ import { WorldEditor } from './components/WorldEditor';
 import { EntityCreator } from './components/EntityCreator';
 import { ChestManager } from './components/ChestManager';
 import { EncounterRunner } from './components/EncounterRunner';
-import { DiceTray } from './components/DiceTray';
 
 const LIBRARY_KEY = 'dnd_scenario_studio_library_v1';
 const ACTIVE_KEY = 'dnd_scenario_studio_active_v1';
@@ -565,8 +564,6 @@ export function App() {
             />
           )}
         </main>
-
-        <DiceTray logs={logs} rules={scenario.rules} onLog={addLog} onClearLogs={() => setLogs([])} />
       </div>
       {changelogOpen && <ChangelogModal onClose={() => setChangelogOpen(false)} />}
       {docsOpen && <ScriptingDocsModal onClose={() => setDocsOpen(false)} />}

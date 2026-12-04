@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.3.0';
+export const APP_VERSION = 'v2.4.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -9,6 +9,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.4.0',
+    date: '2026-12-04',
+    type: 'mini',
+    title: 'Full-Width Workspace & Enhanced Event Trigger Editor',
+    highlights: [
+      'Removed the right-hand Luck Dice & Coin Toss / Session Log side panel so the Map Editor and workspace tabs use the full screen width.',
+      'New Event Triggers now start with 0 actions (narrative-only) and show a Continue button in Play Mode.',
+      'Added "+ Add Action" presets (Direct Action, Luck d20, Coin Toss, Combat Action), action deletion, and On-Event / On-Success / On-Fail enemy combat pickers.',
+    ],
+  },
   {
     version: 'v2.3.0',
     date: '2026-12-04',

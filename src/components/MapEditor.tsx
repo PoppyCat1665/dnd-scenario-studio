@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { DoorOpen, Eraser, GitBranch, Map as MapIcon, MessageSquareWarning, Package, Plus, Shield, Skull, Trash2 } from 'lucide-react';
+import { DoorOpen, Eraser, GitBranch, Map as MapIcon, MessageSquareWarning, Package, Plus, Shield, Skull, Swords, Trash2 } from 'lucide-react';
 import type {
   Character,
   Chest,
   Enemy,
   MapPlacement,
   ScenarioMap,
+  SceneChoice,
   TerrainType,
 } from '../types/scenario';
 import { WorldPortalGraphModal } from './WorldPortalGraphModal';
@@ -135,28 +136,9 @@ export const MapEditor: React.FC<MapEditorProps> = ({
         : {}),
       ...(brush.placementKind === 'event'
         ? {
-            eventTitle: 'Encounter Trigger',
-            eventNarrative: 'An obstacle blocks your path. What do you do?',
-            eventChoices: [
-              {
-                id: `ev_${Date.now().toString(36)}`,
-                label: 'Sneak past (Luck d20 >= 11)',
-                checkType: 'dice_d20',
-                dc: 11,
-                successText: 'You slip past safely!',
-                failText: 'Spotted! Prepare to fight!',
-                nextSceneId: '',
-                failEnemyIds: enemies[0] ? [enemies[0].id] : [],
-              },
-              {
-                id: `ev_f_${Date.now().toString(36)}`,
-                label: 'Fight!',
-                checkType: 'none',
-                successText: 'Combat begins!',
-                nextSceneId: '',
-                combatEnemyIds: enemies[0] ? [enemies[0].id] : [],
-              },
-            ],
+            eventTitle: 'Event Trigger',
+            eventNarrative: 'Describe what happens when the party arrives here.',
+            eventChoices: [],
           }
         : {}),
     };
@@ -666,6 +648,51 @@ export const MapEditor: React.FC<MapEditorProps> = ({
             placements: map.placements.map((p) => (p.id === evt.id ? { ...p, ...patch } : p)),
           });
         };
+        const choices = evt.eventChoices ?? [];
+        const addAction = (preset: 'direct' | 'd20' | 'coin' | 'combat') => {
+          const id = `ev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+          const newChoice: SceneChoice =
+            preset === 'd20'
+              ? {
+                  id,
+                  label: 'Attempt check',
+                  checkType: 'dice_d20',
+                  dc: 12,
+                  successText: 'Success!',
+                  failText: 'Failed!',
+                  nextSceneId: '',
+                }
+              : preset === 'coin'
+              ? {
+                  id,
+                  label: 'Flip fate coin',
+                  checkType: 'coin_toss',
+                  expectedCoin: 'Heads',
+                  successText: 'Fortune favors you!',
+                  failText: 'Bad omen!',
+                  nextSceneId: '',
+                }
+              : preset === 'combat'
+              ? {
+                  id,
+                  label: 'Fight!',
+                  checkType: 'none',
+                  successText: 'Combat begins!',
+                  nextSceneId: '',
+                  combatEnemyIds: enemies[0] ? [enemies[0].id] : [],
+                }
+              : {
+                  id,
+                  label: 'Take action',
+                  checkType: 'none',
+                  successText: 'Done.',
+                  nextSceneId: '',
+                };
+          updateEvt({ eventChoices: [...choices, newChoice] });
+        };
+
+        const evtEnemyIds = evt.enemyIds ?? [];
+
         return (
           <div className="card" style={{ borderColor: 'var(--purple)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -690,52 +717,241 @@ export const MapEditor: React.FC<MapEditorProps> = ({
             </div>
             <textarea
               rows={2}
-              style={{ width: '100%', marginBottom: 8 }}
+              style={{ width: '100%', marginBottom: 10 }}
               value={evt.eventNarrative ?? ''}
               onChange={(e) => updateEvt({ eventNarrative: e.target.value })}
               placeholder="Event narrative..."
             />
-            {(evt.eventChoices ?? []).map((ch, cIdx) => (
-              <div key={ch.id} className="card" style={{ background: 'var(--surface-2)', marginBottom: 6 }}>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                  <input
-                    style={{ flex: 1, minWidth: 180 }}
-                    value={ch.label}
-                    onChange={(e) => {
-                      const next = [...(evt.eventChoices ?? [])];
-                      next[cIdx] = { ...ch, label: e.target.value };
-                      updateEvt({ eventChoices: next });
-                    }}
-                    placeholder="Choice label"
-                  />
-                  <select
-                    value={ch.checkType}
-                    onChange={(e) => {
-                      const next = [...(evt.eventChoices ?? [])];
-                      next[cIdx] = { ...ch, checkType: e.target.value as 'none' | 'dice_d20' | 'coin_toss' };
-                      updateEvt({ eventChoices: next });
-                    }}
-                  >
-                    <option value="none">No Check</option>
-                    <option value="dice_d20">Luck d20</option>
-                    <option value="coin_toss">Coin Toss</option>
-                  </select>
-                  {ch.checkType === 'dice_d20' && (
-                    <input
-                      type="number"
-                      style={{ width: 58 }}
-                      value={ch.dc ?? 12}
-                      onChange={(e) => {
-                        const next = [...(evt.eventChoices ?? [])];
-                        next[cIdx] = { ...ch, dc: Number(e.target.value) };
-                        updateEvt({ eventChoices: next });
+
+            {/* Optional Event-Level Combat Trigger (works even with 0 actions) */}
+            <div className="card" style={{ background: 'var(--surface-2)', marginBottom: 10, padding: '8px 10px' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.84rem', fontWeight: 600, color: '#fca5a5' }}>
+                  <Swords size={14} /> Trigger Combat on Event (Optional)
+                </span>
+                <span className="muted" style={{ fontSize: '0.76rem' }}>
+                  Starts combat when dismissed (if 0 actions)
+                </span>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                {evtEnemyIds.map((eid, idx) => {
+                  const tmpl = enemies.find((e) => e.id === eid);
+                  return (
+                    <span
+                      key={`${eid}-${idx}`}
+                      className="badge badge-crimson"
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                    >
+                      {tmpl?.name ?? eid}
+                      <button
+                        type="button"
+                        onClick={() => updateEvt({ enemyIds: evtEnemyIds.filter((_, i) => i !== idx) })}
+                        style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0, lineHeight: 1 }}
+                        title="Remove enemy"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  );
+                })}
+                {enemies.length > 0 && (
+                  <>
+                    <select id={`evt-combat-sel-${evt.id}`} defaultValue={enemies[0].id} style={{ maxWidth: 200 }}>
+                      {enemies.map((e) => (
+                        <option key={e.id} value={e.id}>
+                          {e.name} ({e.tier})
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        const sel = document.getElementById(`evt-combat-sel-${evt.id}`) as HTMLSelectElement | null;
+                        const picked = sel?.value || enemies[0].id;
+                        updateEvt({ enemyIds: [...evtEnemyIds, picked] });
                       }}
-                      title="DC"
+                    >
+                      + Add Enemy
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Actions / Choices Header + Add Buttons */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              <strong style={{ fontSize: '0.86rem' }}>Actions ({choices.length})</strong>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                <button type="button" className="btn btn-sm btn-primary" onClick={() => addAction('direct')}>
+                  <Plus size={13} /> Direct Action
+                </button>
+                <button type="button" className="btn btn-sm" onClick={() => addAction('d20')}>
+                  <Plus size={13} /> Luck d20
+                </button>
+                <button type="button" className="btn btn-sm" onClick={() => addAction('coin')}>
+                  <Plus size={13} /> Coin Toss
+                </button>
+                <button type="button" className="btn btn-sm" onClick={() => addAction('combat')}>
+                  <Swords size={13} /> Combat Action
+                </button>
+              </div>
+            </div>
+
+            {choices.length === 0 && (
+              <p className="muted" style={{ fontSize: '0.8rem', margin: '0 0 8px 0' }}>
+                No actions configured — Play Mode will show a Continue button{evtEnemyIds.length > 0 ? ' and then start combat' : ''}.
+              </p>
+            )}
+
+            {choices.map((ch, cIdx) => {
+              const updateChoice = (patch: Partial<SceneChoice>) => {
+                const next = [...choices];
+                next[cIdx] = { ...ch, ...patch };
+                updateEvt({ eventChoices: next });
+              };
+              const successEnemies = ch.combatEnemyIds ?? [];
+              const failEnemies = ch.failEnemyIds ?? [];
+              return (
+                <div key={ch.id} className="card" style={{ background: 'var(--surface-2)', marginBottom: 8 }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginBottom: 6 }}>
+                    <input
+                      style={{ flex: 1, minWidth: 180 }}
+                      value={ch.label}
+                      onChange={(e) => updateChoice({ label: e.target.value })}
+                      placeholder="Action label"
                     />
+                    <select
+                      value={ch.checkType}
+                      onChange={(e) =>
+                        updateChoice({ checkType: e.target.value as 'none' | 'dice_d20' | 'coin_toss' })
+                      }
+                    >
+                      <option value="none">No Check</option>
+                      <option value="dice_d20">Luck d20</option>
+                      <option value="coin_toss">Coin Toss</option>
+                    </select>
+                    {ch.checkType === 'dice_d20' && (
+                      <input
+                        type="number"
+                        style={{ width: 62 }}
+                        value={ch.dc ?? 12}
+                        onChange={(e) => updateChoice({ dc: Number(e.target.value) })}
+                        title="DC"
+                      />
+                    )}
+                    {ch.checkType === 'coin_toss' && (
+                      <select
+                        value={ch.expectedCoin ?? 'Heads'}
+                        onChange={(e) => updateChoice({ expectedCoin: e.target.value as 'Heads' | 'Tails' })}
+                      >
+                        <option value="Heads">Heads</option>
+                        <option value="Tails">Tails</option>
+                      </select>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger"
+                      onClick={() => updateEvt({ eventChoices: choices.filter((_, i) => i !== cIdx) })}
+                      title="Remove action"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: ch.checkType === 'none' ? '1fr' : '1fr 1fr', gap: 6, marginBottom: 6 }}>
+                    <input
+                      value={ch.successText ?? ''}
+                      onChange={(e) => updateChoice({ successText: e.target.value })}
+                      placeholder="Success outcome text..."
+                    />
+                    {ch.checkType !== 'none' && (
+                      <input
+                        value={ch.failText ?? ''}
+                        onChange={(e) => updateChoice({ failText: e.target.value })}
+                        placeholder="Fail outcome text..."
+                      />
+                    )}
+                  </div>
+
+                  {enemies.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.8rem' }}>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                        <span className="muted">{ch.checkType === 'none' ? 'Trigger Combat:' : 'On-Success Combat:'}</span>
+                        {successEnemies.map((eid, eIdx) => {
+                          const tmpl = enemies.find((e) => e.id === eid);
+                          return (
+                            <span key={`${eid}-${eIdx}`} className="badge badge-crimson" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                              {tmpl?.name ?? eid}
+                              <button
+                                type="button"
+                                onClick={() => updateChoice({ combatEnemyIds: successEnemies.filter((_, i) => i !== eIdx) })}
+                                style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0, lineHeight: 1 }}
+                              >
+                                ×
+                              </button>
+                            </span>
+                          );
+                        })}
+                        <select id={`ch-succ-en-${ch.id}`} defaultValue={enemies[0].id} style={{ maxWidth: 180 }}>
+                          {enemies.map((e) => (
+                            <option key={e.id} value={e.id}>{e.name}</option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => {
+                            const sel = document.getElementById(`ch-succ-en-${ch.id}`) as HTMLSelectElement | null;
+                            const picked = sel?.value || enemies[0].id;
+                            updateChoice({ combatEnemyIds: [...successEnemies, picked] });
+                          }}
+                        >
+                          + Add
+                        </button>
+                      </div>
+
+                      {ch.checkType !== 'none' && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                          <span className="muted">On-Fail Combat:</span>
+                          {failEnemies.map((eid, eIdx) => {
+                            const tmpl = enemies.find((e) => e.id === eid);
+                            return (
+                              <span key={`${eid}-${eIdx}`} className="badge badge-crimson" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                {tmpl?.name ?? eid}
+                                <button
+                                  type="button"
+                                  onClick={() => updateChoice({ failEnemyIds: failEnemies.filter((_, i) => i !== eIdx) })}
+                                  style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0, lineHeight: 1 }}
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            );
+                          })}
+                          <select id={`ch-fail-en-${ch.id}`} defaultValue={enemies[0].id} style={{ maxWidth: 180 }}>
+                            {enemies.map((e) => (
+                              <option key={e.id} value={e.id}>{e.name}</option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => {
+                              const sel = document.getElementById(`ch-fail-en-${ch.id}`) as HTMLSelectElement | null;
+                              const picked = sel?.value || enemies[0].id;
+                              updateChoice({ failEnemyIds: [...failEnemies, picked] });
+                            }}
+                          >
+                            + Add
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         );
       })()}

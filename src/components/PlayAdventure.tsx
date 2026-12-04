@@ -2346,24 +2346,45 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
               {activeEvent.eventNarrative ?? 'Choose your action:'}
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {(activeEvent.eventChoices ?? []).map((choice) => (
+              {(activeEvent.eventChoices ?? []).length === 0 ? (
                 <button
-                  key={choice.id}
                   type="button"
-                  className="btn"
+                  className="btn btn-primary"
                   style={{ justifyContent: 'space-between', padding: '10px 12px' }}
-                  onClick={() => handleEventChoice(choice)}
+                  onClick={() => {
+                    const evt = activeEvent;
+                    setActiveEvent(null);
+                    setResolvedEventIds((prev) => [...prev, evt.id]);
+                    if (evt.enemyIds && evt.enemyIds.length > 0) {
+                      startCombatWithEnemyIds(evt.enemyIds, evt.eventTitle ?? evt.label ?? 'Ambush');
+                    }
+                  }}
                 >
-                  <span>{choice.label}</span>
-                  <span className={`badge ${choice.checkType === 'none' ? 'badge-crimson' : 'badge-purple'}`}>
-                    {choice.checkType === 'dice_d20'
-                      ? `Luck d20 >= ${choice.dc ?? 12}`
-                      : choice.checkType === 'coin_toss'
-                      ? `Coin (${choice.expectedCoin ?? 'Heads'})`
-                      : 'Engage'}
-                  </span>
+                  <span>{activeEvent.enemyIds && activeEvent.enemyIds.length > 0 ? 'Engage!' : 'Continue'}</span>
+                  {activeEvent.enemyIds && activeEvent.enemyIds.length > 0 && (
+                    <span className="badge badge-crimson">Combat</span>
+                  )}
                 </button>
-              ))}
+              ) : (
+                (activeEvent.eventChoices ?? []).map((choice) => (
+                  <button
+                    key={choice.id}
+                    type="button"
+                    className="btn"
+                    style={{ justifyContent: 'space-between', padding: '10px 12px' }}
+                    onClick={() => handleEventChoice(choice)}
+                  >
+                    <span>{choice.label}</span>
+                    <span className={`badge ${choice.checkType === 'none' ? 'badge-crimson' : 'badge-purple'}`}>
+                      {choice.checkType === 'dice_d20'
+                        ? `Luck d20 >= ${choice.dc ?? 12}`
+                        : choice.checkType === 'coin_toss'
+                        ? `Coin (${choice.expectedCoin ?? 'Heads'})`
+                        : 'Engage'}
+                    </span>
+                  </button>
+                ))
+              )}
             </div>
           </div>
         </div>
