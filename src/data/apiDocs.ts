@@ -14,7 +14,8 @@ export interface ApiEntry {
     | 'Items & Inventory'
     | 'Luck & Coins'
     | 'Properties & Scopes'
-    | 'Formulas & Hooks';
+    | 'Formulas & Hooks'
+    | 'Map & Grid';
   signature: string;
   summary: string;
   params?: ApiParam[];
@@ -30,6 +31,7 @@ export const API_CATEGORIES: ApiEntry['category'][] = [
   'Luck & Coins',
   'Properties & Scopes',
   'Formulas & Hooks',
+  'Map & Grid',
 ];
 
 export const API_DOCS: ApiEntry[] = [
@@ -279,6 +281,38 @@ export const API_DOCS: ApiEntry[] = [
     summary: 'Attach scripts to Characters, Enemies, or Global Rules to run automatically when combat starts/ends or at the start/end of every turn.',
     examples: [
       '# Example Global On Turn End (Burn tick):\nif actor.Burn["turns"] > 0:\n  dmg(actor.Burn["dmg"], self)\n  self.Burn["turns"] -= 1',
+    ],
+  },
+  {
+    id: 'locked_doors',
+    name: 'Conditional Locked Doors',
+    category: 'Map & Grid',
+    signature: 'kind: "door" + doorCondition (has_item | enemy_defeated | event_resolved | global_var)',
+    summary:
+      'Placed in Map Editor via Locked Door (🔒). Blocks movement until its unlock condition is satisfied, toggling open (🔓) automatically or consuming a key item on bump.',
+    params: [
+      { name: 'has_item', type: 'itemName, minQty, consumeKey', description: 'Unlocks when party holds the key/item (optionally consumes it on entry)' },
+      { name: 'enemy_defeated', type: 'placementId', description: 'Unlocks when the linked Enemy Node is defeated' },
+      { name: 'event_resolved', type: 'placementId', description: 'Unlocks when the linked Event Trigger is resolved' },
+      { name: 'global_var', type: 'varName, field?, op, value', description: 'Unlocks when a global variable or dict key satisfies the comparison' },
+    ],
+    examples: [
+      '{ kind: "has_item", itemName: "Bastion Gate Key", minQty: 1, consumeKey: true }',
+      '{ kind: "enemy_defeated", placementId: "ae_p2_boss" }',
+      '{ kind: "global_var", varName: "Quest", field: "stage", op: ">=", value: 1 }',
+    ],
+  },
+  {
+    id: 'event_triggers',
+    name: 'Event Triggers (0-Action, Choices & Combat)',
+    category: 'Map & Grid',
+    signature: 'kind: "event" + eventChoices[] + enemyIds[]',
+    summary:
+      'Placed in Map Editor via Event / Gate Trigger. Supports 0-action narrative popups (with a Continue button), optional On-Event Combat (enemyIds), and "+ Add Action" presets (Direct, Luck d20, Coin Toss, Combat) with On-Success / On-Fail enemy pickers.',
+    examples: [
+      '0 actions + no enemies -> Narrative briefing popup with Continue button',
+      '0 actions + enemyIds -> Narrative ambush popup that starts combat on Continue',
+      'With actions -> Player picks Direct, d20 Check, or Coin Toss choices',
     ],
   },
 ];
