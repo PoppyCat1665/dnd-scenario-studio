@@ -40,7 +40,9 @@ export function formatCondition(cond: ConditionExpr): string {
     case 'dice_gte':
       return `d${cond.sides} >= ${cond.threshold}`;
     case 'var_cmp':
-      return `${cond.subject}.${cond.varName}.${cond.field} ${cond.op} ${cond.value}`;
+      return cond.field === 'value'
+        ? `${cond.subject}.${cond.varName}.value ${cond.op} ${cond.value}`
+        : `${cond.subject}.${cond.varName}["${cond.field}"] ${cond.op} ${cond.value}`;
     case 'has_item':
       return `has_item("${cond.itemName.replace(/"/g, '\\"')}", ${cond.minQty})`;
   }
@@ -79,13 +81,24 @@ export function parseCondition(raw: string): ConditionExpr | null {
       threshold: Number(m[2]),
     };
   }
-  m = s.match(/^(global|actor|target)\.([A-Za-z0-9_]+)\.(value|potency|count)\s*(>=|<=|==|>|<)\s*(-?\d+)$/i);
+  m = s.match(/^(global|actor|target)\.([A-Za-z0-9_]+)\[["']([A-Za-z0-9_]+)["']\]\s*(>=|<=|==|>|<)\s*(-?\d+)$/i);
   if (m) {
     return {
       kind: 'var_cmp',
       subject: m[1].toLowerCase() as VarSubject,
       varName: m[2],
-      field: m[3].toLowerCase() as VarField,
+      field: m[3] as VarField,
+      op: m[4] as CompareOp,
+      value: Number(m[5]),
+    };
+  }
+  m = s.match(/^(global|actor|target)\.([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)\s*(>=|<=|==|>|<)\s*(-?\d+)$/i);
+  if (m) {
+    return {
+      kind: 'var_cmp',
+      subject: m[1].toLowerCase() as VarSubject,
+      varName: m[2],
+      field: m[3] as VarField,
       op: m[4] as CompareOp,
       value: Number(m[5]),
     };
@@ -163,11 +176,15 @@ export function blocksToScript(blocks: EffectBlock[], indent = 0): string {
           );
         }
         break;
-      case 'stack_mod':
-        lines.push(
-          `${pad}${b.op}_stack("${b.varName}", ${b.potencyDelta}, ${b.countDelta}, ${formatScope(b.targetScope)})`
-        );
+      case 'dict_mod': {
+        const assignOp = b.op === 'add' ? '+=' : '=';
+        if (b.varScope === 'global') {
+          lines.push(`${pad}global.${b.varName}["${b.dictKey}"] ${assignOp} ${b.amount}`);
+        } else {
+          lines.push(`${pad}${formatScope(b.targetScope)}.${b.varName}["${b.dictKey}"] ${assignOp} ${b.amount}`);
+        }
         break;
+      }
       case 'var_damage':
         lines.push(
           `${pad}deal_var("${b.varScope}", "${b.varName}", "${b.field}", ${formatScope(b.targetScope)})`
@@ -349,7 +366,7 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       const cond = parseCondition(m[1]);
       if (!cond) {
         errors.push(
-          `Line ${lineNum}: Invalid condition "${m[1]}". Try target.hp < 50%, has_item("Key", 1), or target.Burn.count > 0.`
+          `Line ${lineNum}: Invalid condition "${m[1]}". Try target.hp < 50%, has_item("Key", 1), or target.Burn["turns"] > 0.`
         );
         continue;
       }
@@ -422,21 +439,53 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       continue;
     }
 
-    // add_stack("Burn", 3, 2, target) / set_stack(...)
-    m = trimmed.match(/^(add|set)_stack\(\s*["']([A-Za-z0-9_]+)["']\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*([^)]+)\s*\)$/i);
+    // Python dict assignment: target.Burn["dmg"] += 3, self.Burn["turns"] -= 1, global.Quest["stage"] = 2
+    m = trimmed.match(
+      /^(global|target|self|actor|all_enemy|all_enemies|all_ally|all_allies)\.([A-Za-z0-9_]+)\[["']([A-Za-z0-9_]+)["']\]\s*(\+=|-=|=)\s*(-?\d+)$/i
+    );
     if (m) {
-      const scope = parseScope(m[5]);
+      const subj = m[1].toLowerCase();
+      const varScope: 'global' | 'local' = subj === 'global' ? 'global' : 'local';
+      const scope: TargetScope =
+        varScope === 'global'
+          ? 'self'
+          : subj === 'actor'
+          ? 'self'
+          : (parseScope(subj) ?? 'target');
+      const rawOp = m[4];
+      const num = Number(m[5]);
+      top.blocks.push({
+        id: nextBlockId('dict'),
+        type: 'dict_mod',
+        varScope,
+        varName: m[2],
+        dictKey: m[3],
+        op: rawOp === '=' ? 'set' : 'add',
+        amount: rawOp === '-=' ? -num : num,
+        targetScope: scope,
+      });
+      continue;
+    }
+
+    // add_dict("local", "Burn", "dmg", 3, target) / set_dict(...)
+    m = trimmed.match(
+      /^(add|set)_dict\(\s*["'](global|local)["']\s*,\s*["']([A-Za-z0-9_]+)["']\s*,\s*["']([A-Za-z0-9_]+)["']\s*,\s*(-?\d+)(?:\s*,\s*([^)]+))?\s*\)$/i
+    );
+    if (m) {
+      const varScope = m[2].toLowerCase() as 'global' | 'local';
+      const scope = m[6] ? parseScope(m[6]) : 'self';
       if (!scope) {
-        errors.push(`Line ${lineNum}: Unknown target "${m[5]}".`);
+        errors.push(`Line ${lineNum}: Unknown target "${m[6]}".`);
         continue;
       }
       top.blocks.push({
-        id: nextBlockId('stk'),
-        type: 'stack_mod',
+        id: nextBlockId('dict'),
+        type: 'dict_mod',
         op: m[1].toLowerCase() as 'add' | 'set',
-        varName: m[2],
-        potencyDelta: Number(m[3]),
-        countDelta: Number(m[4]),
+        varScope,
+        varName: m[3],
+        dictKey: m[4],
+        amount: Number(m[5]),
         targetScope: scope,
       });
       continue;
@@ -463,8 +512,8 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       continue;
     }
 
-    // deal_var("local", "Burn", "potency", target)
-    m = trimmed.match(/^deal_var\(\s*["'](global|local)["']\s*,\s*["']([A-Za-z0-9_]+)["']\s*,\s*["'](value|potency|count)["']\s*,\s*([^)]+)\s*\)$/i);
+    // deal_var("local", "Burn", "dmg", target)
+    m = trimmed.match(/^deal_var\(\s*["'](global|local)["']\s*,\s*["']([A-Za-z0-9_]+)["']\s*,\s*["']([A-Za-z0-9_]+)["']\s*,\s*([^)]+)\s*\)$/i);
     if (m) {
       const scope = parseScope(m[4]);
       if (!scope) {
@@ -476,7 +525,7 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
         type: 'var_damage',
         varScope: m[1].toLowerCase() as 'global' | 'local',
         varName: m[2],
-        field: m[3].toLowerCase() as VarField,
+        field: m[3] as VarField,
         targetScope: scope,
       });
       continue;
@@ -588,7 +637,7 @@ export function summarizeOutcomeRange(blocks: EffectBlock[]): string {
           shieldMin += b.min * mult;
           shieldMax += b.max * mult;
         }
-      } else if (b.type === 'stack_mod' || b.type === 'var_mod' || b.type === 'var_damage' || b.type === 'item_mod') {
+      } else if (b.type === 'dict_mod' || b.type === 'var_mod' || b.type === 'var_damage' || b.type === 'item_mod') {
         hasStacks = true;
       } else if (b.type === 'coin_flip') {
         hasConditional = true;

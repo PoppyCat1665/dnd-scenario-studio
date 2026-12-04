@@ -21,10 +21,24 @@ export interface ScriptExecutionResult {
 function getVarEntry(
   map: Record<string, VariableState> | undefined,
   name: string,
-  mode: 'single' | 'potency_count' = 'single'
+  mode: 'single' | 'dict' = 'single'
 ): VariableState {
-  if (map && map[name]) return { ...map[name] };
-  return { mode, value: 0, potency: 0, count: 0 };
+  if (map && map[name]) return { ...map[name], dict: { ...(map[name].dict ?? {}) } };
+  return { mode, value: 0, dict: {} };
+}
+
+function readVarField(entry: VariableState, field: string): number {
+  if (entry.mode === 'dict') {
+    const dict = entry.dict ?? {};
+    if (field && field.toLowerCase() !== 'value') {
+      if (field in dict) return dict[field];
+      const lower = field.toLowerCase();
+      const foundKey = Object.keys(dict).find((k) => k.toLowerCase() === lower);
+      return foundKey !== undefined ? dict[foundKey] : 0;
+    }
+    return dict.value ?? dict.dmg ?? Object.values(dict)[0] ?? 0;
+  }
+  return entry.value;
 }
 
 function compareNum(actual: number, op: CompareOp, target: number): boolean {
@@ -99,10 +113,10 @@ function evaluateCondition(
           ? actor.localVars
           : (primaryTarget ?? actor).localVars;
       const entry = getVarEntry(source, cond.varName);
-      const actual = entry[cond.field];
+      const actual = readVarField(entry, cond.field);
       const pass = compareNum(actual, cond.op, cond.value);
       logs.push(
-        `Var ${cond.subject}.${cond.varName}.${cond.field} (${actual}) ${cond.op} ${cond.value} -> ${pass ? 'TRUE' : 'FALSE'}`
+        `Var ${cond.subject}.${cond.varName}["${cond.field}"] (${actual}) ${cond.op} ${cond.value} -> ${pass ? 'TRUE' : 'FALSE'}`
       );
       return pass;
     }
@@ -138,7 +152,7 @@ export function executeEffectBlocks(
   );
   const globalVars: Record<string, VariableState> = {};
   for (const [k, v] of Object.entries(initialGlobalVars)) {
-    globalVars[k] = { ...v };
+    globalVars[k] = { ...v, dict: { ...(v.dict ?? {}) } };
   }
   let inventory: AwardedItem[] = initialInventory.map((e) => ({ ...e }));
   let goldDelta = 0;
@@ -186,9 +200,9 @@ export function executeEffectBlocks(
           for (const t of targets) {
             const source = block.varScope === 'global' ? globalVars : t.localVars;
             const entry = getVarEntry(source, block.varName);
-            const raw = entry[block.field];
+            const raw = readVarField(entry, block.field);
             if (raw > 0) {
-              applyDamage(t, raw, `${block.varScope} ${block.varName}.${block.field}`);
+              applyDamage(t, raw, `${block.varScope} ${block.varName}["${block.field}"]`);
             }
           }
           break;
@@ -255,22 +269,29 @@ export function executeEffectBlocks(
           }
           break;
         }
-        case 'stack_mod': {
-          const targets = resolveTargets(block.targetScope, actor, target, allList);
-          for (const t of targets) {
-            t.localVars = t.localVars ?? {};
-            const cur = getVarEntry(t.localVars, block.varName, 'potency_count');
-            cur.mode = 'potency_count';
-            if (block.op === 'add') {
-              cur.potency = Math.max(0, cur.potency + block.potencyDelta);
-              cur.count = Math.max(0, cur.count + block.countDelta);
-            } else {
-              cur.potency = Math.max(0, block.potencyDelta);
-              cur.count = Math.max(0, block.countDelta);
+        case 'dict_mod': {
+          if (block.varScope === 'global') {
+            const cur = getVarEntry(globalVars, block.varName, 'dict');
+            cur.mode = 'dict';
+            cur.dict = { ...(cur.dict ?? {}) };
+            const prev = cur.dict[block.dictKey] ?? 0;
+            const nextVal = block.op === 'add' ? Math.max(0, prev + block.amount) : Math.max(0, block.amount);
+            cur.dict[block.dictKey] = nextVal;
+            globalVars[block.varName] = cur;
+            logs.push(`Global ${block.varName}["${block.dictKey}"] = ${nextVal}`);
+          } else {
+            const targets = resolveTargets(block.targetScope, actor, target, allList);
+            for (const t of targets) {
+              t.localVars = t.localVars ?? {};
+              const cur = getVarEntry(t.localVars, block.varName, 'dict');
+              cur.mode = 'dict';
+              cur.dict = { ...(cur.dict ?? {}) };
+              const prev = cur.dict[block.dictKey] ?? 0;
+              const nextVal = block.op === 'add' ? Math.max(0, prev + block.amount) : Math.max(0, block.amount);
+              cur.dict[block.dictKey] = nextVal;
+              t.localVars[block.varName] = cur;
+              logs.push(`${t.name} ${block.varName}["${block.dictKey}"] = ${nextVal}`);
             }
-            if (cur.count === 0) cur.potency = 0;
-            t.localVars[block.varName] = cur;
-            logs.push(`${t.name} ${block.varName}: ${cur.potency} Potency / ${cur.count} Count`);
           }
           break;
         }
@@ -337,7 +358,7 @@ export function executeEffectBlocks(
               t.localVars = {};
               logs.push(`Cured all status stacks on ${t.name}`);
             } else if (t.localVars[block.varName]) {
-              t.localVars[block.varName] = { ...t.localVars[block.varName], value: 0, potency: 0, count: 0 };
+              t.localVars[block.varName] = { ...t.localVars[block.varName], value: 0, dict: {} };
               logs.push(`Cured ${block.varName} on ${t.name}`);
             }
           }

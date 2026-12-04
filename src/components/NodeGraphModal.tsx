@@ -13,7 +13,7 @@ interface GraphNode {
     | 'shield'
     | 'coin_flip'
     | 'item_mod'
-    | 'stack_mod'
+    | 'dict_mod'
     | 'var_mod'
     | 'log';
   x: number;
@@ -32,8 +32,7 @@ interface GraphNode {
   quantity?: number;
   varName?: string;
   varScope?: 'global' | 'local';
-  potencyDelta?: number;
-  countDelta?: number;
+  dictKey?: string;
   amount?: number;
   op?: 'add' | 'set';
   message?: string;
@@ -131,7 +130,7 @@ function blocksToGraph(blocks: EffectBlock[]): { nodes: GraphNode[]; edges: Grap
           b.type === 'heal' ||
           b.type === 'shield' ||
           b.type === 'item_mod' ||
-          b.type === 'stack_mod' ||
+          b.type === 'dict_mod' ||
           b.type === 'var_mod' ||
           b.type === 'log'
             ? b.type
@@ -147,8 +146,8 @@ function blocksToGraph(blocks: EffectBlock[]): { nodes: GraphNode[]; edges: Grap
             ? 'Add Shield'
             : b.type === 'item_mod'
             ? 'Give / Take Item'
-            : b.type === 'stack_mod'
-            ? 'Modify Stack'
+            : b.type === 'dict_mod'
+            ? 'Modify Dict'
             : b.type === 'var_mod'
             ? 'Write Variable'
             : 'Say a line',
@@ -156,8 +155,8 @@ function blocksToGraph(blocks: EffectBlock[]): { nodes: GraphNode[]; edges: Grap
           ? { min: b.min, max: b.max, formula: b.formula, scope: b.scope }
           : b.type === 'item_mod'
           ? { itemOp: b.op, itemName: b.itemName, quantity: b.quantity }
-          : b.type === 'stack_mod'
-          ? { varName: b.varName, potencyDelta: b.potencyDelta, countDelta: b.countDelta, op: b.op, scope: b.targetScope }
+          : b.type === 'dict_mod'
+          ? { varScope: b.varScope, varName: b.varName, dictKey: b.dictKey, amount: b.amount, op: b.op, scope: b.targetScope }
           : b.type === 'var_mod'
           ? { varName: b.varName, varScope: b.varScope, amount: b.amount, op: b.op, scope: b.targetScope }
           : b.type === 'log'
@@ -240,14 +239,15 @@ function graphToBlocks(nodes: GraphNode[], edges: GraphEdge[]): EffectBlock[] {
         itemName: n.itemName ?? 'Sunstone Shard',
         quantity: n.quantity ?? 1,
       };
-    } else if (n.kind === 'stack_mod') {
+    } else if (n.kind === 'dict_mod') {
       blk = {
-        id: nextBlockId('stk'),
-        type: 'stack_mod',
+        id: nextBlockId('dict'),
+        type: 'dict_mod',
+        varScope: n.varScope ?? 'local',
         varName: n.varName ?? 'Burn',
-        potencyDelta: n.potencyDelta ?? 3,
-        countDelta: n.countDelta ?? 2,
+        dictKey: n.dictKey ?? 'dmg',
         op: n.op ?? 'add',
+        amount: n.amount ?? 3,
         targetScope: n.scope ?? 'target',
       };
     } else if (n.kind === 'var_mod') {
@@ -316,8 +316,8 @@ export const NodeGraphModal: React.FC<NodeGraphModalProps> = ({
           ? 'Coin Flip'
           : kind === 'item_mod'
           ? 'Give / Take Item'
-          : kind === 'stack_mod'
-          ? 'Modify Stack'
+          : kind === 'dict_mod'
+          ? 'Modify Dict'
           : kind === 'var_mod'
           ? 'Write Variable'
           : 'Say a line',
@@ -332,9 +332,8 @@ export const NodeGraphModal: React.FC<NodeGraphModalProps> = ({
       quantity: 1,
       varName: 'Burn',
       varScope: 'local',
-      potencyDelta: 3,
-      countDelta: 2,
-      amount: 1,
+      dictKey: 'dmg',
+      amount: 3,
       op: 'add',
       message: 'Hello adventurer!',
     };
@@ -400,7 +399,7 @@ export const NodeGraphModal: React.FC<NodeGraphModalProps> = ({
     { kind: 'item_mod', label: 'Give / Take Item' },
     { kind: 'log', label: 'Say a line' },
     { kind: 'coin_flip', label: 'Coin Flip (%)', adv: true },
-    { kind: 'stack_mod', label: 'Stack (Pot/Cnt)', adv: true },
+    { kind: 'dict_mod', label: 'Dict {key: val}', adv: true },
     { kind: 'var_mod', label: 'Write Variable', adv: true },
   ];
 
@@ -752,13 +751,21 @@ export const NodeGraphModal: React.FC<NodeGraphModalProps> = ({
                 </div>
               )}
 
-              {(node.kind === 'stack_mod' || node.kind === 'var_mod') && (
+              {(node.kind === 'dict_mod' || node.kind === 'var_mod') && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                   <input
                     value={node.varName ?? 'Burn'}
                     onChange={(e) => updateNode(node.id, { varName: e.target.value })}
-                    style={{ width: 155 }}
+                    style={{ width: node.kind === 'dict_mod' ? 90 : 155 }}
                   />
+                  {node.kind === 'dict_mod' && (
+                    <input
+                      value={node.dictKey ?? 'dmg'}
+                      onChange={(e) => updateNode(node.id, { dictKey: e.target.value })}
+                      placeholder="key"
+                      style={{ width: 60 }}
+                    />
+                  )}
                   <PortButton active={pendingWire?.nodeId === node.id} onDragStart={() => startDragWire(node, 'next')} onClick={() => setPendingWire({ nodeId: node.id, port: 'next' })} />
                 </div>
               )}

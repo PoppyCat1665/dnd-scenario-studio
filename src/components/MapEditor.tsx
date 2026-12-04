@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
-import { DoorOpen, Eraser, GitBranch, Map as MapIcon, MessageSquareWarning, Package, Plus, Shield, Skull, Swords, Trash2 } from 'lucide-react';
+import { DoorOpen, Eraser, GitBranch, Lock, Map as MapIcon, MessageSquareWarning, Package, Plus, Shield, Skull, Swords, Trash2 } from 'lucide-react';
 import type {
   Character,
   Chest,
+  CompareOp,
+  DoorCondition,
   Enemy,
   MapPlacement,
   ScenarioMap,
@@ -37,7 +39,7 @@ type BrushMode =
   | { kind: 'terrain'; terrain: TerrainType }
   | {
       kind: 'place';
-      placementKind: 'hero' | 'enemy' | 'chest' | 'portal' | 'event';
+      placementKind: 'hero' | 'enemy' | 'chest' | 'portal' | 'event' | 'door';
       refId: string;
       label: string;
       targetX?: number;
@@ -56,6 +58,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [selectedPortalId, setSelectedPortalId] = useState<string | null>(null);
   const [selectedEnemyId, setSelectedEnemyId] = useState<string | null>(null);
+  const [selectedDoorId, setSelectedDoorId] = useState<string | null>(null);
   const [portalGraphOpen, setPortalGraphOpen] = useState(false);
   const [tilePx, setTilePx] = useState<number>(36);
   const [brush, setBrush] = useState<BrushMode>({ kind: 'terrain', terrain: 'stone' });
@@ -141,20 +144,38 @@ export const MapEditor: React.FC<MapEditorProps> = ({
             eventChoices: [],
           }
         : {}),
+      ...(brush.placementKind === 'door'
+        ? {
+            doorCondition: {
+              kind: 'has_item' as const,
+              itemName: 'Iron Key',
+              minQty: 1,
+              consumeKey: true,
+            },
+          }
+        : {}),
     };
     updateCurrentMap({ ...map, placements: [...withoutCell, nextPlacement] });
     if (nextPlacement.kind === 'event') {
       setSelectedEventId(nextPlacement.id);
       setSelectedPortalId(null);
       setSelectedEnemyId(null);
+      setSelectedDoorId(null);
     } else if (nextPlacement.kind === 'portal') {
       setSelectedPortalId(nextPlacement.id);
       setSelectedEventId(null);
       setSelectedEnemyId(null);
+      setSelectedDoorId(null);
     } else if (nextPlacement.kind === 'enemy') {
       setSelectedEnemyId(nextPlacement.id);
       setSelectedEventId(null);
       setSelectedPortalId(null);
+      setSelectedDoorId(null);
+    } else if (nextPlacement.kind === 'door') {
+      setSelectedDoorId(nextPlacement.id);
+      setSelectedEventId(null);
+      setSelectedPortalId(null);
+      setSelectedEnemyId(null);
     }
   };
 
@@ -364,6 +385,21 @@ export const MapEditor: React.FC<MapEditorProps> = ({
 
             <button
               type="button"
+              className={`btn btn-sm ${brush.kind === 'place' && brush.placementKind === 'door' ? 'btn-primary' : ''}`}
+              onClick={() =>
+                setBrush({
+                  kind: 'place',
+                  placementKind: 'door',
+                  refId: 'door',
+                  label: 'Locked Door',
+                })
+              }
+            >
+              <Lock size={12} color="#fbbf24" /> Locked Door
+            </button>
+
+            <button
+              type="button"
               className={`btn btn-sm ${brush.kind === 'erase_token' ? 'btn-danger' : ''}`}
               onClick={() => setBrush({ kind: 'erase_token' })}
             >
@@ -410,6 +446,14 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                       setSelectedEnemyId(token.id);
                       setSelectedPortalId(null);
                       setSelectedEventId(null);
+                      setSelectedDoorId(null);
+                      return;
+                    }
+                    if (token && token.kind === 'door' && brush.kind !== 'erase_token') {
+                      setSelectedDoorId(token.id);
+                      setSelectedPortalId(null);
+                      setSelectedEventId(null);
+                      setSelectedEnemyId(null);
                       return;
                     }
                     setPainting(true);
@@ -450,6 +494,8 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                             ? '#0284c7'
                             : token.kind === 'event'
                             ? '#7e22ce'
+                            : token.kind === 'door'
+                            ? '#b45309'
                             : '#ca8a04',
                         color: '#fff',
                         maxWidth: Math.max(12, tilePx - 4),
@@ -458,7 +504,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      {(token.label ?? token.kind).slice(0, tilePx >= 28 ? 4 : 2)}
+                      {token.kind === 'door' ? '🔒' : (token.label ?? token.kind).slice(0, tilePx >= 28 ? 4 : 2)}
                     </span>
                   )}
                 </div>
@@ -952,6 +998,176 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                 </div>
               );
             })}
+          </div>
+        );
+      })()}
+      {/* Selected Locked Door Editor */}
+      {(() => {
+        const door = map.placements.find((p) => p.id === selectedDoorId && p.kind === 'door');
+        if (!door) return null;
+        const cond: DoorCondition = door.doorCondition ?? {
+          kind: 'has_item',
+          itemName: 'Iron Key',
+          minQty: 1,
+          consumeKey: true,
+        };
+        const updateDoor = (patch: Partial<MapPlacement>) => {
+          updateCurrentMap({
+            ...map,
+            placements: map.placements.map((p) => (p.id === door.id ? { ...p, ...patch } : p)),
+          });
+        };
+        const allEnemiesOnMaps = maps.flatMap((m) =>
+          m.placements
+            .filter((p) => p.kind === 'enemy')
+            .map((p) => ({ id: p.id, label: `${m.name} • ${p.label ?? 'Enemy'} (${p.x},${p.y})` }))
+        );
+        const allEventsOnMaps = maps.flatMap((m) =>
+          m.placements
+            .filter((p) => p.kind === 'event')
+            .map((p) => ({ id: p.id, label: `${m.name} • ${p.eventTitle ?? p.label ?? 'Event'} (${p.x},${p.y})` }))
+        );
+        return (
+          <div className="card" style={{ borderColor: '#f59e0b' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <h4 style={{ margin: 0, color: '#fbbf24', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Lock size={15} /> Locked Door at ({door.x}, {door.y})
+              </h4>
+              <button type="button" className="btn btn-sm" onClick={() => setSelectedDoorId(null)}>
+                Close
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 8 }}>
+              <input
+                value={door.label ?? ''}
+                onChange={(e) => updateDoor({ label: e.target.value })}
+                placeholder="Door Label (e.g. Vault Gate)"
+                style={{ minWidth: 180 }}
+              />
+              <select
+                value={cond.kind}
+                onChange={(e) => {
+                  const nextKind = e.target.value as DoorCondition['kind'];
+                  if (nextKind === 'has_item') {
+                    updateDoor({ doorCondition: { kind: 'has_item', itemName: 'Iron Key', minQty: 1, consumeKey: true } });
+                  } else if (nextKind === 'enemy_defeated') {
+                    updateDoor({
+                      doorCondition: { kind: 'enemy_defeated', placementId: allEnemiesOnMaps[0]?.id ?? '' },
+                    });
+                  } else if (nextKind === 'event_resolved') {
+                    updateDoor({
+                      doorCondition: { kind: 'event_resolved', placementId: allEventsOnMaps[0]?.id ?? '' },
+                    });
+                  } else {
+                    updateDoor({
+                      doorCondition: { kind: 'global_var', varName: 'Quest', field: 'stage', op: '>=', value: 1 },
+                    });
+                  }
+                }}
+              >
+                <option value="has_item">Requires Key / Item</option>
+                <option value="enemy_defeated">Enemy / Boss Defeated</option>
+                <option value="event_resolved">Event Resolved</option>
+                <option value="global_var">Global Variable / Dict</option>
+              </select>
+            </div>
+
+            {cond.kind === 'has_item' && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                <input
+                  value={cond.itemName}
+                  onChange={(e) => updateDoor({ doorCondition: { ...cond, itemName: e.target.value } })}
+                  placeholder="Key / Item Name"
+                />
+                <label style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
+                  Qty:
+                  <input
+                    type="number"
+                    min={1}
+                    style={{ width: 54, marginLeft: 4 }}
+                    value={cond.minQty ?? 1}
+                    onChange={(e) => updateDoor({ doorCondition: { ...cond, minQty: Math.max(1, Number(e.target.value)) } })}
+                  />
+                </label>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.82rem', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(cond.consumeKey)}
+                    onChange={(e) => updateDoor({ doorCondition: { ...cond, consumeKey: e.target.checked } })}
+                  />
+                  Consume key on unlock
+                </label>
+              </div>
+            )}
+
+            {cond.kind === 'enemy_defeated' && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                <span className="muted" style={{ fontSize: '0.82rem' }}>Opens when defeated:</span>
+                {allEnemiesOnMaps.length > 0 ? (
+                  <select
+                    value={cond.placementId}
+                    onChange={(e) => updateDoor({ doorCondition: { ...cond, placementId: e.target.value } })}
+                  >
+                    {allEnemiesOnMaps.map((en) => (
+                      <option key={en.id} value={en.id}>{en.label}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="muted" style={{ fontSize: '0.8rem' }}>Place an Enemy Node on a map first.</span>
+                )}
+              </div>
+            )}
+
+            {cond.kind === 'event_resolved' && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                <span className="muted" style={{ fontSize: '0.82rem' }}>Opens when resolved:</span>
+                {allEventsOnMaps.length > 0 ? (
+                  <select
+                    value={cond.placementId}
+                    onChange={(e) => updateDoor({ doorCondition: { ...cond, placementId: e.target.value } })}
+                  >
+                    {allEventsOnMaps.map((ev) => (
+                      <option key={ev.id} value={ev.id}>{ev.label}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="muted" style={{ fontSize: '0.8rem' }}>Place an Event Trigger on a map first.</span>
+                )}
+              </div>
+            )}
+
+            {cond.kind === 'global_var' && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                <input
+                  style={{ width: 100 }}
+                  value={cond.varName}
+                  onChange={(e) => updateDoor({ doorCondition: { ...cond, varName: e.target.value } })}
+                  placeholder="Var Name"
+                />
+                <input
+                  style={{ width: 90, fontFamily: 'ui-monospace, Consolas, monospace' }}
+                  value={cond.field ?? ''}
+                  onChange={(e) => updateDoor({ doorCondition: { ...cond, field: e.target.value || undefined } })}
+                  placeholder="dict key (opt)"
+                />
+                <select
+                  value={cond.op}
+                  onChange={(e) => updateDoor({ doorCondition: { ...cond, op: e.target.value as CompareOp } })}
+                >
+                  <option value=">=">&gt;=</option>
+                  <option value=">">&gt;</option>
+                  <option value="==">==</option>
+                  <option value="<=">&lt;=</option>
+                  <option value="<">&lt;</option>
+                </select>
+                <input
+                  type="number"
+                  style={{ width: 64 }}
+                  value={cond.value}
+                  onChange={(e) => updateDoor({ doorCondition: { ...cond, value: Number(e.target.value) } })}
+                />
+              </div>
+            )}
           </div>
         );
       })()}

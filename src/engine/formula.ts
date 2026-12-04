@@ -52,8 +52,21 @@ function tokenize(expr: string): { tokens: Token[]; error: string | null } {
     }
     if (/[A-Za-z_]/.test(ch)) {
       let ident = '';
-      while (i < expr.length && /[A-Za-z0-9_.]/.test(expr[i])) {
-        ident += expr[i++];
+      while (i < expr.length) {
+        if (/[A-Za-z0-9_.]/.test(expr[i])) {
+          ident += expr[i++];
+        } else if (expr[i] === '[') {
+          const rest = expr.slice(i);
+          const bracketMatch = rest.match(/^\[["']([A-Za-z0-9_]+)["']\]/);
+          if (bracketMatch) {
+            ident += `.${bracketMatch[1]}`;
+            i += bracketMatch[0].length;
+          } else {
+            break;
+          }
+        } else {
+          break;
+        }
       }
       tokens.push({ type: 'ident', name: ident });
       continue;
@@ -71,10 +84,17 @@ function resolveIdentifier(name: string, ctx: FormulaContext): number {
   const lookupVar = (map: Record<string, VariableState> | undefined, varName: string, field?: string): number => {
     const entry = map?.[varName];
     if (!entry) return 0;
-    if (field === 'count') return entry.count;
-    if (field === 'potency') return entry.potency;
-    if (field === 'value') return entry.value;
-    return entry.mode === 'potency_count' ? entry.potency : entry.value;
+    if (entry.mode === 'dict') {
+      const dict = entry.dict ?? {};
+      if (field && field.toLowerCase() !== 'value') {
+        if (field in dict) return dict[field];
+        const lower = field.toLowerCase();
+        const foundKey = Object.keys(dict).find((k) => k.toLowerCase() === lower);
+        return foundKey !== undefined ? dict[foundKey] : 0;
+      }
+      return dict.value ?? dict.dmg ?? Object.values(dict)[0] ?? 0;
+    }
+    return entry.value;
   };
 
   if (parts.length === 1) {
@@ -90,7 +110,7 @@ function resolveIdentifier(name: string, ctx: FormulaContext): number {
 
   const head = parts[0].toLowerCase();
   if (head === 'global') {
-    return lookupVar(ctx.globalVars, parts[1], parts[2]?.toLowerCase());
+    return lookupVar(ctx.globalVars, parts[1], parts[2]);
   }
   if (head === 'actor' || head === 'target') {
     const unit = head === 'actor' ? ctx.actor : target;
@@ -99,12 +119,12 @@ function resolveIdentifier(name: string, ctx: FormulaContext): number {
     if (key.toLowerCase() === 'maxhp') return unit.maxHp;
     if (key.toLowerCase() === 'ac') return unit.ac;
     if (key.toLowerCase() === 'shield') return unit.shield;
-    return lookupVar(unit.localVars, key, parts[2]?.toLowerCase());
+    return lookupVar(unit.localVars, key, parts[2]);
   }
 
-  // Shorthand: Burn.potency / Burn.count / Doom.value
+  // Shorthand: Burn["dmg"] / Burn.dmg / Doom.value
   const varName = parts[0];
-  const field = parts[1]?.toLowerCase();
+  const field = parts[1];
   if (target.localVars && varName in target.localVars) return lookupVar(target.localVars, varName, field);
   if (ctx.actor.localVars && varName in ctx.actor.localVars) return lookupVar(ctx.actor.localVars, varName, field);
   if (varName in ctx.globalVars) return lookupVar(ctx.globalVars, varName, field);

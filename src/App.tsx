@@ -18,6 +18,7 @@ import {
 import type { AwardedItem, Scenario, ScenarioRules, SessionLogEntry } from './types/scenario';
 import { STARTER_SCENARIO } from './data/starterScenario';
 import { SHOWCASE_CAMPAIGN } from './data/showcaseCampaign';
+import { AETHELGARD_CAMPAIGN } from './data/aethelgardCampaign';
 import { APP_VERSION } from './data/changelog';
 import { exportScenarioZip, importScenarioFolder, importScenarioZip } from './engine/scenarioIO';
 import { ChangelogModal } from './components/ChangelogModal';
@@ -104,20 +105,26 @@ export function App() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
+          let list: Scenario[] = parsed;
           const seededFlag = localStorage.getItem('dnd_showcase_seeded_v2');
           if (!seededFlag) {
             localStorage.setItem('dnd_showcase_seeded_v2', '1');
-            const filtered = parsed.filter((s: Scenario) => s.meta?.id !== SHOWCASE_CAMPAIGN.meta.id);
-            return [...filtered, SHOWCASE_CAMPAIGN];
+            list = [...list.filter((s: Scenario) => s.meta?.id !== SHOWCASE_CAMPAIGN.meta.id), SHOWCASE_CAMPAIGN];
           }
-          return parsed;
+          const aethelgardSeeded = localStorage.getItem('dnd_aethelgard_seeded_v1');
+          if (!aethelgardSeeded) {
+            localStorage.setItem('dnd_aethelgard_seeded_v1', '1');
+            list = [...list.filter((s: Scenario) => s.meta?.id !== AETHELGARD_CAMPAIGN.meta.id), AETHELGARD_CAMPAIGN];
+          }
+          return list;
         }
       }
     } catch {
       // ignore corrupt storage
     }
-    localStorage.setItem('dnd_showcase_seeded_v1', '1');
-    return [STARTER_SCENARIO, SHOWCASE_CAMPAIGN];
+    localStorage.setItem('dnd_showcase_seeded_v2', '1');
+    localStorage.setItem('dnd_aethelgard_seeded_v1', '1');
+    return [STARTER_SCENARIO, SHOWCASE_CAMPAIGN, AETHELGARD_CAMPAIGN];
   });
 
   const [activeId, setActiveId] = useState<string>(() => {

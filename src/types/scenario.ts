@@ -4,9 +4,15 @@ export type StatKey = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha' | 'ac';
 
 export type TerrainType = 'grass' | 'stone' | 'wall' | 'water' | 'lava' | 'door' | 'trap';
 
+export type DoorCondition =
+  | { kind: 'has_item'; itemName: string; minQty?: number; consumeKey?: boolean }
+  | { kind: 'enemy_defeated'; placementId: string }
+  | { kind: 'event_resolved'; placementId: string }
+  | { kind: 'global_var'; varName: string; field?: string; op: CompareOp; value: number };
+
 export interface MapPlacement {
   id: string;
-  kind: 'hero' | 'enemy' | 'chest' | 'portal' | 'event';
+  kind: 'hero' | 'enemy' | 'chest' | 'portal' | 'event' | 'door';
   refId: string;
   enemyIds?: string[];
   ambushable?: boolean;
@@ -18,6 +24,7 @@ export interface MapPlacement {
   eventTitle?: string;
   eventNarrative?: string;
   eventChoices?: SceneChoice[];
+  doorCondition?: DoorCondition;
 }
 
 export interface ScenarioMap {
@@ -33,22 +40,20 @@ export interface VariableDef {
   id: string;
   name: string;
   scope: 'global' | 'local';
-  mode: 'single' | 'potency_count';
+  mode: 'single' | 'dict';
   initialValue?: number;
-  initialPotency?: number;
-  initialCount?: number;
+  initialDict?: Record<string, number>;
   description?: string;
 }
 
 export interface VariableState {
-  mode: 'single' | 'potency_count';
+  mode: 'single' | 'dict';
   value: number;
-  potency: number;
-  count: number;
+  dict: Record<string, number>;
 }
 
 export type VarSubject = 'global' | 'actor' | 'target';
-export type VarField = 'value' | 'potency' | 'count';
+export type VarField = string;
 export type CompareOp = '>=' | '>' | '<=' | '<' | '==';
 
 export type ConditionExpr =
@@ -88,11 +93,12 @@ export type EffectBlock =
     }
   | {
       id: string;
-      type: 'stack_mod';
+      type: 'dict_mod';
+      varScope: 'global' | 'local';
       varName: string;
-      potencyDelta: number;
-      countDelta: number;
+      dictKey: string;
       op: 'add' | 'set';
+      amount: number;
       targetScope: TargetScope;
     }
   | {

@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.4.0';
+export const APP_VERSION = 'v2.5.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -9,6 +9,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.5.0',
+    date: '2026-12-04',
+    type: 'mini',
+    title: 'Conditional Locked Doors, Python-Dict Variables & 10-Area Mega Campaign',
+    highlights: [
+      'Added Conditional Locked Doors (kind: "door") in Map Editor & Play Mode that unlock via Key/Item (with optional key consumption), Enemy/Boss Defeated, Event Resolved, or Global Variable/Dict checks.',
+      'Replaced Potency & Count with Python-style Dictionary variables (e.g. target.Burn["dmg"] += 3, dmg(10 * Burn["dmg"], target)) and fixed sticky iPad/touch hover highlights.',
+      'Added a massive new 10-area showcase campaign: "The Shattered Crown of Aethelgard" featuring 4 Heroes, 12 Enemies, 10 Chests, Locked Doors, and Python-Dict mechanics.',
+    ],
+  },
   {
     version: 'v2.4.0',
     date: '2026-12-04',

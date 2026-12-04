@@ -68,21 +68,11 @@ textarea:focus {
   transition: background 0.15s, border-color 0.15s;
 }
 
-.btn:hover {
-  background: #27303e;
-  border-color: #484f58;
-}
-
 .btn-primary {
   background: var(--gold);
   color: #111827;
   border-color: var(--gold);
   font-weight: 600;
-}
-
-.btn-primary:hover {
-  background: #facc15;
-  border-color: #facc15;
 }
 
 .btn-danger {
@@ -91,8 +81,20 @@ textarea:focus {
   background: var(--crimson-soft);
 }
 
-.btn-danger:hover {
-  background: rgba(239, 68, 68, 0.25);
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover {
+    background: #27303e;
+    border-color: #484f58;
+  }
+
+  .btn-primary:hover {
+    background: #facc15;
+    border-color: #facc15;
+  }
+
+  .btn-danger:hover {
+    background: rgba(239, 68, 68, 0.25);
+  }
 }
 
 .btn-sm {

@@ -41,14 +41,14 @@ export const API_DOCS: ApiEntry[] = [
     summary:
       'Deals deterministic damage to the specified target(s). Absorbed by Shield first before reducing HP. Supports fixed numbers, predetermined ranges, or math/variable formulas.',
     params: [
-      { name: 'expr', type: 'number | range | formula', description: 'e.g. 10, 6..10, 10 * Burn.potency, or Burn.count * Burn.potency' },
+      { name: 'expr', type: 'number | range | formula', description: 'e.g. 10, 6..10, 10 * Burn["dmg"], or Burn["turns"] * Burn["dmg"]' },
       { name: 'scope', type: 'Scope', description: 'target, self, all_enemy, or all_ally' },
     ],
     examples: [
       'dmg(10, self)',
       'dmg(6..10, target)',
-      'dmg(10 * Burn.potency, target)',
-      'dmg(Burn.count * Burn.potency, all_enemy)',
+      'dmg(10 * Burn["dmg"], target)',
+      'dmg(Burn["turns"] * Burn["dmg"], all_enemy)',
     ],
   },
   {
@@ -61,7 +61,7 @@ export const API_DOCS: ApiEntry[] = [
       { name: 'expr', type: 'number | range | formula', description: 'e.g. 8, 5..9, or Charge * 2' },
       { name: 'scope', type: 'Scope', description: 'target, self, all_enemy, or all_ally' },
     ],
-    examples: ['heal(5..9, self)', 'heal(Burn.potency * 2, all_ally)'],
+    examples: ['heal(5..9, self)', 'heal(Burn["dmg"] * 2, all_ally)'],
   },
   {
     id: 'shield',
@@ -118,21 +118,22 @@ export const API_DOCS: ApiEntry[] = [
     examples: ['for _ in range(3):\n  dmg(3..5, target)'],
   },
   {
-    id: 'add_stack',
-    name: 'add_stack / set_stack',
+    id: 'dict_assign',
+    name: 'Dictionary Variables (dict["key"])',
     category: 'Variables & Stacks',
-    signature: 'add_stack(varName: string, potency: number, count: number, scope: Scope)',
-    summary: 'Adds to (or sets) a Potency & Count stack on the target(s). If Count reaches 0, Potency resets to 0.',
+    signature: 'scope.VarName["key"] += amount | scope.VarName["key"] = value | scope.VarName["key"] -= amount',
+    summary: 'Reads or mutates custom key-value pairs inside a Python-style Dictionary variable on target, self, all_enemy, all_ally, or global.',
     params: [
-      { name: 'varName', type: 'string', description: 'Name of the stack (e.g. "Burn", "Bleed", "Poise")' },
-      { name: 'potency', type: 'number', description: 'Potency delta (or new value for set_stack)' },
-      { name: 'count', type: 'number', description: 'Count delta (or new value for set_stack)' },
-      { name: 'scope', type: 'Scope', description: 'target, self, all_enemy, or all_ally' },
+      { name: 'scope', type: 'target | self | all_enemy | all_ally | global', description: 'Which unit(s) or global state to modify' },
+      { name: 'VarName', type: 'identifier', description: 'Dictionary variable name (e.g. Burn, Bleed, Quest)' },
+      { name: 'key', type: 'string', description: 'Any custom key (e.g. "dmg", "turns", "stage")' },
+      { name: 'amount', type: 'number', description: 'Integer value to add, subtract, or assign' },
     ],
     examples: [
-      'add_stack("Burn", 4, 2, target)',
-      'add_stack("Burn", 0, -1, self)',
-      'set_stack("Burn", 0, 0, target)',
+      'target.Burn["dmg"] += 4',
+      'target.Burn["turns"] += 2',
+      'self.Burn["turns"] -= 1',
+      'global.Quest["stage"] = 2',
     ],
   },
   {
@@ -156,9 +157,9 @@ export const API_DOCS: ApiEntry[] = [
     id: 'deal_var',
     name: 'deal_var',
     category: 'Variables & Stacks',
-    signature: 'deal_var(varScope: "global" | "local", varName: string, field: "potency" | "count" | "value", scope: Scope)',
-    summary: 'Deals damage equal to a variable field (shorthand alternative to dmg(Var.field, scope)).',
-    examples: ['deal_var("local", "Burn", "potency", target)'],
+    signature: 'deal_var(varScope: "global" | "local", varName: string, keyOrValue: string, scope: Scope)',
+    summary: 'Deals damage equal to a dictionary key or single variable value (shorthand for dmg(Var["key"], scope)).',
+    examples: ['deal_var("local", "Burn", "dmg", target)'],
   },
   {
     id: 'has_item',
@@ -263,10 +264,10 @@ export const API_DOCS: ApiEntry[] = [
     id: 'unit_props',
     name: 'Unit & Variable Properties',
     category: 'Properties & Scopes',
-    signature: 'actor.hp | target.hp | target.ac | target.shield | Var.potency | Var.count | global.Var.value',
+    signature: 'actor.hp | target.hp | target.ac | target.shield | Var["key"] | global.Var.value',
     summary: 'Readable properties inside conditions and math formulas.',
     examples: [
-      'if target.hp < 50%:\n  dmg(10 * Burn.potency, target)',
+      'if target.hp < 50%:\n  dmg(10 * Burn["dmg"], target)',
       'if global.Doom.value >= 3:\n  dmg(global.Doom.value * 2, all_enemy)',
     ],
   },
@@ -277,7 +278,7 @@ export const API_DOCS: ApiEntry[] = [
     signature: 'On Combat Start | On Combat End | On Turn Start | On Turn End',
     summary: 'Attach scripts to Characters, Enemies, or Global Rules to run automatically when combat starts/ends or at the start/end of every turn.',
     examples: [
-      '# Example Global On Turn End (Burn tick):\nif actor.Burn.count > 0:\n  dmg(actor.Burn.potency, self)\n  add_stack("Burn", 0, -1, self)',
+      '# Example Global On Turn End (Burn tick):\nif actor.Burn["turns"] > 0:\n  dmg(actor.Burn["dmg"], self)\n  self.Burn["turns"] -= 1',
     ],
   },
 ];

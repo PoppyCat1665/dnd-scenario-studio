@@ -37,11 +37,10 @@ export const VariablesEditor: React.FC<VariablesEditorProps> = ({
       id: `var_${Date.now().toString(36)}`,
       name: 'Bleed',
       scope: 'local',
-      mode: 'potency_count',
+      mode: 'dict',
       initialValue: 0,
-      initialPotency: 0,
-      initialCount: 0,
-      description: 'Custom status stack or counter.',
+      initialDict: { dmg: 3, turns: 2 },
+      description: 'Custom Python-style dictionary variable.',
     };
     onChangeVariables([...variables, next]);
   };
@@ -143,7 +142,7 @@ export const VariablesEditor: React.FC<VariablesEditorProps> = ({
               <Flame size={17} color="var(--gold)" /> Custom Variables (Global &amp; Local Stacks)
             </h3>
             <div style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>
-              Create <strong>Single Value</strong> counters (e.g. Charge, Doom) or <strong>Potency &amp; Count</strong> stacks (e.g. Burn, Bleed, Tremor).
+              Create <strong>Single Value</strong> counters (e.g. Charge, Doom) or <strong>Dictionary</strong> variables (e.g. <code>Burn = &#123;"dmg": 3, "turns": 2&#125;</code>).
             </div>
           </div>
           <button type="button" className="btn btn-primary btn-sm" onClick={addVar}>
@@ -152,7 +151,9 @@ export const VariablesEditor: React.FC<VariablesEditorProps> = ({
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {variables.map((v, idx) => (
+          {variables.map((v, idx) => {
+            const dictEntries = Object.entries(v.initialDict ?? {});
+            return (
             <div key={v.id} className="card" style={{ background: 'var(--surface-2)' }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between' }}>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', flex: 1 }}>
@@ -173,11 +174,11 @@ export const VariablesEditor: React.FC<VariablesEditorProps> = ({
                     value={v.mode}
                     onChange={(e) => updateVar(idx, { ...v, mode: e.target.value as VariableDef['mode'] })}
                   >
-                    <option value="potency_count">Potency + Count</option>
+                    <option value="dict">Dictionary ({"{ key: val }"})</option>
                     <option value="single">Single Value</option>
                   </select>
 
-                  {v.mode === 'single' ? (
+                  {v.mode === 'single' && (
                     <label style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
                       Start:
                       <input
@@ -187,27 +188,6 @@ export const VariablesEditor: React.FC<VariablesEditorProps> = ({
                         onChange={(e) => updateVar(idx, { ...v, initialValue: Number(e.target.value) })}
                       />
                     </label>
-                  ) : (
-                    <>
-                      <label style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
-                        Potency:
-                        <input
-                          type="number"
-                          style={{ width: 54, marginLeft: 4 }}
-                          value={v.initialPotency ?? 0}
-                          onChange={(e) => updateVar(idx, { ...v, initialPotency: Number(e.target.value) })}
-                        />
-                      </label>
-                      <label style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
-                        Count:
-                        <input
-                          type="number"
-                          style={{ width: 54, marginLeft: 4 }}
-                          value={v.initialCount ?? 0}
-                          onChange={(e) => updateVar(idx, { ...v, initialCount: Number(e.target.value) })}
-                        />
-                      </label>
-                    </>
                   )}
                 </div>
 
@@ -219,6 +199,75 @@ export const VariablesEditor: React.FC<VariablesEditorProps> = ({
                   <Trash2 size={13} />
                 </button>
               </div>
+              {v.mode === 'dict' && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginTop: 8 }}>
+                  {dictEntries.map(([k, val], kIdx) => (
+                    <div
+                      key={`${k}-${kIdx}`}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        background: 'var(--surface)',
+                        border: '1px solid var(--border)',
+                        borderRadius: 6,
+                        padding: '3px 6px',
+                      }}
+                    >
+                      <input
+                        style={{ width: 78, fontFamily: 'ui-monospace, Consolas, monospace', fontSize: '0.78rem' }}
+                        value={k}
+                        onChange={(e) => {
+                          const newKey = e.target.value.replace(/[^A-Za-z0-9_]/g, '');
+                          const nextDict: Record<string, number> = {};
+                          dictEntries.forEach(([ek, ev], ei) => {
+                            nextDict[ei === kIdx ? (newKey || `key${ei}`) : ek] = ev;
+                          });
+                          updateVar(idx, { ...v, initialDict: nextDict });
+                        }}
+                        placeholder="key"
+                      />
+                      <span className="muted">:</span>
+                      <input
+                        type="number"
+                        style={{ width: 54, fontSize: '0.78rem' }}
+                        value={val}
+                        onChange={(e) => {
+                          updateVar(idx, {
+                            ...v,
+                            initialDict: { ...(v.initialDict ?? {}), [k]: Number(e.target.value) },
+                          });
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextDict = { ...(v.initialDict ?? {}) };
+                          delete nextDict[k];
+                          updateVar(idx, { ...v, initialDict: nextDict });
+                        }}
+                        style={{ background: 'none', border: 'none', color: 'var(--muted)', cursor: 'pointer', padding: '0 2px' }}
+                        title="Remove key"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      const base = 'key';
+                      let n = dictEntries.length + 1;
+                      const existing = v.initialDict ?? {};
+                      while (`${base}${n}` in existing) n += 1;
+                      updateVar(idx, { ...v, initialDict: { ...existing, [`${base}${n}`]: 0 } });
+                    }}
+                  >
+                    <Plus size={12} /> Add Key
+                  </button>
+                </div>
+              )}
               <input
                 style={{ width: '100%', marginTop: 8 }}
                 value={v.description ?? ''}
@@ -226,7 +275,8 @@ export const VariablesEditor: React.FC<VariablesEditorProps> = ({
                 placeholder="Description..."
               />
             </div>
-          ))}
+          );
+          })}
         </div>
       </div>
 

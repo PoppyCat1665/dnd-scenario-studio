@@ -50,16 +50,17 @@ describe('scriptRunner', () => {
     expect(updatedEnemy.currentHp).toBe(2);
   });
 
-  it('supports potency/count stacks, global vars, and var_damage', () => {
+  it('supports Python dict variables, global vars, and var_damage', () => {
     const blocks: EffectBlock[] = [
-      { id: 's1', type: 'stack_mod', varName: 'Burn', potencyDelta: 5, countDelta: 2, op: 'add', targetScope: 'target' },
+      { id: 's1', type: 'dict_mod', varScope: 'local', varName: 'Burn', dictKey: 'dmg', op: 'add', amount: 5, targetScope: 'target' },
+      { id: 's2', type: 'dict_mod', varScope: 'local', varName: 'Burn', dictKey: 'turns', op: 'add', amount: 2, targetScope: 'target' },
       { id: 'v1', type: 'var_mod', varScope: 'global', varName: 'Doom', op: 'add', amount: 1, targetScope: 'self' },
       {
         id: 'c1',
         type: 'if',
-        condition: { kind: 'var_cmp', subject: 'target', varName: 'Burn', field: 'count', op: '>', value: 0 },
+        condition: { kind: 'var_cmp', subject: 'target', varName: 'Burn', field: 'turns', op: '>', value: 0 },
         thenBlocks: [
-          { id: 'vd1', type: 'var_damage', varScope: 'local', varName: 'Burn', field: 'potency', targetScope: 'target' },
+          { id: 'vd1', type: 'var_damage', varScope: 'local', varName: 'Burn', field: 'dmg', targetScope: 'target' },
         ],
         elseBlocks: [],
       },
@@ -67,10 +68,10 @@ describe('scriptRunner', () => {
 
     const res = executeEffectBlocks(blocks, 'a1', 'e1', [actor, enemy]);
     const updatedEnemy = res.updatedCombatants.find((c) => c.instanceId === 'e1')!;
-    expect(updatedEnemy.localVars?.Burn.potency).toBe(5);
-    expect(updatedEnemy.localVars?.Burn.count).toBe(2);
+    expect(updatedEnemy.localVars?.Burn.dict.dmg).toBe(5);
+    expect(updatedEnemy.localVars?.Burn.dict.turns).toBe(2);
     expect(res.updatedGlobalVars.Doom.value).toBe(1);
-    // 3 shield absorbs 3 of 5 Burn potency damage -> 2 HP dmg (8 -> 6 HP)
+    // 3 shield absorbs 3 of 5 Burn["dmg"] -> 2 HP dmg (8 -> 6 HP)
     expect(updatedEnemy.currentHp).toBe(6);
   });
 });

@@ -19,7 +19,6 @@ import type {
   EffectBlock,
   StatKey,
   TargetScope,
-  VarField,
   VarSubject,
 } from '../types/scenario';
 import {
@@ -178,11 +177,12 @@ const BASE_PY_SUGGESTIONS: AutocompleteItem[] = [
   { label: 'cure("var"|"all", scope)', insert: 'cure()', detail: 'Cleanse a status stack or "all"', cursorBack: 1 },
   { label: 'revive(hp, scope)', insert: 'revive()', detail: 'Revive fallen allies with HP', cursorBack: 1 },
   { label: 'buff("stat", delta, turns, scope)', insert: 'buff()', detail: 'Temporary stat/AC buff', cursorBack: 1 },
-  { label: 'add_stack("var", potency, count, scope)', insert: 'add_stack()', detail: 'Add Potency & Count stack', cursorBack: 1 },
-  { label: 'set_stack("var", potency, count, scope)', insert: 'set_stack()', detail: 'Set Potency & Count stack', cursorBack: 1 },
-  { label: 'add_var("global"|"local", "var", delta)', insert: 'add_var()', detail: 'Modify global or local variable', cursorBack: 1 },
-  { label: 'set_var("global"|"local", "var", value)', insert: 'set_var()', detail: 'Set global or local variable', cursorBack: 1 },
-  { label: 'deal_var("local"|"global", "var", "field", scope)', insert: 'deal_var()', detail: 'Deal damage equal to variable', cursorBack: 1 },
+  { label: 'target.Burn["dmg"] += 3', insert: 'target.Burn["dmg"] += 3', detail: 'Add to local dict key' },
+  { label: 'target.Burn["turns"] = 2', insert: 'target.Burn["turns"] = 2', detail: 'Set local dict key' },
+  { label: 'global.Quest["stage"] += 1', insert: 'global.Quest["stage"] += 1', detail: 'Add to global dict key' },
+  { label: 'add_var("global"|"local", "var", delta)', insert: 'add_var()', detail: 'Modify global or local single variable', cursorBack: 1 },
+  { label: 'set_var("global"|"local", "var", value)', insert: 'set_var()', detail: 'Set global or local single variable', cursorBack: 1 },
+  { label: 'deal_var("local"|"global", "var", "key", scope)', insert: 'deal_var()', detail: 'Deal damage equal to variable/dict key', cursorBack: 1 },
   { label: 'flip_coins(n, "chance"):', insert: 'flip_coins(2, "50 + Sanity * 2"):\n  if_heads:\n    dmg(5..8, target)\n  if_tails:\n    log("Tails!")', detail: 'Weighted multi-coin flip' },
   { label: 'for _ in range(2):', insert: 'for _ in range(2):\n  ', detail: 'Repeat N times' },
   { label: 'log("...")', insert: 'log("")', detail: 'Log narrative message', cursorBack: 2 },
@@ -242,14 +242,15 @@ function makeDefaultBlock(type: EffectBlock['type']): EffectBlock {
       };
     case 'log':
       return { id: nextBlockId('log'), type: 'log', message: 'Special effect triggered!' };
-    case 'stack_mod':
+    case 'dict_mod':
       return {
-        id: nextBlockId('stk'),
-        type: 'stack_mod',
+        id: nextBlockId('dict'),
+        type: 'dict_mod',
+        varScope: 'local',
         varName: 'Burn',
-        potencyDelta: 3,
-        countDelta: 2,
+        dictKey: 'dmg',
         op: 'add',
+        amount: 3,
         targetScope: 'target',
       };
     case 'var_mod':
@@ -268,7 +269,7 @@ function makeDefaultBlock(type: EffectBlock['type']): EffectBlock {
         type: 'var_damage',
         varScope: 'local',
         varName: 'Burn',
-        field: 'potency',
+        field: 'dmg',
         targetScope: 'target',
       };
   }
@@ -411,43 +412,53 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                 />
               )}
 
-              {block.type === 'stack_mod' && (
+              {block.type === 'dict_mod' && (
                 <>
+                  <select
+                    value={block.varScope}
+                    onChange={(e) => updateAt(idx, { ...block, varScope: e.target.value as 'global' | 'local' })}
+                  >
+                    <option value="local">local</option>
+                    <option value="global">global</option>
+                  </select>
+                  <input
+                    style={{ width: 82 }}
+                    value={block.varName}
+                    onChange={(e) => updateAt(idx, { ...block, varName: e.target.value })}
+                    placeholder="Dict"
+                  />
+                  <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>[&quot;</span>
+                  <input
+                    style={{ width: 70, fontFamily: 'ui-monospace, Consolas, monospace' }}
+                    value={block.dictKey}
+                    onChange={(e) => updateAt(idx, { ...block, dictKey: e.target.value })}
+                    placeholder="key"
+                  />
+                  <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>&quot;]</span>
                   <select
                     value={block.op}
                     onChange={(e) => updateAt(idx, { ...block, op: e.target.value as 'add' | 'set' })}
                   >
-                    <option value="add">add</option>
-                    <option value="set">set</option>
+                    <option value="add">+=</option>
+                    <option value="set">=</option>
                   </select>
                   <input
                     type="number"
-                    style={{ width: 54 }}
-                    value={block.potencyDelta}
-                    onChange={(e) => updateAt(idx, { ...block, potencyDelta: Number(e.target.value) })}
+                    style={{ width: 56 }}
+                    value={block.amount}
+                    onChange={(e) => updateAt(idx, { ...block, amount: Number(e.target.value) })}
                   />
-                  <span style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>potency</span>
-                  <input
-                    type="number"
-                    style={{ width: 54 }}
-                    value={block.countDelta}
-                    onChange={(e) => updateAt(idx, { ...block, countDelta: Number(e.target.value) })}
-                  />
-                  <span style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>count of</span>
-                  <input
-                    style={{ width: 90 }}
-                    value={block.varName}
-                    onChange={(e) => updateAt(idx, { ...block, varName: e.target.value })}
-                  />
-                  <select
-                    value={block.targetScope}
-                    onChange={(e) => updateAt(idx, { ...block, targetScope: e.target.value as TargetScope })}
-                  >
-                    <option value="target">to target</option>
-                    <option value="self">to self</option>
-                    <option value="all_enemies">to all enemies</option>
-                    <option value="all_allies">to all allies</option>
-                  </select>
+                  {block.varScope === 'local' && (
+                    <select
+                      value={block.targetScope}
+                      onChange={(e) => updateAt(idx, { ...block, targetScope: e.target.value as TargetScope })}
+                    >
+                      <option value="target">on target</option>
+                      <option value="self">on self</option>
+                      <option value="all_enemies">on all enemies</option>
+                      <option value="all_allies">on all allies</option>
+                    </select>
+                  )}
                 </>
               )}
 
@@ -506,14 +517,14 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                     value={block.varName}
                     onChange={(e) => updateAt(idx, { ...block, varName: e.target.value })}
                   />
-                  <select
+                  <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>[&quot;</span>
+                  <input
+                    style={{ width: 70, fontFamily: 'ui-monospace, Consolas, monospace' }}
                     value={block.field}
-                    onChange={(e) => updateAt(idx, { ...block, field: e.target.value as VarField })}
-                  >
-                    <option value="potency">.potency</option>
-                    <option value="count">.count</option>
-                    <option value="value">.value</option>
-                  </select>
+                    onChange={(e) => updateAt(idx, { ...block, field: e.target.value })}
+                    placeholder="key or value"
+                  />
+                  <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>&quot;]</span>
                   <span style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>dmg</span>
                   <select
                     value={block.targetScope}
@@ -832,7 +843,7 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
               'buff',
               'item_mod',
               'coin_flip',
-              'stack_mod',
+              'dict_mod',
               'var_mod',
               'var_damage',
               'if',
@@ -847,8 +858,8 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
               onClick={() => onChange([...blocks, makeDefaultBlock(t)])}
             >
               <Plus size={12} />{' '}
-              {t === 'stack_mod'
-                ? 'stack (pot/cnt)'
+              {t === 'dict_mod'
+                ? 'dict {key: val}'
                 : t === 'var_mod'
                 ? 'var'
                 : t === 'var_damage'
@@ -881,7 +892,7 @@ const ConditionEditor: React.FC<{
           else if (kind === 'coin_toss') onChange({ kind, expected: 'Heads' });
           else if (kind === 'dice_gte') onChange({ kind, sides: 20, threshold: 12 });
           else if (kind === 'has_item') onChange({ kind, itemName: 'Sunstone Shard', minQty: 1 });
-          else onChange({ kind: 'var_cmp', subject: 'target', varName: 'Burn', field: 'count', op: '>', value: 0 });
+          else onChange({ kind: 'var_cmp', subject: 'target', varName: 'Burn', field: 'turns', op: '>', value: 0 });
         }}
       >
         <option value="hp_below_pct">HP &lt; %</option>
@@ -926,14 +937,14 @@ const ConditionEditor: React.FC<{
             value={condition.varName}
             onChange={(e) => onChange({ ...condition, varName: e.target.value })}
           />
-          <select
+          <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>[&quot;</span>
+          <input
+            style={{ width: 68, fontFamily: 'ui-monospace, Consolas, monospace' }}
             value={condition.field}
-            onChange={(e) => onChange({ ...condition, field: e.target.value as VarField })}
-          >
-            <option value="potency">.potency</option>
-            <option value="count">.count</option>
-            <option value="value">.value</option>
-          </select>
+            onChange={(e) => onChange({ ...condition, field: e.target.value })}
+            placeholder="key / value"
+          />
+          <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>&quot;]</span>
           <select
             value={condition.op}
             onChange={(e) => onChange({ ...condition, op: e.target.value as CompareOp })}
@@ -1031,11 +1042,11 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
   const allStatementSuggestions = useMemo<AutocompleteItem[]>(() => {
     const varItems: AutocompleteItem[] = varNames.flatMap((v) => [
       { label: v, insert: v, detail: `Variable "${v}"` },
-      { label: `${v}.potency`, insert: `${v}.potency`, detail: `Variable "${v}" potency` },
-      { label: `${v}.count`, insert: `${v}.count`, detail: `Variable "${v}" count` },
+      { label: `${v}["dmg"]`, insert: `${v}["dmg"]`, detail: `Dict "${v}" key "dmg"` },
+      { label: `${v}["turns"]`, insert: `${v}["turns"]`, detail: `Dict "${v}" key "turns"` },
       { label: `${v}.value`, insert: `${v}.value`, detail: `Variable "${v}" value` },
-      { label: `target.${v}.potency`, insert: `target.${v}.potency`, detail: `Target "${v}" potency` },
-      { label: `target.${v}.count`, insert: `target.${v}.count`, detail: `Target "${v}" count` },
+      { label: `target.${v}["dmg"] += 3`, insert: `target.${v}["dmg"] += 3`, detail: `Add to target "${v}" dict` },
+      { label: `target.${v}["turns"] += 2`, insert: `target.${v}["turns"] += 2`, detail: `Add turns to target "${v}"` },
       { label: `global.${v}.value`, insert: `global.${v}.value`, detail: `Global "${v}" value` },
     ]);
     const itemSuggestions: AutocompleteItem[] = itemNames.flatMap((it) => [
@@ -1058,10 +1069,10 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
       detail: `Item "${it}"`,
     }));
     const varExprs: AutocompleteItem[] = varNames.flatMap((v) => [
-      { label: `${v}.potency`, insert: `${v}.potency`, detail: `${v} potency` },
-      { label: `${v}.count`, insert: `${v}.count`, detail: `${v} count` },
+      { label: `${v}["dmg"]`, insert: `${v}["dmg"]`, detail: `${v}["dmg"]` },
+      { label: `${v}["turns"]`, insert: `${v}["turns"]`, detail: `${v}["turns"]` },
       { label: `${v}.value`, insert: `${v}.value`, detail: `${v} value` },
-      { label: `10 * ${v}.potency`, insert: `10 * ${v}.potency`, detail: `Formula using ${v}` },
+      { label: `10 * ${v}["dmg"]`, insert: `10 * ${v}["dmg"]`, detail: `Formula using ${v}` },
     ]);
 
     if (scriptContext.mode === 'call' && scriptContext.fnName) {
@@ -1072,7 +1083,7 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
           return [
             { label: '5..8', insert: '5..8', detail: 'Random range (min..max)' },
             { label: '10', insert: '10', detail: 'Fixed amount' },
-            { label: '10 * Burn.potency', insert: '10 * Burn.potency', detail: 'Formula expression' },
+            { label: '10 * Burn["dmg"]', insert: '10 * Burn["dmg"]', detail: 'Formula expression' },
             ...varExprs,
           ];
         }
@@ -1093,26 +1104,6 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
             { label: '1', insert: '1', detail: '1 turn' },
             { label: '2', insert: '2', detail: '2 turns' },
             { label: '3', insert: '3', detail: '3 turns' },
-          ];
-        }
-        if (arg === 3) return SCOPE_SUGGESTIONS;
-        return [];
-      }
-      if (fn === 'add_stack' || fn === 'set_stack') {
-        if (arg === 0) return varQuoted;
-        if (arg === 1) {
-          return [
-            { label: '1', insert: '1', detail: 'Potency delta' },
-            { label: '2', insert: '2', detail: 'Potency delta' },
-            { label: '3', insert: '3', detail: 'Potency delta' },
-            { label: '0', insert: '0', detail: 'No potency change' },
-          ];
-        }
-        if (arg === 2) {
-          return [
-            { label: '1', insert: '1', detail: 'Count delta' },
-            { label: '2', insert: '2', detail: 'Count delta' },
-            { label: '0', insert: '0', detail: 'No count change' },
           ];
         }
         if (arg === 3) return SCOPE_SUGGESTIONS;
@@ -1146,8 +1137,8 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
         if (arg === 1) return varQuoted;
         if (arg === 2) {
           return [
-            { label: '"potency"', insert: '"potency"', detail: 'Use stack potency' },
-            { label: '"count"', insert: '"count"', detail: 'Use stack count' },
+            { label: '"dmg"', insert: '"dmg"', detail: 'Use dict "dmg" key' },
+            { label: '"turns"', insert: '"turns"', detail: 'Use dict "turns" key' },
             { label: '"value"', insert: '"value"', detail: 'Use numeric value' },
           ];
         }
@@ -1221,8 +1212,8 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
 
     if (scriptContext.mode === 'condition') {
       const condVars: AutocompleteItem[] = varNames.flatMap((v) => [
-        { label: `target.${v}.count > 0`, insert: `target.${v}.count > 0`, detail: `Target ${v} count > 0` },
-        { label: `target.${v}.potency >= 3`, insert: `target.${v}.potency >= 3`, detail: `Target ${v} potency >= 3` },
+        { label: `target.${v}["turns"] > 0`, insert: `target.${v}["turns"] > 0`, detail: `Target ${v}["turns"] > 0` },
+        { label: `target.${v}["dmg"] >= 3`, insert: `target.${v}["dmg"] >= 3`, detail: `Target ${v}["dmg"] >= 3` },
         { label: `global.${v}.value >= 1`, insert: `global.${v}.value >= 1`, detail: `Global ${v} >= 1` },
       ]);
       const condItems: AutocompleteItem[] = itemNames.map((it) => ({
@@ -1662,7 +1653,7 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
           )}
 
           <div style={{ fontSize: '0.75rem', color: 'var(--muted)', marginTop: 4 }}>
-            Python syntax: <code>dmg(10, self)</code> | <code>dmg(10 * Burn.potency, target)</code> | <code>heal(5..9, self)</code> | <code>has_item("Key", 1)</code> | <code>if ...:</code> / <code>elif ...:</code> / <code>else:</code>
+            Python syntax: <code>dmg(10, self)</code> | <code>dmg(10 * Burn[&quot;dmg&quot;], target)</code> | <code>target.Burn[&quot;dmg&quot;] += 3</code> | <code>has_item(&quot;Key&quot;, 1)</code> | <code>if ...:</code>
           </div>
           {errors.length > 0 && (
             <div style={{ marginTop: 6, color: 'var(--crimson)', fontSize: '0.8rem' }}>

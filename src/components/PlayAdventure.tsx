@@ -52,8 +52,7 @@ function buildInitialGlobalVars(defs: VariableDef[] = []): Record<string, Variab
       out[d.name] = {
         mode: d.mode,
         value: d.initialValue ?? 0,
-        potency: d.initialPotency ?? 0,
-        count: d.initialCount ?? 0,
+        dict: { ...(d.initialDict ?? {}) },
       };
     }
   }
@@ -67,8 +66,7 @@ function buildInitialLocalVars(defs: VariableDef[] = []): Record<string, Variabl
       out[d.name] = {
         mode: d.mode,
         value: d.initialValue ?? 0,
-        potency: d.initialPotency ?? 0,
-        count: d.initialCount ?? 0,
+        dict: { ...(d.initialDict ?? {}) },
       };
     }
   }
@@ -99,19 +97,30 @@ function buildHeroCombatants(scenario: Scenario): CombatantState[] {
   }));
 }
 
+function formatVarStateSummary(v: VariableState): string {
+  if (v.mode === 'dict') {
+    const entries = Object.entries(v.dict ?? {}).filter(([, val]) => val !== 0);
+    return entries.map(([k, val]) => `${k}:${val}`).join(' ');
+  }
+  return String(v.value);
+}
+
+function isVarStateActive(v: VariableState): boolean {
+  if (v.mode === 'dict') {
+    return Object.values(v.dict ?? {}).some((val) => val !== 0);
+  }
+  return v.value !== 0;
+}
+
 function renderVarBadges(vars: Record<string, VariableState> | undefined) {
   if (!vars) return null;
-  const active = Object.entries(vars).filter(([, v]) =>
-    v.mode === 'potency_count' ? v.potency > 0 || v.count > 0 : v.value !== 0
-  );
+  const active = Object.entries(vars).filter(([, v]) => isVarStateActive(v));
   if (active.length === 0) return null;
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
       {active.map(([name, v]) => (
         <span key={name} className="badge badge-purple">
-          {v.mode === 'potency_count'
-            ? `${name}: ${v.potency}P / ${v.count}C`
-            : `${name}: ${v.value}`}
+          {`${name}: ${formatVarStateSummary(v)}`}
         </span>
       ))}
     </div>
@@ -148,6 +157,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
   const [openedChestIds, setOpenedChestIds] = useState<string[]>([]);
   const [resolvedEventIds, setResolvedEventIds] = useState<string[]>([]);
   const [defeatedPlacementIds, setDefeatedPlacementIds] = useState<string[]>([]);
+  const [unlockedDoorIds, setUnlockedDoorIds] = useState<string[]>([]);
   const [activeCombatPlacementId, setActiveCombatPlacementId] = useState<string | null>(null);
   const [battleSubMenu, setBattleSubMenu] = useState<'skills' | 'items'>('skills');
   const [bagOpen, setBagOpen] = useState(false);
@@ -773,6 +783,42 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     });
   };
 
+  const isDoorOpen = (door: MapPlacement): boolean => {
+    if (unlockedDoorIds.includes(door.id)) return true;
+    const cond = door.doorCondition;
+    if (!cond) return true;
+    switch (cond.kind) {
+      case 'has_item': {
+        if (cond.consumeKey) return false;
+        const qty = inventory
+          .filter((e) => e.item.name.toLowerCase() === cond.itemName.toLowerCase())
+          .reduce((s, e) => s + e.quantity, 0);
+        return qty >= (cond.minQty ?? 1);
+      }
+      case 'enemy_defeated':
+        return defeatedPlacementIds.includes(cond.placementId);
+      case 'event_resolved':
+        return resolvedEventIds.includes(cond.placementId);
+      case 'global_var': {
+        const entry = globalVars[cond.varName];
+        const actual = entry
+          ? entry.mode === 'dict'
+            ? cond.field
+              ? entry.dict?.[cond.field] ?? 0
+              : Object.values(entry.dict ?? {})[0] ?? 0
+            : entry.value
+          : 0;
+        switch (cond.op) {
+          case '>=': return actual >= cond.value;
+          case '>': return actual > cond.value;
+          case '<=': return actual <= cond.value;
+          case '<': return actual < cond.value;
+          case '==': return actual === cond.value;
+        }
+      }
+    }
+  };
+
   const movePartyBy = (dx: number, dy: number) => {
     const map = activeMap;
     if (!map) return;
@@ -784,6 +830,38 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     if (tile === 'wall' || tile === 'water') {
       setBanner(`Blocked by ${tile}.`);
       return;
+    }
+
+    const doorToken = map.placements.find((p) => p.x === nx && p.y === ny && p.kind === 'door');
+    if (doorToken && !isDoorOpen(doorToken)) {
+      const cond = doorToken.doorCondition;
+      if (cond?.kind === 'has_item') {
+        const needed = cond.minQty ?? 1;
+        const matching = inventory.filter((e) => e.item.name.toLowerCase() === cond.itemName.toLowerCase());
+        const totalQty = matching.reduce((s, e) => s + e.quantity, 0);
+        if (cond.consumeKey && totalQty >= needed) {
+          for (let i = 0; i < needed; i++) {
+            const first = inventory.find((e) => e.item.name.toLowerCase() === cond.itemName.toLowerCase());
+            if (first) onConsumeItem(first.item.id);
+          }
+          setUnlockedDoorIds((prev) => [...prev, doorToken.id]);
+          setBanner(`Unlocked ${doorToken.label ?? 'Door'} using ${cond.itemName}!`);
+        } else {
+          setBanner(`${doorToken.label ?? 'Door'} is locked! Requires ${needed}x ${cond.itemName}.`);
+          return;
+        }
+      } else if (cond?.kind === 'enemy_defeated') {
+        setBanner(`${doorToken.label ?? 'Door'} is sealed until its guardian is defeated!`);
+        return;
+      } else if (cond?.kind === 'event_resolved') {
+        setBanner(`${doorToken.label ?? 'Door'} is sealed until a nearby event is resolved!`);
+        return;
+      } else if (cond?.kind === 'global_var') {
+        setBanner(
+          `${doorToken.label ?? 'Door'} requires ${cond.varName}${cond.field ? `["${cond.field}"]` : ''} ${cond.op} ${cond.value}.`
+        );
+        return;
+      }
     }
 
     setPartyPos({ x: nx, y: ny });
@@ -1018,6 +1096,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     setOpenedChestIds([]);
     setResolvedEventIds([]);
     setDefeatedPlacementIds([]);
+    setUnlockedDoorIds([]);
     setActiveCombatPlacementId(null);
     setAmbushPrompt(null);
     setActiveEvent(null);
@@ -1075,6 +1154,16 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
   const hoveredCombatant = hoveredCombatantId
     ? combatants.find((c) => c.instanceId === hoveredCombatantId) ?? null
     : null;
+
+  useEffect(() => {
+    setHoveredCombatantId(null);
+  }, [inCombat, turnIndex, activeEvent, pendingTargetAction]);
+
+  useEffect(() => {
+    const onBlur = () => setHoveredCombatantId(null);
+    window.addEventListener('blur', onBlur);
+    return () => window.removeEventListener('blur', onBlur);
+  }, []);
 
   // Map camera math (fixed 52px tile size, smoothly centered on partyPos)
   const TILE_PX = 52;
@@ -1174,6 +1263,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                 const enemyDead = p.kind === 'enemy' && defeatedPlacementIds.includes(p.id);
                 if (chestOpened || evtDone || enemyDead) return null;
                 const enemyCount = p.kind === 'enemy' ? (p.enemyIds?.length || (p.refId ? 1 : 0)) : 0;
+                const doorOpen = p.kind === 'door' && isDoorOpen(p);
 
                 return (
                   <div
@@ -1194,6 +1284,10 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                           ? 'radial-gradient(circle, #38bdf8, #0369a1)'
                           : p.kind === 'event'
                           ? 'radial-gradient(circle, #a855f7, #6b21a8)'
+                          : p.kind === 'door'
+                          ? doorOpen
+                            ? 'radial-gradient(circle, #10b981, #047857)'
+                            : 'radial-gradient(circle, #d97706, #92400e)'
                           : 'radial-gradient(circle, #f59e0b, #b45309)',
                       boxShadow:
                         p.kind === 'portal'
@@ -1202,6 +1296,8 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                           ? '0 0 14px rgba(239, 68, 68, 0.7)'
                           : p.kind === 'event'
                           ? '0 0 12px rgba(168, 85, 247, 0.8)'
+                          : p.kind === 'door' && !doorOpen
+                          ? '0 0 12px rgba(245, 158, 11, 0.8)'
                           : '0 4px 10px rgba(0,0,0,0.6)',
                       display: 'flex',
                       alignItems: 'center',
@@ -1218,6 +1314,10 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                       ? '❗'
                       : p.kind === 'chest'
                       ? '📦'
+                      : p.kind === 'door'
+                      ? doorOpen
+                        ? '🔓'
+                        : '🔒'
                       : enemyCount > 1
                       ? `x${enemyCount}`
                       : (p.label ?? 'FOE').slice(0, 4)}
@@ -1462,7 +1562,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                 <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                   {Object.entries(globalVars).map(([name, v]) => (
                     <span key={name} className="badge badge-purple" style={{ fontSize: '0.68rem' }}>
-                      <Flame size={10} /> {name}: {v.mode === 'potency_count' ? `${v.potency}P/${v.count}C` : v.value}
+                      <Flame size={10} /> {name}: {formatVarStateSummary(v)}
                     </span>
                   ))}
                 </div>
@@ -1541,6 +1641,11 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
       {/* ===================== FULLSCREEN BATTLE SCREEN ===================== */}
       {inCombat && (
         <div
+          onPointerDown={(e) => {
+            if (!(e.target as HTMLElement).closest('[data-combatant-token]')) {
+              setHoveredCombatantId(null);
+            }
+          }}
           style={{
             position: 'relative',
             width: '100%',
@@ -1603,6 +1708,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                 return (
                   <div
                     key={h.instanceId}
+                    data-combatant-token="true"
                     onClick={() => {
                       if (h.currentHp <= 0) return;
                       if (pendingTargetAction?.targetSide === 'ally') {
@@ -1743,6 +1849,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                 return (
                   <div
                     key={c.instanceId}
+                    data-combatant-token="true"
                     onClick={() => {
                       if (c.currentHp <= 0) return;
                       if (pendingTargetAction?.targetSide === 'enemy') {
@@ -1877,7 +1984,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
                 )}
                 {renderVarBadges(hoveredCombatant.localVars)}
                 {(!hoveredCombatant.localVars ||
-                  Object.values(hoveredCombatant.localVars).every((v) => v.value === 0 && v.potency === 0 && v.count === 0)) &&
+                  Object.values(hoveredCombatant.localVars).every((v) => !isVarStateActive(v))) &&
                   hoveredCombatant.buffs.length === 0 && (
                     <div style={{ fontSize: '0.72rem', color: 'var(--muted)' }}>No active status effects.</div>
                   )}

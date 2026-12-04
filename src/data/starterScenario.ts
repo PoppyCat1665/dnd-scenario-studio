@@ -384,10 +384,9 @@ Eldervale is a misty frontier valley bordered by the **Ashen Spine Mountains**. 
       id: 'var_burn',
       name: 'Burn',
       scope: 'local',
-      mode: 'potency_count',
-      initialPotency: 0,
-      initialCount: 0,
-      description: 'Deals Potency damage at Turn End, then Count decreases by 1.',
+      mode: 'dict',
+      initialDict: { dmg: 0, turns: 0 },
+      description: 'Deals Burn["dmg"] damage at Turn End, then Burn["turns"] decreases by 1.',
     },
     {
       id: 'var_charge',
@@ -411,10 +410,10 @@ Eldervale is a misty frontier valley bordered by the **Ashen Spine Mountains**. 
     {
       id: 'hk_burn_tick',
       type: 'if',
-      condition: { kind: 'var_cmp', subject: 'actor', varName: 'Burn', field: 'count', op: '>', value: 0 },
+      condition: { kind: 'var_cmp', subject: 'actor', varName: 'Burn', field: 'turns', op: '>', value: 0 },
       thenBlocks: [
-        { id: 'hk_burn_dmg', type: 'var_damage', varScope: 'local', varName: 'Burn', field: 'potency', targetScope: 'self' },
-        { id: 'hk_burn_dec', type: 'stack_mod', varName: 'Burn', potencyDelta: 0, countDelta: -1, op: 'add', targetScope: 'self' },
+        { id: 'hk_burn_dmg', type: 'var_damage', varScope: 'local', varName: 'Burn', field: 'dmg', targetScope: 'self' },
+        { id: 'hk_burn_dec', type: 'dict_mod', varScope: 'local', varName: 'Burn', dictKey: 'turns', op: 'add', amount: -1, targetScope: 'self' },
       ],
       elseBlocks: [],
     },

@@ -18,7 +18,7 @@ describe('formula & live validation', () => {
     buffs: [],
     skills: [],
     localVars: {
-      Charge: { mode: 'single', value: 4, potency: 0, count: 0 },
+      Charge: { mode: 'single', value: 4, dict: {} },
     },
   };
 
@@ -35,7 +35,7 @@ describe('formula & live validation', () => {
     buffs: [],
     skills: [],
     localVars: {
-      Burn: { mode: 'potency_count', value: 0, potency: 3, count: 2 },
+      Burn: { mode: 'dict', value: 0, dict: { dmg: 3, turns: 2 } },
     },
   };
 
@@ -58,14 +58,14 @@ describe('formula & live validation', () => {
     expect(blkErrors.length).toBeGreaterThan(0);
   });
 
-  it('executes unified dmg(10 * Burn.potency, target) and dmg(Burn.count * Burn.potency, all_enemy)', () => {
-    const parsed = scriptToBlocks('dmg(10 * Burn.potency, target)');
+  it('executes unified dmg(10 * Burn["dmg"], target) and dmg(Burn["turns"] * Burn["dmg"], all_enemy)', () => {
+    const parsed = scriptToBlocks('dmg(10 * Burn["dmg"], target)');
     expect(parsed.errors).toEqual([]);
     const run = executeEffectBlocks(parsed.blocks, 'a1', 'e1', [actor, target]);
     const updated = run.updatedCombatants.find((c) => c.instanceId === 'e1')!;
     expect(updated.currentHp).toBe(10); // 40 - (10 * 3) = 10
 
-    const parsedAll = scriptToBlocks('dmg(Burn.count * Burn.potency, all_enemy)');
+    const parsedAll = scriptToBlocks('dmg(Burn["turns"] * Burn["dmg"], all_enemy)');
     expect(parsedAll.errors).toEqual([]);
     const runAll = executeEffectBlocks(parsedAll.blocks, 'a1', 'e1', [actor, target]);
     expect(runAll.updatedCombatants.find((c) => c.instanceId === 'e1')!.currentHp).toBe(34); // 40 - (2 * 3)

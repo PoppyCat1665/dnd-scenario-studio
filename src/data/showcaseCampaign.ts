@@ -134,18 +134,16 @@ From **Oakhaven Outpost**, three heroes venture into the **Whispering Woods**, t
       id: 'var_burn',
       name: 'Burn',
       scope: 'local',
-      mode: 'potency_count',
-      initialPotency: 0,
-      initialCount: 0,
-      description: 'Stacking fire potency & count.',
+      mode: 'dict',
+      initialDict: { dmg: 0, turns: 0 },
+      description: 'Stacking fire damage & turn duration.',
     },
     {
       id: 'var_bleed',
       name: 'Bleed',
       scope: 'local',
-      mode: 'potency_count',
-      initialPotency: 0,
-      initialCount: 0,
+      mode: 'dict',
+      initialDict: { dmg: 0, turns: 0 },
       description: 'Wound stacks inflicted by melee strikes.',
     },
     {
@@ -196,7 +194,8 @@ From **Oakhaven Outpost**, three heroes venture into the **Whispering Woods**, t
           spCost: 0,
           blocks: [
             { id: 'b_rc_1', type: 'damage', min: 6, max: 10, scope: 'target' },
-            { id: 'b_rc_2', type: 'stack_mod', varName: 'Bleed', potencyDelta: 2, countDelta: 2, op: 'add', targetScope: 'target' },
+            { id: 'b_rc_2', type: 'dict_mod', varScope: 'local', varName: 'Bleed', dictKey: 'dmg', op: 'add', amount: 2, targetScope: 'target' },
+            { id: 'b_rc_2b', type: 'dict_mod', varScope: 'local', varName: 'Bleed', dictKey: 'turns', op: 'add', amount: 2, targetScope: 'target' },
           ],
         },
         {
@@ -207,8 +206,9 @@ From **Oakhaven Outpost**, three heroes venture into the **Whispering Woods**, t
           attackType: 'melee',
           spCost: 25,
           blocks: [
-            { id: 'b_rs_1', type: 'damage', min: 0, max: 0, formula: '8 + Burn.potency * 2', scope: 'target' },
-            { id: 'b_rs_2', type: 'stack_mod', varName: 'Burn', potencyDelta: 3, countDelta: 2, op: 'add', targetScope: 'target' },
+            { id: 'b_rs_1', type: 'damage', min: 0, max: 0, formula: '8 + Burn["dmg"] * 2', scope: 'target' },
+            { id: 'b_rs_2', type: 'dict_mod', varScope: 'local', varName: 'Burn', dictKey: 'dmg', op: 'add', amount: 3, targetScope: 'target' },
+            { id: 'b_rs_2b', type: 'dict_mod', varScope: 'local', varName: 'Burn', dictKey: 'turns', op: 'add', amount: 2, targetScope: 'target' },
             {
               id: 'b_rs_3',
               type: 'if',
@@ -266,7 +266,8 @@ From **Oakhaven Outpost**, three heroes venture into the **Whispering Woods**, t
           spCost: 10,
           blocks: [
             { id: 'b_sb_1', type: 'damage', min: 6, max: 9, scope: 'target' },
-            { id: 'b_sb_2', type: 'stack_mod', varName: 'Burn', potencyDelta: 4, countDelta: 2, op: 'add', targetScope: 'target' },
+            { id: 'b_sb_2', type: 'dict_mod', varScope: 'local', varName: 'Burn', dictKey: 'dmg', op: 'add', amount: 4, targetScope: 'target' },
+            { id: 'b_sb_2b', type: 'dict_mod', varScope: 'local', varName: 'Burn', dictKey: 'turns', op: 'add', amount: 2, targetScope: 'target' },
           ],
         },
         {
@@ -277,7 +278,7 @@ From **Oakhaven Outpost**, three heroes venture into the **Whispering Woods**, t
           attackType: 'magic',
           spCost: 40,
           blocks: [
-            { id: 'b_sd_1', type: 'damage', min: 0, max: 0, formula: '4 + Burn.potency * Burn.count', scope: 'all_enemies' },
+            { id: 'b_sd_1', type: 'damage', min: 0, max: 0, formula: '4 + Burn["dmg"] * Burn["turns"]', scope: 'all_enemies' },
             { id: 'b_sd_2', type: 'log', message: 'Inferno Detonation erupts across all enemies!' },
           ],
         },
@@ -409,7 +410,8 @@ From **Oakhaven Outpost**, three heroes venture into the **Whispering Woods**, t
           spCost: 0,
           blocks: [
             { id: 'b_is_1', type: 'damage', min: 3, max: 5, scope: 'target' },
-            { id: 'b_is_2', type: 'stack_mod', varName: 'Burn', potencyDelta: 2, countDelta: 1, op: 'add', targetScope: 'target' },
+            { id: 'b_is_2', type: 'dict_mod', varScope: 'local', varName: 'Burn', dictKey: 'dmg', op: 'add', amount: 2, targetScope: 'target' },
+            { id: 'b_is_3', type: 'dict_mod', varScope: 'local', varName: 'Burn', dictKey: 'turns', op: 'add', amount: 1, targetScope: 'target' },
           ],
         },
       ],
@@ -434,7 +436,8 @@ From **Oakhaven Outpost**, three heroes venture into the **Whispering Woods**, t
           spCost: 0,
           blocks: [
             { id: 'b_wb_1', type: 'damage', min: 4, max: 7, scope: 'target' },
-            { id: 'b_wb_2', type: 'stack_mod', varName: 'Bleed', potencyDelta: 2, countDelta: 1, op: 'add', targetScope: 'target' },
+            { id: 'b_wb_2', type: 'dict_mod', varScope: 'local', varName: 'Bleed', dictKey: 'dmg', op: 'add', amount: 2, targetScope: 'target' },
+            { id: 'b_wb_3', type: 'dict_mod', varScope: 'local', varName: 'Bleed', dictKey: 'turns', op: 'add', amount: 1, targetScope: 'target' },
           ],
         },
       ],
@@ -481,7 +484,8 @@ From **Oakhaven Outpost**, three heroes venture into the **Whispering Woods**, t
           spCost: 0,
           blocks: [
             { id: 'b_nf_1', type: 'damage', min: 6, max: 9, scope: 'target' },
-            { id: 'b_nf_2', type: 'stack_mod', varName: 'Bleed', potencyDelta: 3, countDelta: 1, op: 'add', targetScope: 'target' },
+            { id: 'b_nf_2', type: 'dict_mod', varScope: 'local', varName: 'Bleed', dictKey: 'dmg', op: 'add', amount: 3, targetScope: 'target' },
+            { id: 'b_nf_3', type: 'dict_mod', varScope: 'local', varName: 'Bleed', dictKey: 'turns', op: 'add', amount: 1, targetScope: 'target' },
           ],
         },
       ],
@@ -506,7 +510,8 @@ From **Oakhaven Outpost**, three heroes venture into the **Whispering Woods**, t
           spCost: 0,
           blocks: [
             { id: 'b_ms_1', type: 'damage', min: 5, max: 8, scope: 'target' },
-            { id: 'b_ms_2', type: 'stack_mod', varName: 'Bleed', potencyDelta: 2, countDelta: 1, op: 'add', targetScope: 'target' },
+            { id: 'b_ms_2', type: 'dict_mod', varScope: 'local', varName: 'Bleed', dictKey: 'dmg', op: 'add', amount: 2, targetScope: 'target' },
+            { id: 'b_ms_3', type: 'dict_mod', varScope: 'local', varName: 'Bleed', dictKey: 'turns', op: 'add', amount: 1, targetScope: 'target' },
           ],
         },
       ],
@@ -596,7 +601,8 @@ From **Oakhaven Outpost**, three heroes venture into the **Whispering Woods**, t
           spCost: 0,
           blocks: [
             { id: 'b_ih_1', type: 'damage', min: 8, max: 12, scope: 'target' },
-            { id: 'b_ih_2', type: 'stack_mod', varName: 'Burn', potencyDelta: 3, countDelta: 2, op: 'add', targetScope: 'target' },
+            { id: 'b_ih_2', type: 'dict_mod', varScope: 'local', varName: 'Burn', dictKey: 'dmg', op: 'add', amount: 3, targetScope: 'target' },
+            { id: 'b_ih_3', type: 'dict_mod', varScope: 'local', varName: 'Burn', dictKey: 'turns', op: 'add', amount: 2, targetScope: 'target' },
           ],
         },
         {
