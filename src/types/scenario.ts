@@ -291,6 +291,13 @@ export interface ScenarioRules {
   xpToNextLevelFormula?: string; // e.g. "level * 100"
   hpPerLevelFormula?: string; // e.g. "8"
   dmgPerLevelFormula?: string; // e.g. "level * 2"
+  directionalAmbushEnabled?: boolean; // default true: facing, sight cones, directional advantage
+  enemySightConeEnabled?: boolean; // default true: require 90° forward sight cone before chasing
+  enemySightRange?: number; // default 7 tiles
+  backstabCheckMode?: 'd20' | 'coin'; // default 'd20'
+  backstabSuccessMin?: number; // default 12 (on d20 -> Hero Ambush)
+  backstabFumbleMax?: number; // default 1 (on d20 -> Enemy Advantage)
+  backstabCoinHeadsPct?: number; // default 85 (when backstabCheckMode === 'coin')
 }
 
 export interface Scenario {

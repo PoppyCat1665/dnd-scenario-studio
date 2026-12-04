@@ -54,9 +54,10 @@ export const VERIDIAN_CAMPAIGN: Scenario = {
 Deep beneath the Starfall Mountains lies the **Astral Labyrinth**—a sprawling subterranean maze of obsidian walls, hidden merchant enclaves, and patrolling horrors.
 
 ## Key Mechanics Featured
-- **Wander & Line-of-Sight Chase:** Roaming enemies patrol the corridors. If they spot you within 7 tiles, they chase you (😡)—duck behind **walls** or **closed doors** to break their Line of Sight!
+- **Directional Facing & 90° Sight Cones:** Roaming enemies patrol the corridors with directional arrows (\`▲ ▼ ◀ ▶\`). They only spot you inside their forward 90° sight cone (within 7 tiles)—duck behind **walls**, **closed doors**, or **sneak behind them**!
+- **Backstab (d20) & Directional Advantage:** Strike from behind for a **d20 Backstab Roll** (12–20 = **Hero Ambush**, 2–11 = **Normal Combat**, 1 = **Enemy Advantage**). Face-to-face clashes use a **Level-Difference Coin Flip**; getting caught from behind grants immediate **Enemy Advantage**!
 - **Safe Spawn Zones:** Enemy Spawn Zones populate rooms dynamically while keeping a safe buffer away from your starting position.
-- **Guardians vs Normal Foes:** Guardians block gates and let you choose **"I'm not ready (Step Back)"**; normal enemies use **SP-scaled Coin Flips** to Ambush (All Heroes First) or Escape!
+- **Guardians vs Normal Foes:** Guardians block gates and let you choose **"I'm not ready (Step Back)"**; normal enemies resolve encounters immediately on contact!
 - **Merchant Shops & Scripted Items:** Spend Gold from defeated enemies at Shops to buy **Weapons (+Atk)**, **Armor (+AC)**, and **Scripted Consumables**.`,
 
   rules: {
@@ -70,6 +71,13 @@ Deep beneath the Starfall Mountains lies the **Astral Labyrinth**—a sprawling 
     xpToNextLevelFormula: 'level * 100',
     hpPerLevelFormula: '10',
     dmgPerLevelFormula: 'level * 2',
+    directionalAmbushEnabled: true,
+    enemySightConeEnabled: true,
+    enemySightRange: 7,
+    backstabCheckMode: 'd20',
+    backstabSuccessMin: 12,
+    backstabFumbleMax: 1,
+    backstabCoinHeadsPct: 85,
   },
 
   variables: [

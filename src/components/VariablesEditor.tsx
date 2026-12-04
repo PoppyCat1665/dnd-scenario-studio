@@ -160,6 +160,99 @@ export const VariablesEditor: React.FC<VariablesEditorProps> = ({
             />
           </div>
         </div>
+
+        {/* Directional Facing, Sight Cones & Ambush Rules */}
+        <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
+          <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#fde047', marginBottom: 8 }}>
+            Directional Facing, Sight Cones &amp; Ambush Rules
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.8rem', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={rules.directionalAmbushEnabled ?? true}
+                onChange={(e) => onChangeRules({ ...rules, directionalAmbushEnabled: e.target.checked })}
+              />
+              <span>Directional Facing &amp; Ambush</span>
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.8rem', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={rules.enemySightConeEnabled ?? true}
+                onChange={(e) => onChangeRules({ ...rules, enemySightConeEnabled: e.target.checked })}
+              />
+              <span>90° Enemy Sight Cone</span>
+            </label>
+            <div>
+              <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Enemy Sight Range (tiles)</label>
+              <input
+                type="number"
+                min={1}
+                max={20}
+                style={{ width: '100%' }}
+                value={rules.enemySightRange ?? 7}
+                onChange={(e) => onChangeRules({ ...rules, enemySightRange: Math.max(1, Number(e.target.value) || 7) })}
+              />
+            </div>
+            <div>
+              <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Backstab Check Mode</label>
+              <select
+                style={{ width: '100%' }}
+                value={rules.backstabCheckMode ?? 'd20'}
+                onChange={(e) =>
+                  onChangeRules({ ...rules, backstabCheckMode: e.target.value as 'd20' | 'coin' })
+                }
+              >
+                <option value="d20">d20 Roll (Hero Adv / Normal / Fumble)</option>
+                <option value="coin">Coin Flip (% Heads)</option>
+              </select>
+            </div>
+            {(rules.backstabCheckMode ?? 'd20') === 'd20' ? (
+              <>
+                <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Backstab d20 Hero Adv (&gt;=)</label>
+                  <input
+                    type="number"
+                    min={2}
+                    max={20}
+                    style={{ width: '100%' }}
+                    value={rules.backstabSuccessMin ?? 12}
+                    onChange={(e) =>
+                      onChangeRules({ ...rules, backstabSuccessMin: Math.max(2, Math.min(20, Number(e.target.value) || 12)) })
+                    }
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Backstab d20 Enemy Adv (&lt;=)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={19}
+                    style={{ width: '100%' }}
+                    value={rules.backstabFumbleMax ?? 1}
+                    onChange={(e) =>
+                      onChangeRules({ ...rules, backstabFumbleMax: Math.max(0, Math.min(19, Number(e.target.value) ?? 1)) })
+                    }
+                  />
+                </div>
+              </>
+            ) : (
+              <div>
+                <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Backstab Coin Heads %</label>
+                <input
+                  type="number"
+                  min={5}
+                  max={99}
+                  style={{ width: '100%' }}
+                  value={rules.backstabCoinHeadsPct ?? 85}
+                  onChange={(e) =>
+                    onChangeRules({ ...rules, backstabCoinHeadsPct: Math.max(5, Math.min(99, Number(e.target.value) || 85)) })
+                  }
+                />
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
       <div className="card">
