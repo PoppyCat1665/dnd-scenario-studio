@@ -38,7 +38,7 @@ export const AETHELGARD_CAMPAIGN: Scenario = {
   meta: {
     id: 'scn_aethelgard_mega',
     name: 'The Shattered Crown of Aethelgard (10-Area Mega Campaign)',
-    author: 'D&D Scenario Studio',
+    author: 'VoyageScript',
     version: '1.0.0',
     summary:
       'A massive 10-area grand campaign showcasing Conditional Locked Doors (keys, bosses, events, global dicts), 4 Heroes, 12 Enemies, 10 Chests, Python-Dict status effects, weighted coin flips, and multi-stage combat.',

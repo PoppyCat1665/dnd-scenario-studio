@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import type { Character, Chest, Enemy, Scenario, ScenarioMeta } from '../types/scenario';
+import type { Character, Chest, Enemy, Scenario, ScenarioMeta, VoyageScriptSave } from '../types/scenario';
 
 function slugify(name: string): string {
   return name
@@ -73,17 +73,19 @@ export async function scenarioToZipBlob(scenario: Scenario): Promise<Blob> {
   return zip.generateAsync({ type: 'blob' });
 }
 
-export async function exportScenarioZip(scenario: Scenario): Promise<void> {
+export async function exportScenarioVss(scenario: Scenario): Promise<void> {
   const blob = await scenarioToZipBlob(scenario);
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${slugify(scenario.meta.name)}.zip`;
+  a.download = `${slugify(scenario.meta.name)}.vss`;
   document.body.appendChild(a);
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
 }
+
+export const exportScenarioZip = exportScenarioVss;
 
 interface RawFileEntry {
   path: string;
@@ -198,6 +200,24 @@ export async function importScenarioZip(data: Blob | ArrayBuffer | Uint8Array): 
   return parseScenarioEntries(entries);
 }
 
+export async function importScenarioFile(file: File): Promise<Scenario> {
+  if (file.name.toLowerCase().endsWith('.json')) {
+    const text = await file.text();
+    const parsed = JSON.parse(text) as Scenario;
+    if (!parsed || typeof parsed !== 'object' || !parsed.meta) {
+      throw new Error('Invalid JSON scenario file (missing meta).');
+    }
+    return {
+      ...parsed,
+      worldMarkdown: parsed.worldMarkdown ?? '# World Background\n\nDescribe your world here.',
+      characters: Array.isArray(parsed.characters) ? parsed.characters : [],
+      enemies: Array.isArray(parsed.enemies) ? parsed.enemies : [],
+      chests: Array.isArray(parsed.chests) ? parsed.chests : [],
+    };
+  }
+  return importScenarioZip(file);
+}
+
 export async function importScenarioFolder(fileList: FileList): Promise<Scenario> {
   const entries: RawFileEntry[] = [];
   for (const file of Array.from(fileList)) {
@@ -207,4 +227,25 @@ export async function importScenarioFolder(fileList: FileList): Promise<Scenario
     }
   }
   return parseScenarioEntries(entries);
+}
+
+export function exportSaveVsp(save: VoyageScriptSave): void {
+  const blob = new Blob([JSON.stringify(save, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${slugify(save.scenarioName)}-save.vsp`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+export async function importSaveVsp(file: File): Promise<VoyageScriptSave> {
+  const text = await file.text();
+  const parsed = JSON.parse(text) as VoyageScriptSave;
+  if (!parsed || parsed.format !== 'voyagescript-save' || !parsed.scenarioId || !parsed.currentMapId) {
+    throw new Error('Invalid .vsp VoyageScript Save file.');
+  }
+  return parsed;
 }

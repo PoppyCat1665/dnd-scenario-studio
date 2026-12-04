@@ -25,6 +25,7 @@ interface FileManagerProps {
   onImportZip: (file: File) => void;
   onImportFolder: (files: FileList) => void;
   onExportZip: (scenario: Scenario) => void;
+  onImportVsp?: (file: File) => void;
   onDelete: (id: string) => void;
   onOpenChangelog: () => void;
   onOpenDocs: () => void;
@@ -40,12 +41,14 @@ export const FileManager: React.FC<FileManagerProps> = ({
   onImportZip,
   onImportFolder,
   onExportZip,
+  onImportVsp,
   onDelete,
   onOpenChangelog,
   onOpenDocs,
 }) => {
   const zipRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
+  const vspRef = useRef<HTMLInputElement>(null);
 
   return (
     <div style={{ maxWidth: 1080, margin: '0 auto', padding: '28px 20px', display: 'flex', flexDirection: 'column', gap: 20 }}>
@@ -65,7 +68,7 @@ export const FileManager: React.FC<FileManagerProps> = ({
       >
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-            <span className="badge badge-gold">D&amp;D Scenario Studio</span>
+            <span className="badge badge-gold">VoyageScript</span>
             <span className="badge badge-purple">Scenario File Manager</span>
             <button type="button" className="btn btn-sm" onClick={onOpenChangelog} title="View Update Log">
               <History size={13} color="var(--gold)" /> {APP_VERSION}
@@ -74,9 +77,9 @@ export const FileManager: React.FC<FileManagerProps> = ({
               <BookOpen size={13} color="var(--cyan)" /> Docs
             </button>
           </div>
-          <h1 style={{ margin: '0 0 6px 0', fontSize: '1.55rem' }}>Your Tabletop Scenarios</h1>
+          <h1 style={{ margin: '0 0 6px 0', fontSize: '1.55rem' }}>Your VoyageScript Scenarios</h1>
           <div style={{ fontSize: '0.9rem', color: 'var(--muted)' }}>
-            Create a blank scenario template, import a scenario folder/ZIP, edit in Studio, or launch straight into Play Mode.
+            Create a blank scenario template, import a <code>.vss</code> / <code>.json</code> scenario or folder, edit in Studio, or resume a <code>.vsp</code> save.
           </div>
         </div>
 
@@ -84,7 +87,7 @@ export const FileManager: React.FC<FileManagerProps> = ({
           <input
             ref={zipRef}
             type="file"
-            accept=".zip"
+            accept=".vss,.json,.zip"
             style={{ display: 'none' }}
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -105,6 +108,19 @@ export const FileManager: React.FC<FileManagerProps> = ({
               e.target.value = '';
             }}
           />
+          {onImportVsp && (
+            <input
+              ref={vspRef}
+              type="file"
+              accept=".vsp"
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) onImportVsp(f);
+                e.target.value = '';
+              }}
+            />
+          )}
 
           <button type="button" className="btn btn-primary" onClick={onCreateBlank}>
             <FilePlus2 size={15} /> New Blank Template
@@ -116,8 +132,13 @@ export const FileManager: React.FC<FileManagerProps> = ({
             <FolderOpen size={15} /> Import Folder
           </button>
           <button type="button" className="btn" onClick={() => zipRef.current?.click()}>
-            <Upload size={15} /> Import ZIP
+            <Upload size={15} /> Import .vss / .json
           </button>
+          {onImportVsp && (
+            <button type="button" className="btn" onClick={() => vspRef.current?.click()} title="Resume from a .vsp VoyageScript Save file">
+              <Upload size={15} color="var(--emerald)" /> Load Save (.vsp)
+            </button>
+          )}
         </div>
       </div>
 
@@ -171,8 +192,8 @@ export const FileManager: React.FC<FileManagerProps> = ({
                   <button type="button" className="btn btn-sm" onClick={() => onSelectStudio(scn)}>
                     <Wrench size={13} /> Edit in Studio
                   </button>
-                  <button type="button" className="btn btn-sm" onClick={() => onExportZip(scn)} title="Export ZIP">
-                    <Download size={13} /> ZIP
+                  <button type="button" className="btn btn-sm" onClick={() => onExportZip(scn)} title="Export VoyageScript Scenario (.vss)">
+                    <Download size={13} /> .vss
                   </button>
                   <button
                     type="button"

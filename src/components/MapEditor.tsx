@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Compass, DoorOpen, Eraser, GitBranch, Lock, Map as MapIcon, MessageSquareWarning, Package, Plus, Shield, ShoppingBag, Skull, Swords, Trash2 } from 'lucide-react';
+import { BookmarkCheck, Compass, DoorOpen, Eraser, GitBranch, Lock, Map as MapIcon, MessageSquareWarning, Package, Plus, Shield, ShoppingBag, Skull, Swords, Trash2 } from 'lucide-react';
 import type {
   Character,
   Chest,
@@ -43,7 +43,7 @@ type BrushMode =
   | { kind: 'terrain'; terrain: TerrainType }
   | {
       kind: 'place';
-      placementKind: 'hero' | 'enemy' | 'chest' | 'portal' | 'event' | 'door' | 'shop' | 'spawn_zone';
+      placementKind: 'hero' | 'enemy' | 'chest' | 'portal' | 'event' | 'door' | 'shop' | 'spawn_zone' | 'savepoint';
       refId: string;
       label: string;
       targetX?: number;
@@ -65,6 +65,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
   const [selectedDoorId, setSelectedDoorId] = useState<string | null>(null);
   const [selectedShopId, setSelectedShopId] = useState<string | null>(null);
   const [selectedSpawnId, setSelectedSpawnId] = useState<string | null>(null);
+  const [selectedSavepointId, setSelectedSavepointId] = useState<string | null>(null);
   const [scriptShopItemId, setScriptShopItemId] = useState<string | null>(null);
   const [portalGraphOpen, setPortalGraphOpen] = useState(false);
   const [tilePx, setTilePx] = useState<number>(36);
@@ -200,6 +201,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
     setSelectedDoorId(nextPlacement.kind === 'door' ? nextPlacement.id : null);
     setSelectedShopId(nextPlacement.kind === 'shop' ? nextPlacement.id : null);
     setSelectedSpawnId(nextPlacement.kind === 'spawn_zone' ? nextPlacement.id : null);
+    setSelectedSavepointId(nextPlacement.kind === 'savepoint' ? nextPlacement.id : null);
   };
 
   const resizeMap = (newW: number, newH: number) => {
@@ -449,6 +451,21 @@ export const MapEditor: React.FC<MapEditorProps> = ({
               }
             >
               <Compass size={12} color="#c084fc" /> Enemy Spawn Zone
+            </button>
+
+            <button
+              type="button"
+              className={`btn btn-sm ${brush.kind === 'place' && brush.placementKind === 'savepoint' ? 'btn-primary' : ''}`}
+              onClick={() =>
+                setBrush({
+                  kind: 'place',
+                  placementKind: 'savepoint',
+                  refId: 'savepoint',
+                  label: 'Savepoint',
+                })
+              }
+            >
+              <BookmarkCheck size={12} color="#34d399" /> Savepoint (.vsp)
             </button>
 
             <button
@@ -1470,6 +1487,51 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                   </button>
                 </>
               )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Selected Savepoint Inspector */}
+      {(() => {
+        const sp = map.placements.find((p) => p.id === selectedSavepointId && p.kind === 'savepoint');
+        if (!sp) return null;
+        const updateSp = (patch: Partial<MapPlacement>) => {
+          updateCurrentMap({
+            ...map,
+            placements: map.placements.map((p) => (p.id === sp.id ? { ...p, ...patch } : p)),
+          });
+        };
+        return (
+          <div className="card" style={{ borderColor: '#10b981' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <h4 style={{ margin: 0, color: '#34d399', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <BookmarkCheck size={15} /> Savepoint Node at ({sp.x}, {sp.y})
+              </h4>
+              <button type="button" className="btn btn-sm" onClick={() => setSelectedSavepointId(null)}>
+                Close
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <label style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
+                Savepoint Name:
+                <input
+                  type="text"
+                  style={{ marginLeft: 8, width: 240 }}
+                  value={sp.label ?? 'Crystal Savepoint'}
+                  onChange={(e) => updateSp({ label: e.target.value })}
+                />
+              </label>
+              <label style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
+                Message shown when resting/saving:
+                <input
+                  type="text"
+                  style={{ marginLeft: 8, width: '100%', maxWidth: 420 }}
+                  placeholder="A warm crystal hums softly. Save your progress (.vsp) before stepping away?"
+                  value={sp.eventNarrative ?? ''}
+                  onChange={(e) => updateSp({ eventNarrative: e.target.value })}
+                />
+              </label>
             </div>
           </div>
         );

@@ -33,7 +33,7 @@ export const STARTER_SCENARIO: Scenario = {
   meta: {
     id: 'eldervale-01',
     name: 'Shadow over Eldervale',
-    author: 'D&D Scenario Studio',
+    author: 'VoyageScript',
     version: '1.0.0',
     summary:
       'A starter scenario featuring deterministic auto-executing skills, luck-based dice & coin checks, and customizable loot chests.',
