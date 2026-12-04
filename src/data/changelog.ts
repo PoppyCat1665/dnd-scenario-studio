@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.8.0-dev6';
+export const APP_VERSION = 'v2.8.0-dev7';
 
 export interface ChangelogEntry {
   version: string;
@@ -9,6 +9,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.8.0-dev7',
+    date: '2026-12-04',
+    type: 'mini',
+    title: 'Updated Scripting API Docs & README with Full Changelog',
+    highlights: [
+      'Updated in-app Scripting API Docs (`apiDocs.ts`) for `heal_sp`, `heal_mana`, `skip_turn`, `SP`/`Mana` formula identifiers, and 2D Exploration / Sight Cones.',
+      'Rewrote `README.md` with full feature documentation, dev setup, preview links, and complete version changelog.',
+    ],
+  },
   {
     version: 'v2.8.0-dev6',
     date: '2026-12-04',
