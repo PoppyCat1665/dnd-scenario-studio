@@ -88,7 +88,9 @@ Deep beneath the Starfall Mountains lies the **Astral Labyrinth**—a sprawling 
     { id: 'v_quest', name: 'Quest', scope: 'global', mode: 'dict', initialDict: { stage: 0, seals: 0 }, description: 'Global quest progress.' },
   ],
 
-  globalTurnStart: [],
+  globalTurnStart: [
+    { id: 'vl_turn_start_sp', type: 'heal_sp', min: 15, max: 15, scope: 'self' },
+  ],
   globalTurnEnd: [
     {
       id: 'vl_hk_burn',

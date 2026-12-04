@@ -158,6 +158,8 @@ function analyzeScriptContext(text: string, pos: number): ScriptCursorContext {
 const BASE_PY_SUGGESTIONS: AutocompleteItem[] = [
   { label: 'dmg(amount, scope)', insert: 'dmg()', detail: 'Deal fixed, range, or formula damage', cursorBack: 1 },
   { label: 'heal(amount, scope)', insert: 'heal()', detail: 'Heal HP (number, range, or formula)', cursorBack: 1 },
+  { label: 'heal_sp(amount, scope)', insert: 'heal_sp()', detail: 'Restore SP / Mana (number, range, or formula)', cursorBack: 1 },
+  { label: 'skip_turn(turns, scope)', insert: 'skip_turn(1, target)', detail: 'Skip target next turn(s), optional stack cost', cursorBack: 1 },
   { label: 'shield(amount, scope)', insert: 'shield()', detail: 'Grant shield (number, range, or formula)', cursorBack: 1 },
   { label: 'if <condition>:', insert: 'if :\n  ', detail: 'Conditional branch', cursorBack: 4 },
   { label: 'elif <condition>:', insert: 'elif :\n  ', detail: 'Else-if branch', cursorBack: 4 },
@@ -192,6 +194,10 @@ function makeDefaultBlock(type: EffectBlock['type']): EffectBlock {
       return { id: nextBlockId('dmg'), type: 'damage', min: 6, max: 10, scope: 'target' };
     case 'heal':
       return { id: nextBlockId('heal'), type: 'heal', min: 5, max: 9, scope: 'self' };
+    case 'heal_sp':
+      return { id: nextBlockId('hsp'), type: 'heal_sp', min: 15, max: 15, scope: 'self' };
+    case 'skip_turn':
+      return { id: nextBlockId('skp'), type: 'skip_turn', turns: 1, scope: 'target', stackScope: 'local', stackVar: '', stackCost: 0 };
     case 'shield':
       return { id: nextBlockId('shd'), type: 'shield', min: 4, max: 7, scope: 'self' };
     case 'buff':
@@ -305,7 +311,7 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                 {block.type}
               </span>
 
-              {(block.type === 'damage' || block.type === 'heal' || block.type === 'shield') && (
+              {(block.type === 'damage' || block.type === 'heal' || block.type === 'heal_sp' || block.type === 'shield') && (
                 <>
                   <button
                     type="button"
@@ -357,6 +363,51 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                     <option value="all_enemies">to all enemies</option>
                     <option value="all_allies">to all allies</option>
                   </select>
+                </>
+              )}
+
+              {block.type === 'skip_turn' && (
+                <>
+                  <label style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>Turns</label>
+                  <input
+                    type="number"
+                    min={1}
+                    style={{ width: 54 }}
+                    value={block.turns}
+                    onChange={(e) => updateAt(idx, { ...block, turns: Math.max(1, Number(e.target.value)) })}
+                  />
+                  <select
+                    value={block.scope}
+                    onChange={(e) => updateAt(idx, { ...block, scope: e.target.value as TargetScope })}
+                  >
+                    <option value="target">on target</option>
+                    <option value="all_enemies">on all enemies</option>
+                    <option value="all_allies">on all allies</option>
+                    <option value="self">on self</option>
+                  </select>
+                  <span style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>Spend Stack:</span>
+                  <select
+                    value={block.stackScope ?? 'local'}
+                    onChange={(e) => updateAt(idx, { ...block, stackScope: e.target.value as 'local' | 'global' })}
+                  >
+                    <option value="local">local</option>
+                    <option value="global">global</option>
+                  </select>
+                  <input
+                    type="text"
+                    style={{ width: 84 }}
+                    value={block.stackVar ?? ''}
+                    onChange={(e) => updateAt(idx, { ...block, stackVar: e.target.value })}
+                    placeholder="Var (optional)"
+                  />
+                  <label style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>Cost</label>
+                  <input
+                    type="number"
+                    min={0}
+                    style={{ width: 54 }}
+                    value={block.stackCost ?? 0}
+                    onChange={(e) => updateAt(idx, { ...block, stackCost: Math.max(0, Number(e.target.value)) })}
+                  />
                 </>
               )}
 
@@ -834,8 +885,10 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
             [
               'damage',
               'heal',
+              'heal_sp',
               'shield',
               'buff',
+              'skip_turn',
               'item_mod',
               'coin_flip',
               'dict_mod',

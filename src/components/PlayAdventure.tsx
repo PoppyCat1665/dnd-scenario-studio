@@ -646,25 +646,25 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       hookLogs.push(...endRes.logs);
     }
 
-    // Find next living combatant
+    // Find next living combatant (skipping any whose skipTurns > 0)
     let nextIdx = turnIndex;
-    for (let step = 1; step <= curCombatants.length; step++) {
+    for (let step = 1; step <= curCombatants.length * 2; step++) {
       const cand = (turnIndex + step) % curCombatants.length;
-      if (curCombatants[cand].currentHp > 0) {
-        nextIdx = cand;
-        break;
+      const candUnit = curCombatants[cand];
+      if (!candUnit || candUnit.currentHp <= 0) continue;
+      if ((candUnit.skipTurns ?? 0) > 0) {
+        curCombatants = curCombatants.map((c, i) =>
+          i === cand ? { ...c, skipTurns: Math.max(0, (c.skipTurns ?? 1) - 1) } : c
+        );
+        hookLogs.push(`⏭️ ${candUnit.name}'s turn was skipped!`);
+        continue;
       }
+      nextIdx = cand;
+      break;
     }
 
     const nextActor = curCombatants[nextIdx];
     if (nextActor && nextActor.currentHp > 0) {
-      // Regenerate SP / Mana at the start of nextActor's turn
-      const regen = nextActor.spRegen ?? 15;
-      const maxSp = nextActor.maxSp ?? 100;
-      curCombatants = curCombatants.map((c, i) =>
-        i === nextIdx ? { ...c, currentSp: Math.min(maxSp, (c.currentSp ?? maxSp) + regen) } : c
-      );
-
       const startBlocks = [
         ...(nextActor.onTurnStart ?? []),
         ...(scenario.globalTurnStart ?? []),

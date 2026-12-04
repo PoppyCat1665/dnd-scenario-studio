@@ -227,6 +227,46 @@ export function executeEffectBlocks(
           }
           break;
         }
+        case 'heal_sp': {
+          const targets = resolveTargets(block.scope, actor, target, allList);
+          for (const t of targets) {
+            const amount = block.formula
+              ? Math.max(0, evaluateFormula(block.formula, { actor, target: t, globalVars }).value)
+              : randomInt(block.min, block.max, rng);
+            const maxSp = t.maxSp ?? 100;
+            const before = t.currentSp ?? maxSp;
+            const after = Math.min(maxSp, before + amount);
+            t.currentSp = after;
+            logs.push(`${t.name} restores ${after - before} SP -> ${after}/${maxSp} SP`);
+          }
+          break;
+        }
+        case 'skip_turn': {
+          const cost = block.stackCost ?? 0;
+          if (block.stackVar && cost > 0) {
+            const source = (block.stackScope ?? 'local') === 'global' ? globalVars : (actor.localVars ??= {});
+            const entry = getVarEntry(source, block.stackVar);
+            const curVal = readVarField(entry, 'value');
+            if (curVal < cost) {
+              logs.push(
+                `${actor.name} needs ${cost} ${block.stackVar} stacks (has ${curVal}) — Skip Turn failed!`
+              );
+              break;
+            }
+            if (entry.mode === 'single') {
+              entry.value = Math.max(0, entry.value - cost);
+            } else {
+              entry.dict.value = Math.max(0, (entry.dict.value ?? 0) - cost);
+            }
+            logs.push(`${actor.name} spent ${cost} ${block.stackVar} stacks!`);
+          }
+          const targets = resolveTargets(block.scope, actor, target, allList);
+          for (const t of targets) {
+            t.skipTurns = (t.skipTurns ?? 0) + Math.max(1, block.turns);
+            logs.push(`⏭️ ${t.name} will skip ${block.turns} turn(s)!`);
+          }
+          break;
+        }
         case 'shield': {
           const targets = resolveTargets(block.scope, actor, target, allList);
           for (const t of targets) {

@@ -92,8 +92,18 @@ export interface ElifBranch {
 export type EffectBlock =
   | { id: string; type: 'damage'; min: number; max: number; formula?: string; scope: TargetScope }
   | { id: string; type: 'heal'; min: number; max: number; formula?: string; scope: TargetScope }
+  | { id: string; type: 'heal_sp'; min: number; max: number; formula?: string; scope: TargetScope }
   | { id: string; type: 'shield'; min: number; max: number; formula?: string; scope: TargetScope }
   | { id: string; type: 'buff'; stat: StatKey; amount: number; turns: number; scope: TargetScope }
+  | {
+      id: string;
+      type: 'skip_turn';
+      turns: number;
+      scope: TargetScope;
+      stackVar?: string;
+      stackScope?: 'local' | 'global';
+      stackCost?: number;
+    }
   | {
       id: string;
       type: 'var_mod';
@@ -337,6 +347,7 @@ export interface CombatantState {
   currentSp?: number;
   spRegen?: number;
   shield: number;
+  skipTurns?: number;
   ac: number;
   initiative: number;
   buffs: CombatantBuff[];
