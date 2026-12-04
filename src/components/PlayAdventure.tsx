@@ -1144,6 +1144,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     prevPos: { x: number; y: number },
     encDir: 'player_behind' | 'enemy_behind' | 'front'
   ) => {
+    if (inCombat || isVictory || isDefeat || combatants.length > 0 || rollOverlay || ambushPrompt) return;
     const rules = scenario.rules;
     if (!isAmbushable) {
       // Guardian: show Engage & Fight / I'm not ready (Step Back)
@@ -1398,9 +1399,23 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     return true;
   };
 
+  const isMapPaused =
+    inCombat ||
+    isVictory ||
+    isDefeat ||
+    combatants.length > 0 ||
+    Boolean(activeEvent || activeShop || ambushPrompt || rollOverlay || bagOpen);
+  const isMapPausedRef = useRef(isMapPaused);
+  useEffect(() => {
+    isMapPausedRef.current = isMapPaused;
+    if (!isMapPaused) {
+      encounterCooldownRef.current = performance.now() + 1200;
+    }
+  }, [isMapPaused]);
+
   // 60fps smooth 2D movement, enemy patrol/sight-cone/chase, and contact encounter loop
   useEffect(() => {
-    if (inCombat || activeEvent || activeShop || ambushPrompt || rollOverlay || bagOpen || isDefeat) return;
+    if (isMapPaused) return;
     const map = activeMap;
     if (!map) return;
 
@@ -1408,6 +1423,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     let lastTime = performance.now();
 
     const tick = (now: number) => {
+      if (isMapPausedRef.current) return;
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
 
@@ -1604,7 +1620,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inCombat, activeEvent, activeShop, ambushPrompt, rollOverlay, bagOpen, isDefeat, activeMap, defeatedPlacementIds]);
+  }, [isMapPaused, activeMap, defeatedPlacementIds]);
 
   // Keyboard held movement (WASD / Arrows) & [E] Interact
   useEffect(() => {
