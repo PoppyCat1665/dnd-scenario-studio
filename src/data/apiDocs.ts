@@ -359,4 +359,28 @@ export const API_DOCS: ApiEntry[] = [
       'Front Clash: Level-difference coin flip; Enemy from behind: immediate Enemy Advantage',
     ],
   },
+  {
+    id: 'play_sound_api',
+    name: 'Audio & Sounds API (play_sound)',
+    category: 'Combat & Actions',
+    signature: 'play_sound("soundId_or_name"[, volume])',
+    summary:
+      'Plays a built-in starter SFX (sfx_hit, sfx_magic, sfx_heal, sfx_coin, sfx_dice, sfx_chest, sfx_door, sfx_trap, sfx_victory, sfx_ambush) or any uploaded audio clip in your Media Pool.',
+    examples: [
+      'play_sound("sfx_magic")',
+      'play_sound("Dragon Roar", 0.8)',
+    ],
+  },
+  {
+    id: 'custom_ground_api',
+    name: 'Custom Ground Types & Media Pool',
+    category: 'Map & Grid',
+    signature: 'customTerrains[] + mediaPool[] (passable, passableCondition, speedMultiplier, damageOnTouch, onTouchBlocks)',
+    summary:
+      'Create unlimited custom ground tiles in Map Editor with uploaded or pixel-drawn textures from Media Pool, conditional passability (e.g. requires Fire Boots), movement speed multipliers, touch damage/cooldown, sound, and full onTouch scripts.',
+    examples: [
+      'Mud: speedMultiplier = 0.55, onTouchSoundId = "sfx_trap"',
+      'Sacred Spring: passable = true, touchCooldownSec = 2, onTouchBlocks = [heal(5, self), heal_mana(5, self)]',
+    ],
+  },
 ];

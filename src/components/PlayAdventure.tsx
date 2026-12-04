@@ -15,10 +15,13 @@ import {
   Sparkles,
   Swords,
   Trophy,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import type {
   AwardedItem,
   CombatantState,
+  CustomTerrainDef,
   LootItem,
   MapPlacement,
   Scenario,
@@ -29,11 +32,12 @@ import type {
   VariableDef,
   VariableState,
 } from '../types/scenario';
-import { executeEffectBlocks } from '../engine/scriptRunner';
+import { evaluateCondition, executeEffectBlocks } from '../engine/scriptRunner';
 import { summarizeOutcomeRange } from '../engine/scriptCodec';
 import { randomInt, rollDice, tossCoin } from '../engine/dice';
 import { evaluateFormula } from '../engine/formula';
 import { openChest } from '../engine/loot';
+import { audioEngine } from '../engine/audioEngine';
 
 interface PlayAdventureProps {
   scenario: Scenario;
@@ -309,8 +313,17 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   const joystickVecRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const [joystickKnob, setJoystickKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const lastTrapTileRef = useRef<string | null>(null);
+  const lastTerrainTouchRef = useRef<{ key: string; at: number } | null>(null);
   const enemyWanderRef = useRef<Record<string, { dx: number; dy: number; timer: number }>>({});
   const encounterCooldownRef = useRef<number>(0);
+  const [muted, setMuted] = useState(() => audioEngine.isMuted());
+
+  const playScriptSounds = (triggers?: Array<{ soundId: string; volume?: number }>) => {
+    if (!triggers || triggers.length === 0) return;
+    for (const s of triggers) {
+      audioEngine.playSound(s.soundId, scenario.mediaPool ?? [], s.volume ?? 1);
+    }
+  };
 
   useEffect(() => {
     liveEnemiesRef.current = liveEnemies;
@@ -527,7 +540,17 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   const isDefeat = livingHeroes.length === 0;
 
   useEffect(() => {
+    const bgmId = inCombat ? (scenario.rules?.battleBgmId ?? 'bgm_battle') : activeMap?.bgmId;
+    audioEngine.startBgm(bgmId, scenario.mediaPool ?? []);
+  }, [inCombat, activeMap?.bgmId, scenario.rules?.battleBgmId, scenario.mediaPool]);
+
+  useEffect(() => {
+    return () => audioEngine.stopBgm();
+  }, []);
+
+  useEffect(() => {
     if (isVictory && activeCombatPlacementId) {
+      audioEngine.playSound('sfx_victory', scenario.mediaPool ?? []);
       setDefeatedPlacementIds((prev) =>
         prev.includes(activeCombatPlacementId) ? prev : [...prev, activeCombatPlacementId]
       );
@@ -935,6 +958,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         : 'support');
 
     playSkillAnimation(activeActor.instanceId, target?.instanceId, atkType, () => {
+      audioEngine.playSound(atkType === 'magic' || atkType === 'support' ? 'sfx_magic' : 'sfx_hit', scenario.mediaPool ?? []);
       const withSpSpent = combatants.map((c) =>
         c.instanceId === activeActor.instanceId
           ? {
@@ -953,6 +977,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         globalVars,
         inventory
       );
+      playScriptSounds(res.soundTriggers);
       spawnPopupsFromDiff(combatants, res.updatedCombatants);
       if (res.goldDelta !== 0) onAwardLoot(res.goldDelta, []);
       const summary = res.logs[0] ?? 'Executed.';
@@ -1295,6 +1320,15 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     );
   };
 
+  const isCustomTerrainPassable = (ct: CustomTerrainDef): boolean => {
+    if (ct.passable) return true;
+    if (!ct.passableCondition) return false;
+    const dummyActor = livingHeroes[0] ?? heroes[0];
+    if (!dummyActor) return false;
+    const dummyLogs: string[] = [];
+    return evaluateCondition(ct.passableCondition, dummyActor, undefined, globalVars, inventory, dummyLogs, Math.random);
+  };
+
   const canStandAt = (px: number, py: number, map: NonNullable<typeof activeMap>, radius = 0.33): boolean => {
     const cx = px + 0.5;
     const cy = py + 0.5;
@@ -1307,11 +1341,54 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         if (tx < 0 || tx >= map.width || ty < 0 || ty >= map.height) return false;
         const tile = map.tiles[ty * map.width + tx];
         if (tile === 'wall' || tile === 'water') return false;
+        const ct = (scenario.customTerrains ?? []).find((c) => c.id === tile);
+        if (ct && !isCustomTerrainPassable(ct)) return false;
         const door = map.placements.find((p) => p.x === tx && p.y === ty && p.kind === 'door');
         if (door && !isDoorOpen(door)) return false;
       }
     }
     return true;
+  };
+
+  const triggerCustomTerrainTouch = (ct: CustomTerrainDef) => {
+    if (ct.onTouchSoundId) {
+      audioEngine.playSound(ct.onTouchSoundId, scenario.mediaPool ?? []);
+    }
+    if ((ct.damageOnTouch ?? 0) > 0) {
+      const dmg = ct.damageOnTouch ?? 0;
+      const hitFirst = (list: CombatantState[]) => {
+        let applied = false;
+        return list.map((c) => {
+          if (!applied && c.kind === 'character' && c.currentHp > 0) {
+            applied = true;
+            return { ...c, currentHp: Math.max(0, c.currentHp - dmg) };
+          }
+          return c;
+        });
+      };
+      setHeroes(hitFirst);
+      if (combatants.length > 0) setCombatants(hitFirst);
+      setBanner(`${ct.name} dealt ${dmg} damage!`);
+    }
+    if (ct.onTouchBlocks && ct.onTouchBlocks.length > 0) {
+      const actor = livingHeroes[0] ?? heroes[0];
+      if (actor) {
+        const res = executeEffectBlocks(
+          ct.onTouchBlocks,
+          actor.instanceId,
+          actor.instanceId,
+          heroes,
+          Math.random,
+          globalVars,
+          inventory
+        );
+        playScriptSounds(res.soundTriggers);
+        setHeroes(res.updatedCombatants);
+        setGlobalVars(res.updatedGlobalVars);
+        if (res.goldDelta !== 0) onAwardLoot(res.goldDelta, []);
+        if (res.logs.length > 0) setBanner(`${ct.name}: ${res.logs[0]}`);
+      }
+    }
   };
 
   const triggerTrapAtTile = (tx: number, ty: number) => {
@@ -1433,6 +1510,8 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       if (!(cx === x0 && cy === y0)) {
         const tile = map.tiles[cy * map.width + cx];
         if (tile === 'wall' || tile === 'water') return false;
+        const ct = (scenario.customTerrains ?? []).find((c) => c.id === tile);
+        if (ct?.blocksSight) return false;
         const door = map.placements.find((p) => p.x === cx && p.y === cy && p.kind === 'door');
         if (door && !isDoorOpen(door)) return false;
       }
@@ -1496,7 +1575,9 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       if (mag > 0.08) {
         const nxDir = vx / Math.max(1, mag);
         const nyDir = vy / Math.max(1, mag);
-        const speed = 4.8; // tiles per second
+        const curTile = map.tiles[Math.floor(py + 0.5) * map.width + Math.floor(px + 0.5)];
+        const curCt = (scenario.customTerrains ?? []).find((c) => c.id === curTile);
+        const speed = 4.8 * (curCt?.speedMultiplier ?? 1); // tiles per second
         const stepX = nxDir * speed * dt;
         const stepY = nyDir * speed * dt;
 
@@ -1517,7 +1598,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
           partyPosRef.current = { x: px, y: py };
           setPartyPos({ x: px, y: py });
 
-          // Trap entry check
+          // Trap & custom terrain touch checks
           const tileX = Math.floor(px + 0.5);
           const tileY = Math.floor(py + 0.5);
           const tileKey = `${tileX}_${tileY}`;
@@ -1525,10 +1606,27 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
           if (tile === 'trap') {
             if (lastTrapTileRef.current !== tileKey) {
               lastTrapTileRef.current = tileKey;
+              audioEngine.playSound('sfx_trap', scenario.mediaPool ?? []);
               triggerTrapAtTile(tileX, tileY);
             }
           } else {
             lastTrapTileRef.current = null;
+          }
+
+          const ct = (scenario.customTerrains ?? []).find((c) => c.id === tile);
+          if (ct && ((ct.damageOnTouch ?? 0) > 0 || (ct.onTouchBlocks?.length ?? 0) > 0 || ct.onTouchSoundId)) {
+            const cdMs = (ct.touchCooldownSec ?? 0) * 1000;
+            const prevTouch = lastTerrainTouchRef.current;
+            const shouldTrigger =
+              !prevTouch ||
+              prevTouch.key !== tileKey ||
+              (cdMs > 0 && now - prevTouch.at >= cdMs);
+            if (shouldTrigger) {
+              lastTerrainTouchRef.current = { key: tileKey, at: now };
+              triggerCustomTerrainTouch(ct);
+            }
+          } else {
+            lastTerrainTouchRef.current = null;
           }
         }
       }
@@ -1962,20 +2060,25 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
               return Array.from({ length: Math.max(0, maxVisX - minVisX + 1) }, (__, rx) => {
                 const x = minVisX + rx;
                 const tile = activeMap.tiles[y * activeMap.width + x] ?? 'grass';
-                const bg =
-                  tile === 'wall'
-                    ? 'linear-gradient(145deg, #1f2937, #0f172a)'
-                    : tile === 'water'
-                    ? 'linear-gradient(145deg, #1d4ed8, #1e3a8a)'
-                    : tile === 'lava'
-                    ? 'linear-gradient(145deg, #dc2626, #991b1b)'
-                    : tile === 'grass'
-                    ? '#1b4332'
-                    : tile === 'stone'
-                    ? '#2b3445'
-                    : tile === 'door'
-                    ? '#78350f'
-                    : '#3b2d54';
+                const ct = (scenario.customTerrains ?? []).find((c) => c.id === tile);
+                const tex = ct?.textureId ? (scenario.mediaPool ?? []).find((m) => m.id === ct.textureId) : undefined;
+                const bg = tex
+                  ? `url(${tex.dataUrl}) center/cover`
+                  : ct
+                  ? ct.color
+                  : tile === 'wall'
+                  ? 'linear-gradient(145deg, #1f2937, #0f172a)'
+                  : tile === 'water'
+                  ? 'linear-gradient(145deg, #1d4ed8, #1e3a8a)'
+                  : tile === 'lava'
+                  ? 'linear-gradient(145deg, #dc2626, #991b1b)'
+                  : tile === 'grass'
+                  ? '#1b4332'
+                  : tile === 'stone'
+                  ? '#2b3445'
+                  : tile === 'door'
+                  ? '#78350f'
+                  : '#3b2d54';
                 return (
                   <div
                     key={`${x}_${y}`}
@@ -1987,6 +2090,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                       width: TILE_PX,
                       height: TILE_PX,
                       background: bg,
+                      imageRendering: 'pixelated',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
@@ -2246,6 +2350,18 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                 title="Toggle Mobile Joystick & Interact Controls"
               >
                 <Gamepad2 size={13} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  const next = !muted;
+                  audioEngine.setMuted(next);
+                  setMuted(next);
+                }}
+                title={muted ? 'Unmute Audio' : 'Mute Audio'}
+              >
+                {muted ? <VolumeX size={13} color="var(--crimson)" /> : <Volume2 size={13} color="var(--emerald)" />}
               </button>
               {onExitToStudio && (
                 <button type="button" className="btn btn-sm" onClick={onExitToStudio} title="Exit to Studio">

@@ -8,6 +8,7 @@ import {
   FolderOpen,
   History,
   Map as MapIcon,
+  Music,
   Package,
   Play,
   RotateCcw,
@@ -33,11 +34,12 @@ import { WorldEditor } from './components/WorldEditor';
 import { EntityCreator } from './components/EntityCreator';
 import { ChestManager } from './components/ChestManager';
 import { EncounterRunner } from './components/EncounterRunner';
+import { MediaPoolManager } from './components/MediaPoolManager';
 
 const LIBRARY_KEY = 'dnd_scenario_studio_library_v1';
 const ACTIVE_KEY = 'dnd_scenario_studio_active_v1';
 
-type ActiveTab = 'play' | 'map' | 'variables' | 'encounter' | 'creator' | 'chests' | 'world';
+type ActiveTab = 'play' | 'map' | 'media' | 'variables' | 'encounter' | 'creator' | 'chests' | 'world';
 
 function createBlankScenario(): Scenario {
   const id = `scn_${Date.now().toString(36)}`;
@@ -479,6 +481,13 @@ export function App() {
             </button>
             <button
               type="button"
+              className={`tab-btn ${tab === 'media' ? 'active' : ''}`}
+              onClick={() => setTab('media')}
+            >
+              <Music size={15} /> Media &amp; Audio ({(scenario.mediaPool ?? []).length})
+            </button>
+            <button
+              type="button"
               className={`tab-btn ${tab === 'world' ? 'active' : ''}`}
               onClick={() => setTab('world')}
             >
@@ -518,7 +527,17 @@ export function App() {
               characters={scenario.characters}
               enemies={scenario.enemies}
               chests={scenario.chests}
+              customTerrains={scenario.customTerrains ?? []}
+              mediaPool={scenario.mediaPool ?? []}
               onChangeMaps={(maps) => setScenario((s) => ({ ...s, maps }))}
+              onChangeCustomTerrains={(customTerrains) => setScenario((s) => ({ ...s, customTerrains }))}
+            />
+          )}
+
+          {tab === 'media' && (
+            <MediaPoolManager
+              mediaPool={scenario.mediaPool ?? []}
+              onChange={(mediaPool) => setScenario((s) => ({ ...s, mediaPool }))}
             />
           )}
 

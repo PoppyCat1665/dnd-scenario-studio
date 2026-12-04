@@ -238,6 +238,9 @@ export function blocksToScript(blocks: EffectBlock[], indent = 0): string {
           lines.push(blocksToScript(b.onTails, indent + 2));
         }
         break;
+      case 'play_sound':
+        lines.push(`${pad}play_sound("${b.soundId.replace(/"/g, '\\"')}")`);
+        break;
       case 'log':
         lines.push(`${pad}log("${b.message.replace(/"/g, '\\"')}")`);
         break;
@@ -637,6 +640,18 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
         type: 'revive',
         hp: Math.max(1, Number(m[1])),
         scope,
+      });
+      continue;
+    }
+
+    // play_sound("id")
+    m = trimmed.match(/^play_sound\(\s*["'](.*?)["'](?:\s*,\s*([0-9.]+))?\s*\)$/i);
+    if (m) {
+      top.blocks.push({
+        id: nextBlockId('snd'),
+        type: 'play_sound',
+        soundId: m[1].replace(/\\"/g, '"'),
+        ...(m[2] ? { volume: Number(m[2]) } : {}),
       });
       continue;
     }

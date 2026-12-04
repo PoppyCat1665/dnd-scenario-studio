@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.8.0-dev7';
+export const APP_VERSION = 'v2.8.0-dev8';
 
 export interface ChangelogEntry {
   version: string;
@@ -9,6 +9,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.8.0-dev8',
+    date: '2026-12-04',
+    type: 'mini',
+    title: 'Custom Ground Types, Pixel Texture Painter, Media Pool & Audio Engine',
+    highlights: [
+      'Added **Custom Ground Creator** in Map Editor: create unlimited ground types with `passable`, `passableCondition` (e.g. item required), `blocksSight`, `speedMultiplier`, `damageOnTouch`, `touchCooldownSec`, `onTouchSoundId`, and full `onTouch` EffectBuilder scripts.',
+      'Added **Media & Audio Pool** tab with a built-in **16×16 / 32×32 Pixel Art Texture Painter** (brush, fill bucket, eraser, palette) and Image/Audio file upload.',
+      'Added **Web Audio Starter Sounds & Music** (`sfx_hit`, `sfx_magic`, `sfx_heal`, `sfx_coin`, `sfx_dice`, `sfx_chest`, `sfx_door`, `sfx_trap`, `sfx_victory`, `sfx_ambush`, `bgm_dungeon`, `bgm_battle`, `bgm_town`), Map & Battle BGM selectors, `play_sound()` Script Block, and a HUD Mute toggle.',
+    ],
+  },
   {
     version: 'v2.8.0-dev7',
     date: '2026-12-04',

@@ -16,6 +16,7 @@ export interface ScriptExecutionResult {
   updatedInventory: AwardedItem[];
   goldDelta: number;
   logs: string[];
+  soundTriggers?: Array<{ soundId: string; volume?: number }>;
 }
 
 function getVarEntry(
@@ -69,7 +70,7 @@ function resolveTargets(
   }
 }
 
-function evaluateCondition(
+export function evaluateCondition(
   cond: ConditionExpr,
   actor: CombatantState,
   primaryTarget: CombatantState | undefined,
@@ -157,6 +158,7 @@ export function executeEffectBlocks(
   let inventory: AwardedItem[] = initialInventory.map((e) => ({ ...e }));
   let goldDelta = 0;
   const logs: string[] = [];
+  const soundTriggers: Array<{ soundId: string; volume?: number }> = [];
 
   const getActor = () => stateMap.get(actorInstanceId)!;
   const getTarget = () => (primaryTargetId ? stateMap.get(primaryTargetId) : undefined);
@@ -437,6 +439,11 @@ export function executeEffectBlocks(
           }
           break;
         }
+        case 'play_sound': {
+          soundTriggers.push({ soundId: block.soundId, volume: block.volume });
+          logs.push(`🔊 Played sound: ${block.soundId}`);
+          break;
+        }
         case 'log': {
           logs.push(block.message);
           break;
@@ -478,5 +485,6 @@ export function executeEffectBlocks(
     updatedInventory: inventory,
     goldDelta,
     logs,
+    soundTriggers,
   };
 }

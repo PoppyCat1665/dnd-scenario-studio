@@ -1,14 +1,16 @@
 import React, { useState } from 'react';
-import { Compass, DoorOpen, Eraser, GitBranch, Lock, Map as MapIcon, MessageSquareWarning, Package, Plus, Shield, ShoppingBag, Skull, Swords, Trash2 } from 'lucide-react';
+import { Compass, DoorOpen, Eraser, GitBranch, Lock, Map as MapIcon, MessageSquareWarning, Music, Package, Plus, Shield, ShoppingBag, Skull, Swords, Trash2 } from 'lucide-react';
 import type {
   Character,
   Chest,
   CompareOp,
+  CustomTerrainDef,
   DoorCondition,
   Enemy,
   ItemRarity,
   ItemType,
   MapPlacement,
+  MediaAsset,
   ScenarioMap,
   SceneChoice,
   ShopItem,
@@ -16,13 +18,17 @@ import type {
 } from '../types/scenario';
 import { EffectBuilder } from './EffectBuilder';
 import { WorldPortalGraphModal } from './WorldPortalGraphModal';
+import { STARTER_SOUNDS } from '../engine/audioEngine';
 
 interface MapEditorProps {
   maps: ScenarioMap[];
   characters: Character[];
   enemies: Enemy[];
   chests: Chest[];
+  customTerrains?: CustomTerrainDef[];
+  mediaPool?: MediaAsset[];
   onChangeMaps: (maps: ScenarioMap[]) => void;
+  onChangeCustomTerrains?: (terrains: CustomTerrainDef[]) => void;
 }
 
 const TERRAIN_META: { type: TerrainType; label: string; color: string }[] = [
@@ -35,9 +41,9 @@ const TERRAIN_META: { type: TerrainType; label: string; color: string }[] = [
   { type: 'trap', label: 'Trap', color: '#7e22ce' },
 ];
 
-export const TERRAIN_COLORS: Record<TerrainType, string> = Object.fromEntries(
+export const TERRAIN_COLORS: Record<string, string> = Object.fromEntries(
   TERRAIN_META.map((t) => [t.type, t.color])
-) as Record<TerrainType, string>;
+) as Record<string, string>;
 
 type BrushMode =
   | { kind: 'terrain'; terrain: TerrainType }
@@ -56,13 +62,17 @@ export const MapEditor: React.FC<MapEditorProps> = ({
   characters,
   enemies,
   chests,
+  customTerrains = [],
+  mediaPool = [],
   onChangeMaps,
+  onChangeCustomTerrains,
 }) => {
   const [selectedMapId, setSelectedMapId] = useState<string>(maps[0]?.id ?? '');
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [selectedPortalId, setSelectedPortalId] = useState<string | null>(null);
   const [selectedEnemyId, setSelectedEnemyId] = useState<string | null>(null);
   const [selectedDoorId, setSelectedDoorId] = useState<string | null>(null);
+  const [selectedCustomTerrainId, setSelectedCustomTerrainId] = useState<string | null>(null);
   const [selectedShopId, setSelectedShopId] = useState<string | null>(null);
   const [selectedSpawnId, setSelectedSpawnId] = useState<string | null>(null);
   const [scriptShopItemId, setScriptShopItemId] = useState<string | null>(null);
@@ -294,6 +304,22 @@ export const MapEditor: React.FC<MapEditorProps> = ({
               style={{ width: 80 }}
             />
           </label>
+          <label style={{ fontSize: '0.78rem', color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <Music size={13} color="var(--purple)" /> BGM:
+            <select
+              value={map.bgmId ?? ''}
+              onChange={(e) => updateCurrentMap({ ...map, bgmId: e.target.value || undefined })}
+              style={{ fontSize: '0.76rem' }}
+            >
+              <option value="">None</option>
+              {STARTER_SOUNDS.filter((s) => s.kind === 'bgm').map((s) => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+              {mediaPool.filter((m) => m.kind === 'audio').map((m) => (
+                <option key={m.id} value={m.id}>{m.name} (Uploaded)</option>
+              ))}
+            </select>
+          </label>
         </div>
         <div style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
           Tile Grid Editor (Play Mode renders seamlessly without grid lines).
@@ -326,6 +352,68 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                 </button>
               );
             })}
+            {customTerrains.map((ct) => {
+              const active = brush.kind === 'terrain' && brush.terrain === ct.id;
+              const tex = ct.textureId ? mediaPool.find((m) => m.id === ct.textureId) : undefined;
+              return (
+                <div key={ct.id} style={{ display: 'flex', gap: 4 }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${active ? 'btn-primary' : ''}`}
+                    style={{ flex: 1, justifyContent: 'flex-start' }}
+                    onClick={() => {
+                      setBrush({ kind: 'terrain', terrain: ct.id });
+                      setSelectedCustomTerrainId(ct.id);
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 12,
+                        height: 12,
+                        borderRadius: 2,
+                        background: tex ? `url(${tex.dataUrl}) center/cover` : ct.color,
+                        imageRendering: 'pixelated',
+                        border: '1px solid rgba(255,255,255,0.4)',
+                      }}
+                    />
+                    {ct.name}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setSelectedCustomTerrainId(ct.id)}
+                    title="Edit Ground Properties & Script"
+                  >
+                    ⚙
+                  </button>
+                </div>
+              );
+            })}
+            {onChangeCustomTerrains && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  const id = `ct_${Date.now().toString(36)}`;
+                  const next: CustomTerrainDef = {
+                    id,
+                    name: `Ground ${customTerrains.length + 1}`,
+                    color: '#4d7c0f',
+                    passable: true,
+                    blocksSight: false,
+                    speedMultiplier: 1,
+                    damageOnTouch: 0,
+                    touchCooldownSec: 0,
+                    onTouchBlocks: [],
+                  };
+                  onChangeCustomTerrains([...customTerrains, next]);
+                  setSelectedCustomTerrainId(id);
+                  setBrush({ kind: 'terrain', terrain: id });
+                }}
+              >
+                <Plus size={12} /> New Ground
+              </button>
+            )}
           </div>
 
           <strong style={{ fontSize: '0.85rem', marginTop: 4 }}>Place Tokens</strong>
@@ -539,7 +627,13 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                   style={{
                     width: tilePx,
                     height: tilePx,
-                    background: TERRAIN_COLORS[tile],
+                    background: (() => {
+                      const ct = customTerrains.find((c) => c.id === tile);
+                      const tex = ct?.textureId ? mediaPool.find((m) => m.id === ct.textureId) : undefined;
+                      if (tex) return `url(${tex.dataUrl}) center/cover`;
+                      return ct?.color ?? TERRAIN_COLORS[tile] ?? '#334155';
+                    })(),
+                    imageRendering: 'pixelated',
                     border: '1px solid rgba(255,255,255,0.12)',
                     borderRadius: tilePx >= 24 ? 4 : 2,
                     display: 'flex',
@@ -597,6 +691,157 @@ export const MapEditor: React.FC<MapEditorProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Custom Ground Type Editor */}
+      {(() => {
+        const ct = customTerrains.find((c) => c.id === selectedCustomTerrainId);
+        if (!ct || !onChangeCustomTerrains) return null;
+        const updateCt = (next: CustomTerrainDef) =>
+          onChangeCustomTerrains(customTerrains.map((c) => (c.id === ct.id ? next : c)));
+        const textures = mediaPool.filter((m) => m.kind === 'texture');
+        const audios = mediaPool.filter((m) => m.kind === 'audio');
+        return (
+          <div className="card" style={{ borderColor: 'var(--emerald)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <strong style={{ color: 'var(--emerald)' }}>Custom Ground: {ct.name}</strong>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  onClick={() => {
+                    onChangeCustomTerrains(customTerrains.filter((c) => c.id !== ct.id));
+                    setSelectedCustomTerrainId(null);
+                  }}
+                >
+                  <Trash2 size={12} /> Delete
+                </button>
+                <button type="button" className="btn btn-sm" onClick={() => setSelectedCustomTerrainId(null)}>
+                  Close
+                </button>
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, marginBottom: 10 }}>
+              <div>
+                <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Ground Name</label>
+                <input style={{ width: '100%' }} value={ct.name} onChange={(e) => updateCt({ ...ct, name: e.target.value })} />
+              </div>
+              <div>
+                <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Fallback Color</label>
+                <input
+                  type="color"
+                  style={{ width: '100%', height: 32, padding: 2 }}
+                  value={ct.color}
+                  onChange={(e) => updateCt({ ...ct, color: e.target.value })}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Texture (from Media Pool)</label>
+                <select
+                  style={{ width: '100%' }}
+                  value={ct.textureId ?? ''}
+                  onChange={(e) => updateCt({ ...ct, textureId: e.target.value || undefined })}
+                >
+                  <option value="">Solid Color (No Texture)</option>
+                  {textures.map((t) => (
+                    <option key={t.id} value={t.id}>{t.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Speed Multiplier (1.0 = normal)</label>
+                <input
+                  type="number"
+                  step={0.1}
+                  min={0.2}
+                  max={3}
+                  style={{ width: '100%' }}
+                  value={ct.speedMultiplier ?? 1}
+                  onChange={(e) => updateCt({ ...ct, speedMultiplier: Math.max(0.2, Number(e.target.value) || 1) })}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Damage on Touch</label>
+                <input
+                  type="number"
+                  min={0}
+                  style={{ width: '100%' }}
+                  value={ct.damageOnTouch ?? 0}
+                  onChange={(e) => updateCt({ ...ct, damageOnTouch: Math.max(0, Number(e.target.value) || 0) })}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Repeat Cooldown (sec, 0=entry only)</label>
+                <input
+                  type="number"
+                  step={0.5}
+                  min={0}
+                  style={{ width: '100%' }}
+                  value={ct.touchCooldownSec ?? 0}
+                  onChange={(e) => updateCt({ ...ct, touchCooldownSec: Math.max(0, Number(e.target.value) || 0) })}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>On Touch Sound</label>
+                <select
+                  style={{ width: '100%' }}
+                  value={ct.onTouchSoundId ?? ''}
+                  onChange={(e) => updateCt({ ...ct, onTouchSoundId: e.target.value || undefined })}
+                >
+                  <option value="">None</option>
+                  {STARTER_SOUNDS.filter((s) => s.kind === 'sfx').map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                  {audios.map((a) => (
+                    <option key={a.id} value={a.id}>{a.name} (Uploaded)</option>
+                  ))}
+                </select>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 6 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={ct.passable}
+                    onChange={(e) => updateCt({ ...ct, passable: e.target.checked })}
+                  />
+                  <span>Passable</span>
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(ct.blocksSight)}
+                    onChange={(e) => updateCt({ ...ct, blocksSight: e.target.checked })}
+                  />
+                  <span>Blocks Enemy Sight</span>
+                </label>
+              </div>
+            </div>
+            {!ct.passable && (
+              <div style={{ marginBottom: 10, padding: 8, borderRadius: 8, background: 'var(--surface-2)', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>Passable If Holding Item (optional):</span>
+                <input
+                  type="text"
+                  placeholder="e.g. Fire Boots"
+                  value={ct.passableCondition?.kind === 'has_item' ? ct.passableCondition.itemName : ''}
+                  onChange={(e) =>
+                    updateCt({
+                      ...ct,
+                      passableCondition: e.target.value.trim()
+                        ? { kind: 'has_item', itemName: e.target.value, minQty: 1 }
+                        : undefined,
+                    })
+                  }
+                />
+              </div>
+            )}
+            <EffectBuilder
+              title="On Touch Script (runs when player steps on this ground)"
+              blocks={ct.onTouchBlocks ?? []}
+              onChange={(onTouchBlocks) => updateCt({ ...ct, onTouchBlocks })}
+              advancedMode={true}
+            />
+          </div>
+        );
+      })()}
 
       {/* Selected Enemy Node Editor (Multi-Enemy + Ambushable) */}
       {(() => {

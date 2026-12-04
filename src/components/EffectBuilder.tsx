@@ -182,6 +182,7 @@ const BASE_PY_SUGGESTIONS: AutocompleteItem[] = [
   { label: 'deal_var("local"|"global", "var", "key", scope)', insert: 'deal_var()', detail: 'Deal damage equal to variable/dict key', cursorBack: 1 },
   { label: 'flip_coins(n, "chance"):', insert: 'flip_coins(2, "50 + Sanity * 2"):\n  if_heads:\n    dmg(5..8, target)\n  if_tails:\n    log("Tails!")', detail: 'Weighted multi-coin flip' },
   { label: 'for _ in range(2):', insert: 'for _ in range(2):\n  ', detail: 'Repeat N times' },
+  { label: 'play_sound("sfx_hit")', insert: 'play_sound("sfx_hit")', detail: 'Play starter SFX or Media Pool audio', cursorBack: 2 },
   { label: 'log("...")', insert: 'log("")', detail: 'Log narrative message', cursorBack: 2 },
   ...SCOPE_SUGGESTIONS,
   { label: 'actor.hp', insert: 'actor.hp', detail: 'Actor current HP' },
@@ -243,6 +244,8 @@ function makeDefaultBlock(type: EffectBlock['type']): EffectBlock {
         onHeads: [{ id: nextBlockId('dmg'), type: 'damage', min: 8, max: 12, scope: 'target' }],
         onTails: [{ id: nextBlockId('log'), type: 'log', message: 'Tails!' }],
       };
+    case 'play_sound':
+      return { id: nextBlockId('snd'), type: 'play_sound', soundId: 'sfx_hit', volume: 1 };
     case 'log':
       return { id: nextBlockId('log'), type: 'log', message: 'Special effect triggered!' };
     case 'dict_mod':
@@ -447,6 +450,33 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                     <option value="all_allies">all allies</option>
                     <option value="all_enemies">all enemies</option>
                   </select>
+                </>
+              )}
+
+              {block.type === 'play_sound' && (
+                <>
+                  <select
+                    value={block.soundId}
+                    onChange={(e) => updateAt(idx, { ...block, soundId: e.target.value })}
+                  >
+                    <option value="sfx_hit">Sword Hit (Starter)</option>
+                    <option value="sfx_magic">Magic Cast (Starter)</option>
+                    <option value="sfx_heal">Heal Chime (Starter)</option>
+                    <option value="sfx_coin">Coin Flip (Starter)</option>
+                    <option value="sfx_dice">Dice Roll (Starter)</option>
+                    <option value="sfx_chest">Chest Open (Starter)</option>
+                    <option value="sfx_door">Door Unlock (Starter)</option>
+                    <option value="sfx_trap">Trap / Hurt (Starter)</option>
+                    <option value="sfx_victory">Victory Fanfare (Starter)</option>
+                    <option value="sfx_ambush">Ambush Alert (Starter)</option>
+                  </select>
+                  <input
+                    type="text"
+                    style={{ width: 140 }}
+                    value={block.soundId}
+                    onChange={(e) => updateAt(idx, { ...block, soundId: e.target.value })}
+                    placeholder="or Media Pool sound name/ID"
+                  />
                 </>
               )}
 
@@ -899,6 +929,7 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
               'var_damage',
               'if',
               'repeat',
+              'play_sound',
               'log',
             ] as EffectBlock['type'][]
           ).map((t) => (

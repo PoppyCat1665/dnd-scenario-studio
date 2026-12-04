@@ -2,7 +2,31 @@ export type TargetScope = 'target' | 'self' | 'all_enemies' | 'all_allies';
 
 export type StatKey = 'ac' | 'atk';
 
-export type TerrainType = 'grass' | 'stone' | 'wall' | 'water' | 'lava' | 'door' | 'trap';
+export type TerrainType = 'grass' | 'stone' | 'wall' | 'water' | 'lava' | 'door' | 'trap' | (string & {});
+
+export interface MediaAsset {
+  id: string;
+  name: string;
+  kind: 'texture' | 'audio';
+  mimeType: string;
+  dataUrl: string;
+  createdAt: string;
+}
+
+export interface CustomTerrainDef {
+  id: string;
+  name: string;
+  color: string;
+  textureId?: string;
+  passable: boolean;
+  passableCondition?: ConditionExpr;
+  blocksSight?: boolean;
+  speedMultiplier?: number;
+  damageOnTouch?: number;
+  touchCooldownSec?: number;
+  onTouchSoundId?: string;
+  onTouchBlocks?: EffectBlock[];
+}
 
 export type DoorCondition =
   | { kind: 'has_item'; itemName: string; minQty?: number; consumeKey?: boolean }
@@ -44,6 +68,7 @@ export interface ScenarioMap {
   name: string;
   width: number;
   height: number;
+  bgmId?: string;
   tiles: TerrainType[];
   placements: MapPlacement[];
 }
@@ -174,6 +199,7 @@ export type EffectBlock =
       elifBranches?: ElifBranch[];
       elseBlocks: EffectBlock[];
     }
+  | { id: string; type: 'play_sound'; soundId: string; volume?: number }
   | { id: string; type: 'log'; message: string };
 
 export type SkillAttackType = 'melee' | 'ranged' | 'magic' | 'support';
@@ -312,6 +338,7 @@ export interface ScenarioRules {
   backstabSuccessMin?: number; // default 12 (on d20 -> Hero Ambush)
   backstabFumbleMax?: number; // default 1 (on d20 -> Enemy Advantage)
   backstabCoinHeadsPct?: number; // default 85 (when backstabCheckMode === 'coin')
+  battleBgmId?: string;
 }
 
 export interface Scenario {
@@ -323,6 +350,8 @@ export interface Scenario {
   scenes?: SceneNode[];
   map?: ScenarioMap;
   maps?: ScenarioMap[];
+  customTerrains?: CustomTerrainDef[];
+  mediaPool?: MediaAsset[];
   variables?: VariableDef[];
   rules?: ScenarioRules;
   globalTurnStart?: EffectBlock[];
