@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.8.0-dev2';
+export const APP_VERSION = 'v2.8.0-dev3';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,7 +10,7 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: 'v2.8.0-dev2',
+    version: 'v2.8.0-dev3',
     date: '2026-12-04',
     type: 'mini',
     title: '2D Continuous Movement, [E] Interactables, Mobile Joystick & d20 Backstab',

@@ -1379,7 +1379,8 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     const sy = y0 < y1 ? 1 : -1;
     let err = dx - dy;
 
-    while (cx !== x1 || cy !== y1) {
+    let steps = 0;
+    while ((cx !== x1 || cy !== y1) && steps++ < 100) {
       if (!(cx === x0 && cy === y0)) {
         const tile = map.tiles[cy * map.width + cx];
         if (tile === 'wall' || tile === 'water') return false;
@@ -1403,12 +1404,15 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     inCombat ||
     isDefeat ||
     Boolean(activeEvent || activeShop || ambushPrompt || rollOverlay || bagOpen);
-  const isMapPausedRef = useRef(isMapPaused);
+  const resolveEncounterRef = useRef(resolveDirectionalEncounter);
   useEffect(() => {
-    isMapPausedRef.current = isMapPaused;
-    if (!isMapPaused) {
-      encounterCooldownRef.current = performance.now() + 1200;
+    resolveEncounterRef.current = resolveDirectionalEncounter;
+  });
+  useEffect(() => {
+    if (isMapPaused) {
       keysHeldRef.current = {};
+    } else {
+      encounterCooldownRef.current = performance.now() + 1200;
     }
   }, [isMapPaused]);
 
@@ -1422,7 +1426,6 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     let lastTime = performance.now();
 
     const tick = (now: number) => {
-      if (isMapPausedRef.current) return;
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
 
@@ -1593,7 +1596,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         const backY = foe.y + ((py - foe.y) / awayLen) * 0.98;
         const prevSafe = canStandAt(backX, backY, map) ? { x: backX, y: backY } : { x: px, y: py };
 
-        resolveDirectionalEncounter(
+        resolveEncounterRef.current(
           {
             id: foe.id,
             kind: 'enemy',
@@ -1610,7 +1613,6 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
           prevSafe,
           encDir
         );
-        return; // pause rAF until encounter resolves
       }
 
       rafId = requestAnimationFrame(tick);
