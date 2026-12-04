@@ -6,6 +6,7 @@ export interface ChangelogEntry {
   type: 'major' | 'mini' | 'fix';
   title: string;
   highlights: string[];
+  downloadZip?: string;
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
@@ -14,6 +15,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     date: '2026-12-04',
     type: 'mini',
     title: 'Custom Ground Types, Pixel Texture Painter, Media Pool & Audio Engine',
+    downloadZip: './downloads/dnd-scenario-studio-v2.8.0-dev8.zip',
     highlights: [
       'Added **Custom Ground Creator** in Map Editor: create unlimited ground types with `passable`, `passableCondition` (e.g. item required), `blocksSight`, `speedMultiplier`, `damageOnTouch`, `touchCooldownSec`, `onTouchSoundId`, and full `onTouch` EffectBuilder scripts.',
       'Added **Media & Audio Pool** tab with a built-in **16×16 / 32×32 Pixel Art Texture Painter** (brush, fill bucket, eraser, palette) and Image/Audio file upload.',

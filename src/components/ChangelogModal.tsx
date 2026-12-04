@@ -1,5 +1,5 @@
 import React from 'react';
-import { History, X } from 'lucide-react';
+import { Download, History, X } from 'lucide-react';
 import { APP_VERSION, CHANGELOG } from '../data/changelog';
 
 interface ChangelogModalProps {
@@ -44,7 +44,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {CHANGELOG.map((entry) => (
             <div key={entry.version} className="card" style={{ background: 'var(--surface-2)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8, flexWrap: 'wrap' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span
                     className={`badge ${
@@ -59,7 +59,19 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ onClose }) => {
                   </span>
                   <strong>{entry.title}</strong>
                 </div>
-                <span style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>{entry.date}</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {entry.downloadZip && (
+                    <a
+                      href={entry.downloadZip}
+                      download
+                      className="btn btn-sm btn-primary"
+                      style={{ textDecoration: 'none' }}
+                    >
+                      <Download size={12} /> Project ZIP
+                    </a>
+                  )}
+                  <span style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>{entry.date}</span>
+                </div>
               </div>
               <ul style={{ margin: 0, paddingLeft: 18, fontSize: '0.83rem', color: '#d0d7de' }}>
                 {entry.highlights.map((h, i) => (
