@@ -276,8 +276,12 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     typeof window !== 'undefined' &&
     (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window)
   );
-  const [statsCollapsed, setStatsCollapsed] = useState(false);
-  const [notifCollapsed, setNotifCollapsed] = useState(false);
+  const [statsCollapsed, setStatsCollapsed] = useState(() =>
+    typeof window !== 'undefined' ? window.innerHeight <= 520 : false
+  );
+  const [notifCollapsed, setNotifCollapsed] = useState(() =>
+    typeof window !== 'undefined' ? window.innerHeight <= 520 : false
+  );
   const [hoveredCombatantId, setHoveredCombatantId] = useState<string | null>(null);
   const [battleAnim, setBattleAnim] = useState<{
     attackerId: string;
@@ -2551,7 +2555,8 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   }, []);
 
   // Map camera math (fixed 52px tile size, smoothly centered on partyPos)
-  const TILE_PX = 52;
+  const isCompactMobile = viewportSize.h <= 520;
+  const TILE_PX = isCompactMobile ? 38 : 52;
   const mapPixelW = (activeMap?.width ?? 10) * TILE_PX;
   const mapPixelH = (activeMap?.height ?? 8) * TILE_PX;
   const camX =
@@ -2879,13 +2884,13 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
           <div
             style={{
               position: 'absolute',
-              top: 12,
-              left: 12,
+              top: isCompactMobile ? 6 : 12,
+              left: isCompactMobile ? 6 : 12,
               zIndex: 20,
               display: 'flex',
               flexDirection: 'column',
-              gap: 8,
-              maxWidth: 'min(330px, calc(100vw - 24px))',
+              gap: isCompactMobile ? 4 : 8,
+              maxWidth: isCompactMobile ? 'calc(100vw - 220px)' : 'min(330px, calc(100vw - 24px))',
             }}
           >
             <div
@@ -2893,22 +2898,30 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                 display: 'flex',
                 alignItems: 'center',
                 flexWrap: 'wrap',
-                gap: 6,
-                padding: '7px 10px',
-                borderRadius: 10,
+                gap: isCompactMobile ? 4 : 6,
+                padding: isCompactMobile ? '4px 7px' : '7px 10px',
+                borderRadius: isCompactMobile ? 8 : 10,
                 background: 'rgba(13, 17, 23, 0.85)',
                 backdropFilter: 'blur(8px)',
                 border: '1px solid var(--border)',
                 boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
               }}
             >
-              <Compass size={15} color="var(--gold)" />
-              <strong style={{ fontSize: '0.9rem', color: '#f8fafc' }}>{activeMap.name}</strong>
+              <Compass size={isCompactMobile ? 13 : 15} color="var(--gold)" />
+              {(!isCompactMobile || maps.length <= 1) && (
+                <strong style={{ fontSize: isCompactMobile ? '0.76rem' : '0.9rem', color: '#f8fafc' }}>
+                  {activeMap.name}
+                </strong>
+              )}
               {maps.length > 1 && (
                 <select
                   value={activeMap.id}
                   onChange={(e) => switchMapArea(e.target.value)}
-                  style={{ fontSize: '0.74rem', padding: '2px 5px' }}
+                  style={{
+                    fontSize: isCompactMobile ? '0.7rem' : '0.74rem',
+                    padding: '2px 5px',
+                    maxWidth: isCompactMobile ? 145 : undefined,
+                  }}
                 >
                   {maps.map((m) => (
                     <option key={m.id} value={m.id}>
@@ -3107,51 +3120,54 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
           <div
             style={{
               position: 'absolute',
-              top: 12,
-              right: 12,
+              top: isCompactMobile ? 6 : 12,
+              right: isCompactMobile ? 6 : 12,
               zIndex: 20,
-              width: 'min(320px, calc(100vw - 24px))',
+              width: isCompactMobile ? 'auto' : 'min(320px, calc(100vw - 24px))',
+              maxWidth: isCompactMobile ? 'min(260px, 46vw)' : undefined,
               display: 'flex',
               flexDirection: 'column',
-              gap: 8,
+              gap: isCompactMobile ? 4 : 8,
             }}
           >
             <div
               style={{
-                padding: '8px 10px',
-                borderRadius: 10,
+                padding: isCompactMobile ? '4px 8px' : '8px 10px',
+                borderRadius: isCompactMobile ? 8 : 10,
                 background: 'rgba(24, 18, 38, 0.88)',
                 backdropFilter: 'blur(8px)',
                 border: '1px solid rgba(168, 85, 247, 0.55)',
                 boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 5,
+                gap: isCompactMobile ? 3 : 5,
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                 <span
                   onClick={() => setNotifCollapsed((v) => !v)}
-                  style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.78rem', fontWeight: 700, color: '#e9d5ff', cursor: 'pointer' }}
+                  style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: isCompactMobile ? '0.72rem' : '0.78rem', fontWeight: 700, color: '#e9d5ff', cursor: 'pointer' }}
                 >
-                  <Bell size={13} /> Log
-                  {notifCollapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+                  <Bell size={12} /> Log
+                  {notifCollapsed ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
                 </span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span className="badge badge-gold"><Coins size={12} /> {partyGold}g</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <span className="badge badge-gold" style={{ fontSize: isCompactMobile ? '0.68rem' : undefined }}>
+                    <Coins size={11} /> {partyGold}g
+                  </span>
                   <button
                     type="button"
                     className={`btn btn-sm ${bagOpen ? 'btn-primary' : ''}`}
                     onClick={() => setBagOpen((v) => !v)}
                   >
-                    <Briefcase size={12} /> Bag ({inventory.reduce((acc, i) => acc + i.quantity, 0)})
+                    <Briefcase size={11} /> Bag ({inventory.reduce((acc, i) => acc + i.quantity, 0)})
                   </button>
                 </div>
               </div>
               {!notifCollapsed && (
                 <>
-                  <div style={{ fontSize: '0.76rem', color: '#f3e8ff' }}>
-                    {banner ?? 'Move with WASD / Arrows • Press [E] near chests, doors & portals.'}
+                  <div style={{ fontSize: isCompactMobile ? '0.68rem' : '0.76rem', color: '#f3e8ff' }}>
+                    {banner ?? (showTouchControls ? 'Use Joystick to move • Tap Interact near objects.' : 'Move with WASD / Arrows • Press [E] near chests, doors & portals.')}
                   </div>
                   {logs.slice(0, 2).map((entry) => (
                     <div
@@ -3351,11 +3367,11 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                 }}
                 style={{
                   position: 'absolute',
-                  bottom: 22,
-                  left: 22,
+                  bottom: isCompactMobile ? 12 : 22,
+                  left: isCompactMobile ? 12 : 22,
                   zIndex: 25,
-                  width: 118,
-                  height: 118,
+                  width: isCompactMobile ? 92 : 118,
+                  height: isCompactMobile ? 92 : 118,
                   borderRadius: '50%',
                   background: 'rgba(13, 17, 23, 0.55)',
                   backdropFilter: 'blur(6px)',
@@ -3369,8 +3385,8 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
               >
                 <div
                   style={{
-                    width: 46,
-                    height: 46,
+                    width: isCompactMobile ? 36 : 46,
+                    height: isCompactMobile ? 36 : 46,
                     borderRadius: '50%',
                     background: 'radial-gradient(circle, rgba(56, 189, 248, 0.9), rgba(2, 132, 199, 0.85))',
                     border: '2px solid #e0f2fe',
@@ -3389,11 +3405,11 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                 }}
                 style={{
                   position: 'absolute',
-                  bottom: 32,
-                  right: 26,
+                  bottom: isCompactMobile ? 16 : 32,
+                  right: isCompactMobile ? 14 : 26,
                   zIndex: 25,
-                  width: 82,
-                  height: 82,
+                  width: isCompactMobile ? 66 : 82,
+                  height: isCompactMobile ? 66 : 82,
                   borderRadius: '50%',
                   background: nearbyInteractable
                     ? 'radial-gradient(circle, #facc15, #ca8a04)'
@@ -3407,14 +3423,14 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                   flexDirection: 'column',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  gap: 3,
-                  fontSize: '0.68rem',
+                  gap: 2,
+                  fontSize: isCompactMobile ? '0.62rem' : '0.68rem',
                   fontWeight: 800,
                   cursor: nearbyInteractable ? 'pointer' : 'default',
                   touchAction: 'manipulation',
                 }}
               >
-                <Hand size={22} />
+                <Hand size={isCompactMobile ? 18 : 22} />
                 <span>{nearbyInteractable ? nearbyInteractable.actionLabel.split(' ')[0] : 'Interact'}</span>
               </button>
             </>
@@ -3438,18 +3454,34 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
             display: 'flex',
             flexDirection: 'column',
             justifyContent: 'space-between',
-            padding: 20,
+            padding: isCompactMobile ? '6px 10px' : 20,
+            gap: isCompactMobile ? 4 : 8,
+            overflow: 'hidden',
             boxSizing: 'border-box',
           }}
         >
           {/* Top-center Battle Banner */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', zIndex: 10 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span className="badge badge-crimson" style={{ fontSize: '0.82rem', padding: '5px 10px' }}>
-                <Swords size={13} /> {activeActor?.name}'s Turn
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', zIndex: 10, flexShrink: 0, gap: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+              <span
+                className="badge badge-crimson"
+                style={{ fontSize: isCompactMobile ? '0.72rem' : '0.82rem', padding: isCompactMobile ? '3px 8px' : '5px 10px' }}
+              >
+                <Swords size={isCompactMobile ? 11 : 13} /> {activeActor?.name}'s Turn
               </span>
               {banner && (
-                <span style={{ fontSize: '0.82rem', color: '#e2e8f0', background: 'rgba(0,0,0,0.45)', padding: '4px 10px', borderRadius: 6 }}>
+                <span
+                  style={{
+                    fontSize: isCompactMobile ? '0.7rem' : '0.82rem',
+                    color: '#e2e8f0',
+                    background: 'rgba(0,0,0,0.45)',
+                    padding: isCompactMobile ? '2px 7px' : '4px 10px',
+                    borderRadius: 6,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
                   {banner}
                 </span>
               )}
@@ -3475,16 +3507,18 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
           <div
             style={{
               flex: 1,
+              minHeight: 0,
+              overflowY: 'auto',
               position: 'relative',
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
-              padding: '0 6vw',
-              gap: 40,
+              padding: isCompactMobile ? '2px 2vw' : '0 6vw',
+              gap: isCompactMobile ? 12 : 40,
             }}
           >
             {/* Left Side: Player Party */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 28, zIndex: 5 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: isCompactMobile ? 6 : 28, zIndex: 5 }}>
               {battleHeroes.map((h) => {
                 const isTurn = activeActor?.instanceId === h.instanceId;
                 const isAllyPickable = pendingTargetAction?.targetSide === 'ally' && h.currentHp > 0;
@@ -3523,34 +3557,48 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                     style={{
                       display: 'flex',
                       alignItems: 'center',
-                      gap: 14,
+                      gap: isCompactMobile ? 8 : 14,
                       cursor: h.currentHp > 0 ? 'pointer' : 'default',
                       opacity: h.currentHp <= 0 ? 0.35 : 1,
-                      transform: isLunging ? 'translateX(260px) scale(1.08)' : isHit ? 'translateX(-12px)' : 'translateX(0)',
+                      transform: isLunging
+                        ? `translateX(${isCompactMobile ? 120 : 260}px) scale(1.08)`
+                        : isHit
+                        ? 'translateX(-12px)'
+                        : 'translateX(0)',
                       transition: 'transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)',
                     }}
                   >
-                    {/* HP / Mana Bars to the left of token */}
-                    <div style={{ width: 115, textAlign: 'right' }}>
-                      <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#f8fafc', marginBottom: 3 }}>
+                    {/* HP / SP / Mana Bars to the left of token */}
+                    <div style={{ width: isCompactMobile ? 96 : 115, textAlign: 'right' }}>
+                      <div
+                        style={{
+                          fontSize: isCompactMobile ? '0.68rem' : '0.82rem',
+                          fontWeight: 700,
+                          color: '#f8fafc',
+                          marginBottom: isCompactMobile ? 1 : 3,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
                         {h.name}
                       </div>
-                      <div style={{ fontSize: '0.7rem', color: '#86efac' }}>
+                      <div style={{ fontSize: isCompactMobile ? '0.6rem' : '0.7rem', color: '#86efac', lineHeight: 1.15 }}>
                         HP {h.currentHp}/{h.maxHp} {h.shield > 0 ? `(+${h.shield})` : ''}
                       </div>
-                      <div className="hp-bar-bg" style={{ height: 6, marginBottom: 3 }}>
+                      <div className="hp-bar-bg" style={{ height: isCompactMobile ? 4 : 6, marginBottom: isCompactMobile ? 1 : 3 }}>
                         <div className="hp-bar-fill" style={{ width: `${hpPct}%` }} />
                       </div>
-                      <div style={{ fontSize: '0.7rem', color: '#7dd3fc' }}>
-                        Sanity {spCur}/{spMax}
+                      <div style={{ fontSize: isCompactMobile ? '0.58rem' : '0.7rem', color: '#7dd3fc', lineHeight: 1.15 }}>
+                        SP {spCur}/{spMax}
                       </div>
-                      <div className="hp-bar-bg" style={{ height: 5, marginBottom: 3 }}>
+                      <div className="hp-bar-bg" style={{ height: isCompactMobile ? 3 : 5, marginBottom: isCompactMobile ? 1 : 3 }}>
                         <div className="hp-bar-fill" style={{ width: `${spPct}%`, background: '#38bdf8' }} />
                       </div>
-                      <div style={{ fontSize: '0.7rem', color: '#d8b4fe' }}>
-                        Mana {manaCur}/{manaMax}
+                      <div style={{ fontSize: isCompactMobile ? '0.58rem' : '0.7rem', color: '#d8b4fe', lineHeight: 1.15 }}>
+                        MP {manaCur}/{manaMax}
                       </div>
-                      <div className="hp-bar-bg" style={{ height: 4 }}>
+                      <div className="hp-bar-bg" style={{ height: isCompactMobile ? 3 : 4 }}>
                         <div className="hp-bar-fill" style={{ width: `${manaPct}%`, background: '#a855f7' }} />
                       </div>
                     </div>
@@ -3559,8 +3607,8 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                     <div
                       style={{
                         position: 'relative',
-                        width: 68,
-                        height: 68,
+                        width: isCompactMobile ? 42 : 68,
+                        height: isCompactMobile ? 42 : 68,
                         borderRadius: '50%',
                         background: 'radial-gradient(circle, #38bdf8, #0284c7)',
                         display: 'flex',
@@ -3568,22 +3616,25 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                         justifyContent: 'center',
                         color: '#fff',
                         fontWeight: 900,
-                        fontSize: '0.88rem',
+                        fontSize: isCompactMobile ? '0.64rem' : '0.88rem',
+                        flexShrink: 0,
                         boxShadow: isAllyPickable
-                          ? '0 0 0 5px #10b981, 0 0 24px rgba(16, 185, 129, 0.85)'
+                          ? '0 0 0 4px #10b981, 0 0 18px rgba(16, 185, 129, 0.85)'
                           : isTurn
-                          ? '0 0 0 6px #0f172a, 0 0 0 11px #facc15, 0 0 24px rgba(250, 204, 21, 0.7)'
+                          ? isCompactMobile
+                            ? '0 0 0 3px #0f172a, 0 0 0 6px #facc15, 0 0 14px rgba(250, 204, 21, 0.7)'
+                            : '0 0 0 6px #0f172a, 0 0 0 11px #facc15, 0 0 24px rgba(250, 204, 21, 0.7)'
                           : isSelectedTarget
-                          ? '0 0 0 4px #34d399, 0 0 18px rgba(52, 211, 153, 0.65)'
+                          ? '0 0 0 3px #34d399, 0 0 14px rgba(52, 211, 153, 0.65)'
                           : enemyAiPreview?.targetId === h.instanceId
-                          ? '0 0 0 4px #ef4444, 0 0 20px rgba(239, 68, 68, 0.75)'
+                          ? '0 0 0 3px #ef4444, 0 0 16px rgba(239, 68, 68, 0.75)'
                           : isHit
                           ? '0 0 22px #ef4444'
                           : '0 6px 18px rgba(0,0,0,0.55)',
                         border: '2px solid #e0f2fe',
                       }}
                     >
-                      {h.name.slice(0, 5)}
+                      {h.name.slice(0, isCompactMobile ? 4 : 5)}
                       {floatingPopups
                         .filter((p) => p.targetId === h.instanceId)
                         .map((p, pidx) => (
@@ -3591,12 +3642,12 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                             key={p.id}
                             style={{
                               position: 'absolute',
-                              top: -22 - pidx * 18,
+                              top: -20 - pidx * 16,
                               left: '50%',
                               transform: 'translateX(-50%)',
                               color: p.color,
                               fontWeight: 900,
-                              fontSize: '0.9rem',
+                              fontSize: isCompactMobile ? '0.75rem' : '0.9rem',
                               textShadow: '0 2px 6px rgba(0,0,0,0.9)',
                               whiteSpace: 'nowrap',
                               pointerEvents: 'none',
@@ -3635,7 +3686,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
             )}
 
             {/* Right Side: Enemy Tokens */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 28, zIndex: 5 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: isCompactMobile ? 8 : 28, zIndex: 5 }}>
               {battleEnemies.map((c) => {
                 const isTarget = selectedTargetId === c.instanceId;
                 const isTurn = activeActor?.instanceId === c.instanceId;
@@ -3670,10 +3721,14 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                     style={{
                       display: 'flex',
                       alignItems: 'center',
-                      gap: 14,
+                      gap: isCompactMobile ? 8 : 14,
                       cursor: c.currentHp > 0 ? 'pointer' : 'default',
                       opacity: c.currentHp <= 0 ? 0.3 : 1,
-                      transform: isLunging ? 'translateX(-260px) scale(1.08)' : isHit ? 'translateX(14px)' : 'translateX(0)',
+                      transform: isLunging
+                        ? `translateX(-${isCompactMobile ? 120 : 260}px) scale(1.08)`
+                        : isHit
+                        ? 'translateX(14px)'
+                        : 'translateX(0)',
                       transition: 'transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)',
                     }}
                   >
@@ -3681,8 +3736,8 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                     <div
                       style={{
                         position: 'relative',
-                        width: 72,
-                        height: 72,
+                        width: isCompactMobile ? 44 : 72,
+                        height: isCompactMobile ? 44 : 72,
                         borderRadius: '50%',
                         background: 'radial-gradient(circle, #ef4444, #991b1b)',
                         display: 'flex',
@@ -3690,18 +3745,21 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                         justifyContent: 'center',
                         color: '#fff',
                         fontWeight: 900,
-                        fontSize: '0.82rem',
+                        fontSize: isCompactMobile ? '0.64rem' : '0.82rem',
+                        flexShrink: 0,
                         boxShadow: isTurn
-                          ? '0 0 0 5px #0f172a, 0 0 0 9px #a855f7, 0 0 22px rgba(168, 85, 247, 0.7)'
+                          ? isCompactMobile
+                            ? '0 0 0 3px #0f172a, 0 0 0 6px #a855f7, 0 0 14px rgba(168, 85, 247, 0.7)'
+                            : '0 0 0 5px #0f172a, 0 0 0 9px #a855f7, 0 0 22px rgba(168, 85, 247, 0.7)'
                           : isTarget && c.currentHp > 0
-                          ? '0 0 0 4px #facc15, 0 0 20px rgba(250, 204, 21, 0.65)'
+                          ? '0 0 0 3px #facc15, 0 0 16px rgba(250, 204, 21, 0.65)'
                           : isHit
                           ? '0 0 24px #ffffff'
                           : '0 6px 18px rgba(0,0,0,0.55)',
                         border: '2px solid #fecaca',
                       }}
                     >
-                      {c.name.slice(0, 6)}
+                      {c.name.slice(0, isCompactMobile ? 4 : 6)}
                       {floatingPopups
                         .filter((p) => p.targetId === c.instanceId)
                         .map((p, pidx) => (
@@ -3709,12 +3767,12 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                             key={p.id}
                             style={{
                               position: 'absolute',
-                              top: -22 - pidx * 18,
+                              top: -20 - pidx * 16,
                               left: '50%',
                               transform: 'translateX(-50%)',
                               color: p.color,
                               fontWeight: 900,
-                              fontSize: '0.9rem',
+                              fontSize: isCompactMobile ? '0.75rem' : '0.9rem',
                               textShadow: '0 2px 6px rgba(0,0,0,0.9)',
                               whiteSpace: 'nowrap',
                               pointerEvents: 'none',
@@ -3725,24 +3783,36 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                         ))}
                     </div>
 
-                    {/* HP / Mana Bars to the right of enemy token */}
-                    <div style={{ width: 120 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3 }}>
-                        <strong style={{ fontSize: '0.82rem', color: '#f8fafc' }}>{c.name}</strong>
+                    {/* HP / SP Bars to the right of enemy token */}
+                    <div style={{ width: isCompactMobile ? 100 : 120 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: isCompactMobile ? 1 : 3 }}>
+                        <strong
+                          style={{
+                            fontSize: isCompactMobile ? '0.68rem' : '0.82rem',
+                            color: '#f8fafc',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {c.name}
+                        </strong>
                         {isTarget && c.currentHp > 0 && (
-                          <span className="badge badge-gold" style={{ fontSize: '0.62rem' }}>TARGET</span>
+                          <span className="badge badge-gold" style={{ fontSize: isCompactMobile ? '0.54rem' : '0.62rem', padding: isCompactMobile ? '1px 4px' : undefined }}>
+                            TARGET
+                          </span>
                         )}
                       </div>
-                      <div style={{ fontSize: '0.7rem', color: '#fca5a5' }}>
+                      <div style={{ fontSize: isCompactMobile ? '0.6rem' : '0.7rem', color: '#fca5a5', lineHeight: 1.15 }}>
                         HP {c.currentHp}/{c.maxHp} {c.shield > 0 ? `(+${c.shield})` : ''}
                       </div>
-                      <div className="hp-bar-bg" style={{ height: 6, marginBottom: 3 }}>
+                      <div className="hp-bar-bg" style={{ height: isCompactMobile ? 4 : 6, marginBottom: isCompactMobile ? 1 : 3 }}>
                         <div className="hp-bar-fill" style={{ width: `${hpPct}%`, background: '#ef4444' }} />
                       </div>
-                      <div style={{ fontSize: '0.7rem', color: '#7dd3fc' }}>
+                      <div style={{ fontSize: isCompactMobile ? '0.58rem' : '0.7rem', color: '#7dd3fc', lineHeight: 1.15 }}>
                         SP {spCur}/{spMax}
                       </div>
-                      <div className="hp-bar-bg" style={{ height: 5 }}>
+                      <div className="hp-bar-bg" style={{ height: isCompactMobile ? 3 : 5 }}>
                         <div className="hp-bar-fill" style={{ width: `${spPct}%`, background: '#38bdf8' }} />
                       </div>
                     </div>
@@ -3800,30 +3870,31 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
             style={{
               width: 'min(760px, 100%)',
               margin: '0 auto',
-              borderRadius: 12,
+              borderRadius: isCompactMobile ? 8 : 12,
               overflow: 'hidden',
               border: '1px solid var(--border)',
               boxShadow: '0 12px 32px rgba(0,0,0,0.65)',
               zIndex: 10,
+              flexShrink: 0,
             }}
           >
             {/* Purple Bar: Active Turn Player HP & SP */}
             <div
               style={{
                 background: 'linear-gradient(90deg, #7e22ce, #a855f7)',
-                padding: '10px 16px',
+                padding: isCompactMobile ? '4px 10px' : '10px 16px',
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
                 flexWrap: 'wrap',
-                gap: 12,
+                gap: isCompactMobile ? 6 : 12,
               }}
             >
-              <strong style={{ color: '#fff', fontSize: '0.92rem' }}>
+              <strong style={{ color: '#fff', fontSize: isCompactMobile ? '0.76rem' : '0.92rem' }}>
                 {activeActor?.kind === 'character' ? `${activeActor.name} — Ready` : `${activeActor?.name} — Enemy Turn`}
               </strong>
               {activeActor && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 14, fontSize: '0.82rem', color: '#fff', fontWeight: 700 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: isCompactMobile ? 10 : 14, fontSize: isCompactMobile ? '0.72rem' : '0.82rem', color: '#fff', fontWeight: 700 }}>
                   <span>HP: {activeActor.currentHp}/{activeActor.maxHp}{activeActor.shield > 0 ? ` (+${activeActor.shield})` : ''}</span>
                   <span>SP: {activeActor.currentSp ?? 100}/{activeActor.maxSp ?? 100}</span>
                 </div>
@@ -3831,26 +3902,33 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
             </div>
 
             {/* Dark Grey Bar: Usable Skills / Bag / Escape */}
-            <div style={{ background: '#1e242c', padding: 12 }}>
+            <div
+              style={{
+                background: '#1e242c',
+                padding: isCompactMobile ? '6px 8px' : 12,
+                maxHeight: isCompactMobile ? '34vh' : undefined,
+                overflowY: 'auto',
+              }}
+            >
               {activeActor?.kind === 'character' ? (
                 <>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: isCompactMobile ? 4 : 6, marginBottom: isCompactMobile ? 6 : 10 }}>
                     <button
                       type="button"
                       className={`btn btn-sm ${battleSubMenu === 'skills' ? 'btn-primary' : ''}`}
                       onClick={() => setBattleSubMenu('skills')}
                     >
-                      <Swords size={13} /> Skills
+                      <Swords size={12} /> Skills
                     </button>
                     <button type="button" className="btn btn-sm" onClick={handleLuckStrike}>
-                      <Trophy size={13} /> Luck Strike
+                      <Trophy size={12} /> Luck Strike
                     </button>
                     <button
                       type="button"
                       className={`btn btn-sm ${battleSubMenu === 'items' ? 'btn-primary' : ''}`}
                       onClick={() => setBattleSubMenu('items')}
                     >
-                      <Sparkles size={13} /> Bag ({inventory.length})
+                      <Sparkles size={12} /> Bag ({inventory.length})
                     </button>
                     <button type="button" className="btn btn-sm btn-danger" onClick={handleEscapeBattle} style={{ marginLeft: 'auto' }}>
                       Escape
@@ -3860,18 +3938,18 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                   {pendingConfirmSkill ? (
                     <div
                       style={{
-                        padding: '12px 16px',
+                        padding: isCompactMobile ? '8px 10px' : '12px 16px',
                         borderRadius: 8,
                         background: 'rgba(250, 204, 21, 0.12)',
                         border: '1px solid var(--gold)',
                         display: 'flex',
                         justifyContent: 'space-between',
                         alignItems: 'center',
-                        gap: 12,
+                        gap: 10,
                         flexWrap: 'wrap',
                       }}
                     >
-                      <strong style={{ color: 'var(--gold)', fontSize: '0.9rem' }}>
+                      <strong style={{ color: 'var(--gold)', fontSize: isCompactMobile ? '0.78rem' : '0.9rem' }}>
                         Confirm "{pendingConfirmSkill.name}"? (Targets a random{' '}
                         {pendingConfirmSkill.target === 'random_enemy' ? 'Enemy' : 'Ally'})
                       </strong>
@@ -3895,17 +3973,17 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                   ) : pendingTargetAction ? (
                     <div
                       style={{
-                        padding: '14px 16px',
+                        padding: isCompactMobile ? '8px 10px' : '14px 16px',
                         borderRadius: 8,
                         background: 'rgba(250, 204, 21, 0.12)',
                         border: '1px solid var(--gold)',
                         display: 'flex',
                         justifyContent: 'space-between',
                         alignItems: 'center',
-                        gap: 12,
+                        gap: 10,
                       }}
                     >
-                      <strong style={{ color: 'var(--gold)', fontSize: '0.9rem' }}>
+                      <strong style={{ color: 'var(--gold)', fontSize: isCompactMobile ? '0.78rem' : '0.9rem' }}>
                         {pendingTargetAction.targetSide === 'ally'
                           ? 'Click an Ally token on the left to use '
                           : 'Click an Enemy token on the right to use '}
@@ -3920,7 +3998,15 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                       </button>
                     </div>
                   ) : battleSubMenu === 'skills' ? (
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 8 }}>
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: isCompactMobile
+                          ? 'repeat(auto-fit, minmax(150px, 1fr))'
+                          : 'repeat(auto-fit, minmax(210px, 1fr))',
+                        gap: isCompactMobile ? 5 : 8,
+                      }}
+                    >
                       {activeActor.skills.map((skill) => {
                         const cost = skill.spCost ?? 0;
                         const mCost = skill.manaCost ?? 0;
@@ -3940,7 +4026,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                             onClick={() => handleHeroSkill(skill)}
                             style={{
                               textAlign: 'left',
-                              padding: '8px 10px',
+                              padding: isCompactMobile ? '5px 7px' : '8px 10px',
                               borderRadius: 8,
                               border: '1px solid var(--border)',
                               background: canAfford ? 'var(--surface-2)' : 'rgba(15, 23, 42, 0.5)',
@@ -3949,19 +4035,23 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                               opacity: canAfford ? 1 : 0.5,
                               display: 'flex',
                               flexDirection: 'column',
-                              gap: 3,
+                              gap: isCompactMobile ? 1 : 3,
                             }}
                           >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                              <strong style={{ fontSize: '0.84rem' }}>{skill.name}</strong>
-                              <div style={{ display: 'flex', gap: 4 }}>
-                                <span className="badge badge-purple" style={{ fontSize: '0.65rem' }}>{atkType}</span>
-                                {cost > 0 && <span className="badge badge-cyan" style={{ fontSize: '0.65rem' }}>{cost} SP</span>}
-                                {mCost > 0 && <span className="badge badge-purple" style={{ fontSize: '0.65rem' }}>{mCost} Mana</span>}
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                              <strong style={{ fontSize: isCompactMobile ? '0.74rem' : '0.84rem' }}>{skill.name}</strong>
+                              <div style={{ display: 'flex', gap: 3 }}>
+                                {!isCompactMobile && (
+                                  <span className="badge badge-purple" style={{ fontSize: '0.65rem' }}>{atkType}</span>
+                                )}
+                                {cost > 0 && <span className="badge badge-cyan" style={{ fontSize: '0.62rem' }}>{cost} SP</span>}
+                                {mCost > 0 && <span className="badge badge-purple" style={{ fontSize: '0.62rem' }}>{mCost} MP</span>}
                               </div>
                             </div>
-                            <div style={{ fontSize: '0.72rem', color: 'var(--gold)' }}>{summarizeOutcomeRange(skill.blocks)}</div>
-                            {skill.description && (
+                            <div style={{ fontSize: isCompactMobile ? '0.66rem' : '0.72rem', color: 'var(--gold)' }}>
+                              {summarizeOutcomeRange(skill.blocks)}
+                            </div>
+                            {!isCompactMobile && skill.description && (
                               <div style={{ fontSize: '0.7rem', color: 'var(--muted)' }}>{skill.description}</div>
                             )}
                           </button>
