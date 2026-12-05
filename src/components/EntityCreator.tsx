@@ -688,6 +688,7 @@ const SkillListEditor: React.FC<{
   itemNames?: string[];
   onChange: (skills: Skill[]) => void;
 }> = ({ title, skills, advancedMode = true, varNames = [], itemNames = [], onChange }) => {
+  const [dragArmedIdx, setDragArmedIdx] = useState<number | null>(null);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
   const [copiedSkill, setCopiedSkill] = useState<Skill | null>(() => readCopiedSkill());
@@ -758,8 +759,12 @@ const SkillListEditor: React.FC<{
         <div
           key={skill.id}
           className="card"
-          draggable
+          draggable={dragArmedIdx === idx}
           onDragStart={(e) => {
+            if (dragArmedIdx !== idx) {
+              e.preventDefault();
+              return;
+            }
             e.stopPropagation();
             setDragIdx(idx);
             e.dataTransfer.effectAllowed = 'move';
@@ -778,10 +783,12 @@ const SkillListEditor: React.FC<{
             reorderSkills(dragIdx, idx);
             setDragIdx(null);
             setDragOverIdx(null);
+            setDragArmedIdx(null);
           }}
           onDragEnd={() => {
             setDragIdx(null);
             setDragOverIdx(null);
+            setDragArmedIdx(null);
           }}
           style={{
             background: 'var(--surface-2)',
@@ -793,6 +800,8 @@ const SkillListEditor: React.FC<{
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, flex: 1, alignItems: 'center' }}>
               <span
                 title="Drag to reorder skill"
+                onMouseDown={() => setDragArmedIdx(idx)}
+                onMouseUp={() => setDragArmedIdx(null)}
                 style={{ cursor: 'grab', display: 'inline-flex', alignItems: 'center', color: 'var(--muted)' }}
               >
                 <GripVertical size={16} />

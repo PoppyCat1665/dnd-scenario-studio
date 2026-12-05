@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.9.0-dev4';
+export const APP_VERSION = 'v2.9.0-dev5';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.9.0-dev5',
+    date: '2026-12-05',
+    type: 'fix',
+    title: 'Coin Flip Block Type Picker & Drag-Handle-Only Reordering',
+    highlights: [
+      'Restored full categorized block-type dropdown (`+ Add Heads Effect...`, `+ Add Tails Effect...`, `+ Add Nested Effect...`) inside `coin_flip` and `repeat` blocks in `EffectBuilder` so any effect (`Heal SP`, `Heal HP`, `Shield`, `Buff`, etc.) can be added.',
+      'Fixed text selection inside input boxes triggering card dragging: `draggable` is now armed only when grabbing the 6-dot `GripVertical` handle in `EffectBuilder`, `EntityCreator`, and `MapEditor`.',
+    ],
+  },
   {
     version: 'v2.9.0-dev4',
     date: '2026-12-05',

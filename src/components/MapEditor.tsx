@@ -78,6 +78,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
   const [selectedShopId, setSelectedShopId] = useState<string | null>(null);
   const [selectedSpawnId, setSelectedSpawnId] = useState<string | null>(null);
   const [selectedSavepointId, setSelectedSavepointId] = useState<string | null>(null);
+  const [dragArmedSeq, setDragArmedSeq] = useState<{ slotIdx: number; stepIdx: number } | null>(null);
   const [dragSeqStep, setDragSeqStep] = useState<{ slotIdx: number; stepIdx: number } | null>(null);
   const [dragOverSeqStep, setDragOverSeqStep] = useState<{ slotIdx: number; stepIdx: number } | null>(null);
   const [scriptShopItemId, setScriptShopItemId] = useState<string | null>(null);
@@ -993,8 +994,12 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                           {seq.map((step, stepIdx) => (
                             <div
                               key={step.id}
-                              draggable
+                              draggable={dragArmedSeq?.slotIdx === idx && dragArmedSeq?.stepIdx === stepIdx}
                               onDragStart={(e) => {
+                                if (dragArmedSeq?.slotIdx !== idx || dragArmedSeq?.stepIdx !== stepIdx) {
+                                  e.preventDefault();
+                                  return;
+                                }
                                 e.stopPropagation();
                                 setDragSeqStep({ slotIdx: idx, stepIdx });
                                 e.dataTransfer.effectAllowed = 'move';
@@ -1021,10 +1026,12 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                                 }
                                 setDragSeqStep(null);
                                 setDragOverSeqStep(null);
+                                setDragArmedSeq(null);
                               }}
                               onDragEnd={() => {
                                 setDragSeqStep(null);
                                 setDragOverSeqStep(null);
+                                setDragArmedSeq(null);
                               }}
                               style={{
                                 display: 'flex',
@@ -1046,6 +1053,8 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                             >
                               <span
                                 title="Drag to reorder step"
+                                onMouseDown={() => setDragArmedSeq({ slotIdx: idx, stepIdx })}
+                                onMouseUp={() => setDragArmedSeq(null)}
                                 style={{ cursor: 'grab', display: 'inline-flex', alignItems: 'center', color: 'var(--muted)' }}
                               >
                                 <GripVertical size={14} />

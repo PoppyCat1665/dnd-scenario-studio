@@ -291,7 +291,50 @@ interface BlockListEditorProps {
   depth?: number;
 }
 
+const AddBlockSelect: React.FC<{
+  label: string;
+  onPick: (type: EffectBlock['type']) => void;
+  style?: React.CSSProperties;
+}> = ({ label, onPick, style }) => (
+  <select
+    value=""
+    onChange={(e) => {
+      const t = e.target.value as EffectBlock['type'] | '';
+      if (!t) return;
+      onPick(t);
+    }}
+    style={{ width: '100%', maxWidth: 260, fontSize: '0.82rem', padding: '5px 8px', ...style }}
+  >
+    <option value="">{label}</option>
+    <optgroup label="Combat &amp; Status">
+      <option value="damage">Damage</option>
+      <option value="heal">Heal HP</option>
+      <option value="shield">Shield</option>
+      <option value="buff">Buff / Debuff</option>
+      <option value="skip_turn">Skip Turn (Stun)</option>
+      <option value="var_damage">Variable Damage (var dmg)</option>
+    </optgroup>
+    <optgroup label="Resources &amp; Items">
+      <option value="heal_sp">Heal SP</option>
+      <option value="heal_mana">Heal Mana</option>
+      <option value="item_mod">Item (give / take)</option>
+    </optgroup>
+    <optgroup label="Control Flow &amp; Luck">
+      <option value="if">If / Elif / Else</option>
+      <option value="repeat">Repeat (Loop)</option>
+      <option value="coin_flip">Coin Flip (%)</option>
+    </optgroup>
+    <optgroup label="Variables, Audio &amp; Log">
+      <option value="var_mod">Variable (var)</option>
+      <option value="dict_mod">Dict &#123;key: val&#125;</option>
+      <option value="play_sound">Play Sound / SFX</option>
+      <option value="log">Log Message</option>
+    </optgroup>
+  </select>
+);
+
 const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, depth = 0 }) => {
+  const [dragArmedIdx, setDragArmedIdx] = useState<number | null>(null);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
 
@@ -327,8 +370,12 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
         <div
           key={block.id}
           className={`block-item ${block.type}`}
-          draggable
+          draggable={dragArmedIdx === idx}
           onDragStart={(e) => {
+            if (dragArmedIdx !== idx) {
+              e.preventDefault();
+              return;
+            }
             e.stopPropagation();
             setDragIdx(idx);
             e.dataTransfer.effectAllowed = 'move';
@@ -347,10 +394,12 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
             reorder(dragIdx, idx);
             setDragIdx(null);
             setDragOverIdx(null);
+            setDragArmedIdx(null);
           }}
           onDragEnd={() => {
             setDragIdx(null);
             setDragOverIdx(null);
+            setDragArmedIdx(null);
           }}
           style={{
             opacity: dragIdx === idx ? 0.55 : 1,
@@ -361,6 +410,8 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
               <span
                 title="Drag to reorder"
+                onMouseDown={() => setDragArmedIdx(idx)}
+                onMouseUp={() => setDragArmedIdx(null)}
                 style={{
                   cursor: 'grab',
                   display: 'inline-flex',
@@ -849,14 +900,11 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                 onChange={(children) => updateAt(idx, { ...block, children })}
                 depth={depth + 1}
               />
-              <button
-                type="button"
-                className="btn btn-sm"
+              <AddBlockSelect
+                label="+ Add Nested Effect..."
                 style={{ marginLeft: 14 }}
-                onClick={() => updateAt(idx, { ...block, children: [...block.children, makeDefaultBlock('damage')] })}
-              >
-                <Plus size={12} /> Add Nested Hit
-              </button>
+                onPick={(t) => updateAt(idx, { ...block, children: [...block.children, makeDefaultBlock(t)] })}
+              />
             </div>
           )}
 
@@ -868,28 +916,22 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                 onChange={(onHeads) => updateAt(idx, { ...block, onHeads })}
                 depth={depth + 1}
               />
-              <button
-                type="button"
-                className="btn btn-sm"
-                style={{ marginLeft: 14, marginBottom: 6 }}
-                onClick={() => updateAt(idx, { ...block, onHeads: [...block.onHeads, makeDefaultBlock('damage')] })}
-              >
-                <Plus size={12} /> Add Heads Effect
-              </button>
+              <AddBlockSelect
+                label="+ Add Heads Effect..."
+                style={{ marginLeft: 14, marginBottom: 8 }}
+                onPick={(t) => updateAt(idx, { ...block, onHeads: [...block.onHeads, makeDefaultBlock(t)] })}
+              />
               <div style={{ fontSize: '0.76rem', color: '#fdba74', marginBottom: 4 }}>ON TAILS:</div>
               <BlockListEditor
                 blocks={block.onTails}
                 onChange={(onTails) => updateAt(idx, { ...block, onTails })}
                 depth={depth + 1}
               />
-              <button
-                type="button"
-                className="btn btn-sm"
+              <AddBlockSelect
+                label="+ Add Tails Effect..."
                 style={{ marginLeft: 14 }}
-                onClick={() => updateAt(idx, { ...block, onTails: [...block.onTails, makeDefaultBlock('log')] })}
-              >
-                <Plus size={12} /> Add Tails Effect
-              </button>
+                onPick={(t) => updateAt(idx, { ...block, onTails: [...block.onTails, makeDefaultBlock(t)] })}
+              />
             </div>
           )}
 

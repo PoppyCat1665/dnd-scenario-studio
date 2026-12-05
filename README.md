@@ -45,6 +45,10 @@ npm test         # Run Vitest suite
 
 ## Changelog
 
+### v2.9.0-dev5 (2026-12-05)
+- Restored categorized block-type picker dropdowns for `coin_flip` (`ON HEADS:` / `ON TAILS:`) and `repeat` blocks in `EffectBuilder`.
+- Fixed text selection in inputs triggering card dragging by arming `draggable` only on the 6-dot `GripVertical` handle across `EffectBuilder`, `EntityCreator`, and `MapEditor`.
+
 ### v2.9.0-dev4 (2026-12-05)
 - Added `lowest_hp_ally`, `lowest_sp_ally`, and `lowest_mana_ally` target scopes across `EffectBuilder`, `scriptCodec`, and `scriptRunner`.
 - Added `dmgDealt` and `lastDmg` formula identifiers so follow-up/coin-flip blocks can scale off damage dealt (e.g. `dmgDealt * 0.2`).
