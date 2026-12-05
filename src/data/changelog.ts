@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.8.0-dev17';
+export const APP_VERSION = 'v2.8.0-dev18';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,15 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.8.0-dev18',
+    date: '2026-12-05',
+    type: 'fix',
+    title: 'Include Uploaded Music in Rules Battle BGM Dropdown',
+    highlights: [
+      'The Battle BGM selector in Variables & Rules now lists all custom music uploaded in the Media Pool.',
+    ],
+  },
   {
     version: 'v2.8.0-dev17',
     date: '2026-12-05',

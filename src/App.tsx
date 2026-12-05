@@ -716,6 +716,7 @@ export function App() {
             <VariablesEditor
               variables={scenario.variables ?? []}
               rules={scenario.rules ?? DEFAULT_RULES}
+              mediaPool={scenario.mediaPool ?? []}
               globalTurnStart={scenario.globalTurnStart ?? []}
               globalTurnEnd={scenario.globalTurnEnd ?? []}
               globalCombatStart={scenario.globalCombatStart ?? []}

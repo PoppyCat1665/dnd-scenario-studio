@@ -1,11 +1,12 @@
 import React from 'react';
 import { Flame, Globe, Plus, Sliders, Trash2 } from 'lucide-react';
-import type { EffectBlock, ScenarioRules, VariableDef } from '../types/scenario';
+import type { EffectBlock, MediaAsset, ScenarioRules, VariableDef } from '../types/scenario';
 import { EffectBuilder } from './EffectBuilder';
 
 interface VariablesEditorProps {
   variables: VariableDef[];
   rules: ScenarioRules;
+  mediaPool?: MediaAsset[];
   globalTurnStart: EffectBlock[];
   globalTurnEnd: EffectBlock[];
   globalCombatStart: EffectBlock[];
@@ -21,6 +22,7 @@ interface VariablesEditorProps {
 export const VariablesEditor: React.FC<VariablesEditorProps> = ({
   variables,
   rules,
+  mediaPool = [],
   globalTurnStart,
   globalTurnEnd,
   globalCombatStart,
@@ -265,6 +267,13 @@ export const VariablesEditor: React.FC<VariablesEditorProps> = ({
                 <option value="bgm_boss">Boss Battle Theme (Starter)</option>
                 <option value="bgm_dungeon">Dungeon Ambience (Starter)</option>
                 <option value="bgm_town">Safe Haven (Starter)</option>
+                {mediaPool
+                  .filter((m) => m.kind === 'music' || m.kind === 'audio')
+                  .map((m) => (
+                    <option key={m.id} value={m.id}>
+                      [Custom] {m.name}
+                    </option>
+                  ))}
               </select>
             </div>
           </div>
