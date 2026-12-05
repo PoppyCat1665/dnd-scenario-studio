@@ -167,7 +167,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
           id: 'sk_k_cleave',
           name: 'Sunsteel Slash',
           description: '6–10 melee damage and inflicts Bleed {"dmg": 2, "turns": 2}.',
-          target: 'single_enemy',
+          target: 'single_monster',
           attackType: 'melee',
           spCost: 0,
           blocks: [
@@ -180,7 +180,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
           id: 'sk_k_aegis',
           name: 'Bastion Bulwark',
           description: 'Grants 10–14 Shield and +2 AC for 2 turns to an ally.',
-          target: 'single_ally',
+          target: 'single_hero',
           attackType: 'support',
           spCost: 20,
           blocks: [
@@ -192,7 +192,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
           id: 'sk_k_smite',
           name: 'Judgment of Crowns',
           description: 'Deals 12 + Bleed["dmg"] * 2 damage; bonus 6 damage if target < 50% HP.',
-          target: 'single_enemy',
+          target: 'single_monster',
           attackType: 'melee',
           spCost: 30,
           cooldownTurns: 2,
@@ -225,7 +225,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
           id: 'sk_l_bolt',
           name: 'Cinder Lance',
           description: '7–10 magic damage and applies Burn {"dmg": 4, "turns": 2}.',
-          target: 'single_enemy',
+          target: 'single_monster',
           attackType: 'magic',
           spCost: 12,
           blocks: [
@@ -238,12 +238,12 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
           id: 'sk_l_nova',
           name: 'Cataclysmic Flare',
           description: 'AOE blast dealing 6 + Burn["dmg"] * Burn["turns"] across all enemies.',
-          target: 'all_enemies',
+          target: 'all_monsters',
           attackType: 'magic',
           spCost: 40,
           cooldownTurns: 2,
           blocks: [
-            { id: 'bl_4', type: 'damage', min: 0, max: 0, formula: '6 + Burn["dmg"] * Burn["turns"]', scope: 'all_enemies' },
+            { id: 'bl_4', type: 'damage', min: 0, max: 0, formula: '6 + Burn["dmg"] * Burn["turns"]', scope: 'all_monsters' },
             { id: 'bl_5', type: 'log', message: 'Cataclysmic Flare ignites the entire battlefield!' },
           ],
         },
@@ -251,7 +251,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
           id: 'sk_l_frost',
           name: 'Rimefire Shatter',
           description: 'Applies Frost {"slow": 2, "turns": 2} and deals 8–11 ranged damage.',
-          target: 'single_enemy',
+          target: 'single_monster',
           attackType: 'ranged',
           spCost: 18,
           blocks: [
@@ -277,7 +277,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
           id: 'sk_s_smite',
           name: 'Radiant Ray',
           description: '5–9 ranged radiant damage and heals self for 4–6.',
-          target: 'single_enemy',
+          target: 'single_monster',
           attackType: 'ranged',
           spCost: 0,
           blocks: [
@@ -289,7 +289,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
           id: 'sk_s_mend',
           name: 'Sanctuary Grace',
           description: 'Heals target ally for 14–18 HP and cures all status effects.',
-          target: 'single_ally',
+          target: 'single_hero',
           attackType: 'support',
           spCost: 22,
           blocks: [
@@ -301,13 +301,13 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
           id: 'sk_s_revive',
           name: 'Dawn Resurrection',
           description: 'Revives all fallen allies with 22 HP and grants 6–8 party Shield.',
-          target: 'all_allies',
+          target: 'all_heroes',
           attackType: 'support',
           spCost: 45,
           cooldownTurns: 3,
           blocks: [
-            { id: 'bs_5', type: 'revive', hp: 22, scope: 'all_allies' },
-            { id: 'bs_6', type: 'shield', min: 6, max: 8, scope: 'all_allies' },
+            { id: 'bs_5', type: 'revive', hp: 22, scope: 'all_heroes' },
+            { id: 'bs_6', type: 'shield', min: 6, max: 8, scope: 'all_heroes' },
           ],
         },
       ],
@@ -327,7 +327,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
           id: 'sk_v_flurry',
           name: 'Twin-Dagger Flurry',
           description: 'Strikes 3 times for 3–5 damage each and adds Bleed.',
-          target: 'single_enemy',
+          target: 'single_monster',
           attackType: 'melee',
           spCost: 14,
           blocks: [
@@ -345,7 +345,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
           id: 'sk_v_coin',
           name: 'Loaded Gambit',
           description: 'Weighted 2-coin toss: Heads deals 9–13 dmg + 15 Gold; Tails grants 5 Shield.',
-          target: 'single_enemy',
+          target: 'single_monster',
           attackType: 'ranged',
           spCost: 20,
           blocks: [
@@ -383,7 +383,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
       initiativeBonus: 2,
       description: 'Sneaky swamp raider.',
       combatSkills: [
-        { id: 'es_mg1', name: 'Rusty Shiv', target: 'single_enemy', attackType: 'melee', description: '4–6 dmg', blocks: [{ id: 'eb_mg1', type: 'damage', min: 4, max: 6, scope: 'target' }] },
+        { id: 'es_mg1', name: 'Rusty Shiv', target: 'single_hero', attackType: 'melee', description: '4–6 dmg', blocks: [{ id: 'eb_mg1', type: 'damage', min: 4, max: 6, scope: 'target' }] },
       ],
     },
     {
@@ -405,7 +405,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
         {
           id: 'es_ta1',
           name: 'Rending Fang',
-          target: 'single_enemy',
+          target: 'single_hero',
           attackType: 'melee',
           description: '7–10 dmg + Bleed',
           blocks: [
@@ -429,7 +429,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
       initiativeBonus: 1,
       description: 'Acidic elemental lurking in the Sunken Aqueduct.',
       combatSkills: [
-        { id: 'es_ao1', name: 'Corrosive Lash', target: 'single_enemy', attackType: 'ranged', description: '5–8 dmg', blocks: [{ id: 'eb_ao1', type: 'damage', min: 5, max: 8, scope: 'target' }] },
+        { id: 'es_ao1', name: 'Corrosive Lash', target: 'single_hero', attackType: 'ranged', description: '5–8 dmg', blocks: [{ id: 'eb_ao1', type: 'damage', min: 5, max: 8, scope: 'target' }] },
       ],
     },
     {
@@ -451,11 +451,11 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
         {
           id: 'es_ic1',
           name: 'Halberd Sweep',
-          target: 'all_enemies',
+          target: 'all_heroes',
           attackType: 'melee',
           description: '5–7 AOE dmg + self Shield',
           blocks: [
-            { id: 'eb_ic1', type: 'damage', min: 5, max: 7, scope: 'all_enemies' },
+            { id: 'eb_ic1', type: 'damage', min: 5, max: 7, scope: 'all_heroes' },
             { id: 'eb_ic2', type: 'shield', min: 6, max: 8, scope: 'self' },
           ],
         },
@@ -474,13 +474,13 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
         {
           id: 'es_fw1',
           name: 'Glacial Breath',
-          target: 'all_enemies',
+          target: 'all_heroes',
           attackType: 'magic',
           description: '4–7 frost dmg',
           blocks: [
-            { id: 'eb_fw1', type: 'damage', min: 4, max: 7, scope: 'all_enemies' },
-            { id: 'eb_fw2', type: 'dict_mod', varScope: 'local', varName: 'Frost', dictKey: 'slow', op: 'add', amount: 1, targetScope: 'all_enemies' },
-            { id: 'eb_fw3', type: 'dict_mod', varScope: 'local', varName: 'Frost', dictKey: 'turns', op: 'add', amount: 2, targetScope: 'all_enemies' },
+            { id: 'eb_fw1', type: 'damage', min: 4, max: 7, scope: 'all_heroes' },
+            { id: 'eb_fw2', type: 'dict_mod', varScope: 'local', varName: 'Frost', dictKey: 'slow', op: 'add', amount: 1, targetScope: 'all_heroes' },
+            { id: 'eb_fw3', type: 'dict_mod', varScope: 'local', varName: 'Frost', dictKey: 'turns', op: 'add', amount: 2, targetScope: 'all_heroes' },
           ],
         },
       ],
@@ -498,7 +498,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
         {
           id: 'es_cn1',
           name: 'Soul Siphon',
-          target: 'single_enemy',
+          target: 'single_hero',
           attackType: 'magic',
           description: '7–10 dmg + self heal',
           blocks: [
@@ -518,7 +518,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
       initiativeBonus: 4,
       description: 'Undead archer.',
       combatSkills: [
-        { id: 'es_ba1', name: 'Bone Volley', target: 'single_enemy', attackType: 'ranged', description: '5–8 dmg', blocks: [{ id: 'eb_ba1', type: 'damage', min: 5, max: 8, scope: 'target' }] },
+        { id: 'es_ba1', name: 'Bone Volley', target: 'single_hero', attackType: 'ranged', description: '5–8 dmg', blocks: [{ id: 'eb_ba1', type: 'damage', min: 5, max: 8, scope: 'target' }] },
       ],
     },
     {
@@ -534,7 +534,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
         {
           id: 'es_ss1',
           name: 'Scalding Vent',
-          target: 'single_enemy',
+          target: 'single_hero',
           attackType: 'ranged',
           description: '6–9 dmg + Burn',
           blocks: [
@@ -555,7 +555,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
       initiativeBonus: 3,
       description: 'Star-touched cultist.',
       combatSkills: [
-        { id: 'es_va1', name: 'Starfall Bolt', target: 'single_enemy', attackType: 'magic', description: '8–12 dmg', blocks: [{ id: 'eb_va1', type: 'damage', min: 8, max: 12, scope: 'target' }] },
+        { id: 'es_va1', name: 'Starfall Bolt', target: 'single_hero', attackType: 'magic', description: '8–12 dmg', blocks: [{ id: 'eb_va1', type: 'damage', min: 8, max: 12, scope: 'target' }] },
       ],
     },
     {
@@ -571,13 +571,13 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
         {
           id: 'es_cd1',
           name: 'Magma Dive',
-          target: 'all_enemies',
+          target: 'all_heroes',
           attackType: 'magic',
           description: '7–10 AOE + Burn',
           blocks: [
-            { id: 'eb_cd1', type: 'damage', min: 7, max: 10, scope: 'all_enemies' },
-            { id: 'eb_cd2', type: 'dict_mod', varScope: 'local', varName: 'Burn', dictKey: 'dmg', op: 'add', amount: 3, targetScope: 'all_enemies' },
-            { id: 'eb_cd3', type: 'dict_mod', varScope: 'local', varName: 'Burn', dictKey: 'turns', op: 'add', amount: 2, targetScope: 'all_enemies' },
+            { id: 'eb_cd1', type: 'damage', min: 7, max: 10, scope: 'all_heroes' },
+            { id: 'eb_cd2', type: 'dict_mod', varScope: 'local', varName: 'Burn', dictKey: 'dmg', op: 'add', amount: 3, targetScope: 'all_heroes' },
+            { id: 'eb_cd3', type: 'dict_mod', varScope: 'local', varName: 'Burn', dictKey: 'turns', op: 'add', amount: 2, targetScope: 'all_heroes' },
           ],
         },
       ],
@@ -592,7 +592,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
       initiativeBonus: 2,
       description: 'Malakor’s personal honor guard.',
       combatSkills: [
-        { id: 'es_rg1', name: 'Obsidian Pike', target: 'single_enemy', attackType: 'melee', description: '7–11 dmg', blocks: [{ id: 'eb_rg1', type: 'damage', min: 7, max: 11, scope: 'target' }] },
+        { id: 'es_rg1', name: 'Obsidian Pike', target: 'single_hero', attackType: 'melee', description: '7–11 dmg', blocks: [{ id: 'eb_rg1', type: 'damage', min: 7, max: 11, scope: 'target' }] },
       ],
     },
     {
@@ -608,20 +608,20 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
         {
           id: 'es_mk1',
           name: 'Shattered Crown Edict',
-          target: 'all_enemies',
+          target: 'all_heroes',
           attackType: 'magic',
           description: '9–13 AOE + Burn + Doom',
           blocks: [
-            { id: 'eb_mk1', type: 'damage', min: 9, max: 13, scope: 'all_enemies' },
-            { id: 'eb_mk2', type: 'dict_mod', varScope: 'local', varName: 'Burn', dictKey: 'dmg', op: 'add', amount: 4, targetScope: 'all_enemies' },
-            { id: 'eb_mk3', type: 'dict_mod', varScope: 'local', varName: 'Burn', dictKey: 'turns', op: 'add', amount: 2, targetScope: 'all_enemies' },
+            { id: 'eb_mk1', type: 'damage', min: 9, max: 13, scope: 'all_heroes' },
+            { id: 'eb_mk2', type: 'dict_mod', varScope: 'local', varName: 'Burn', dictKey: 'dmg', op: 'add', amount: 4, targetScope: 'all_heroes' },
+            { id: 'eb_mk3', type: 'dict_mod', varScope: 'local', varName: 'Burn', dictKey: 'turns', op: 'add', amount: 2, targetScope: 'all_heroes' },
             { id: 'eb_mk4', type: 'var_mod', varScope: 'global', varName: 'Doom', op: 'add', amount: 1, targetScope: 'self' },
           ],
         },
         {
           id: 'es_mk2',
           name: 'Sovereign Cleave',
-          target: 'single_enemy',
+          target: 'single_hero',
           attackType: 'melee',
           description: '12–16 dmg',
           blocks: [{ id: 'eb_mk5', type: 'damage', min: 12, max: 16, scope: 'target' }],
@@ -715,7 +715,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
       lockDc: 14,
       goldRange: { min: 65, max: 95 },
       items: [
-        { id: 'it_phoenix', name: 'Phoenix Feather', type: 'consumable', rarity: 'legendary', description: 'Revives all fallen allies with 25 HP.', quantityMin: 1, quantityMax: 1, dropChance: 100, useBlocks: [{ id: 'ub_6', type: 'revive', hp: 25, scope: 'all_allies' }] },
+        { id: 'it_phoenix', name: 'Phoenix Feather', type: 'consumable', rarity: 'legendary', description: 'Revives all fallen allies with 25 HP.', quantityMin: 1, quantityMax: 1, dropChance: 100, useBlocks: [{ id: 'ub_6', type: 'revive', hp: 25, scope: 'all_heroes' }] },
       ],
     },
     {

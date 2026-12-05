@@ -356,7 +356,7 @@ export function buildScaledEnemyTemplate(
       id: `${id}_sk_1`,
       name: primarySkill?.name || (tier === 'boss' ? 'Devastating Blow' : 'Vicious Strike'),
       description: primarySkill?.description || 'Scaled attack driven by threat tier.',
-      target: 'single_enemy',
+      target: 'single_hero',
       attackType: primarySkill?.attackType ?? 'melee',
       blocks: [
         {
@@ -375,7 +375,7 @@ export function buildScaledEnemyTemplate(
       id: `${id}_sk_2`,
       name: secondarySkill?.name || (tier === 'boss' ? 'Cataclysmic Sweep' : 'Power Surge'),
       description: secondarySkill?.description || 'Heavy area pressure.',
-      target: tier === 'boss' ? 'all_enemies' : 'single_enemy',
+      target: tier === 'boss' ? 'all_heroes' : 'single_hero',
       attackType: secondarySkill?.attackType ?? 'magic',
       cooldownTurns: 2,
       blocks: [
@@ -384,7 +384,7 @@ export function buildScaledEnemyTemplate(
           type: 'damage',
           min: Math.max(stats.dmgMin, Math.round(stats.dmgMin * 0.9)),
           max: Math.max(stats.dmgMax, Math.round(stats.dmgMax * 1.15)),
-          scope: tier === 'boss' ? 'all_enemies' : 'target',
+          scope: tier === 'boss' ? 'all_heroes' : 'target',
         },
       ],
     });

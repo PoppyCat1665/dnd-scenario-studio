@@ -198,10 +198,10 @@ export const API_DOCS: ApiEntry[] = [
     summary: 'Clears a specific status stack (e.g. "Burn", "Bleed") or "all" local status stacks on the target(s).',
     params: [
       { name: 'varName', type: 'string', description: 'Variable name to cleanse, or "all"' },
-      { name: 'scope', type: 'Scope', description: 'self, target, all_allies, or all_enemies' },
+      { name: 'scope', type: 'Scope', description: 'self, target, all_heroes, all_monsters, ran_hero, ran_monster, ran_all, or a var target' },
     ],
     examples: [
-      'cure("Burn", all_allies)',
+      'cure("Burn", all_heroes)',
       'cure("all", self)',
     ],
   },
@@ -210,12 +210,12 @@ export const API_DOCS: ApiEntry[] = [
     name: 'revive',
     category: 'Combat & Actions',
     signature: 'revive(hp: number, scope: Scope)',
-    summary: 'Revives defeated (0 HP) units in the target scope with the specified HP.',
+    summary: 'Revives defeated (0 HP) units in the target scope with the specified HP. Random scopes pick 1 random fallen unit.',
     params: [
       { name: 'hp', type: 'number', description: 'HP restored on revival (clamped to maxHp)' },
-      { name: 'scope', type: 'Scope', description: 'all_allies, target, self, or all_enemies' },
+      { name: 'scope', type: 'Scope', description: 'all_heroes, ran_hero, target, self, all_monsters, ran_monster, ran_all, or a var target' },
     ],
-    examples: ['revive(18, all_allies)'],
+    examples: ['revive(18, all_heroes)', 'revive(15, ran_hero)'],
   },
   {
     id: 'give_take_item',
@@ -255,12 +255,38 @@ export const API_DOCS: ApiEntry[] = [
     ],
   },
   {
-    id: 'scopes',
-    name: 'Scopes (target, self, all_enemy, all_ally)',
+    id: 'faction_conditions',
+    name: 'Faction Checks (IsHero / IsMonster)',
+    category: 'Control Flow',
+    signature: 'IsHero(unit) | IsMonster(unit)',
+    summary: 'Checks whether a unit (target, actor, or a stored var target like Target1) is a Hero or a Monster. Defaults to target if omitted.',
+    examples: [
+      'var Target1 = ran_all\nif IsMonster(Target1):\n  dmg(10, Target1)\nelif IsHero(Target1):\n  heal(8, Target1)',
+    ],
+  },
+  {
+    id: 'target_var',
+    name: 'Store Target Variable (var)',
     category: 'Properties & Scopes',
-    signature: 'target | self | all_enemy | all_ally',
-    summary: 'Defines which combatant(s) receive an effect. all_enemies and all_allies are also accepted.',
-    examples: ['dmg(8..12, all_enemy)', 'heal(5..8, all_ally)'],
+    signature: 'var Target1 = ran_monster | ran_hero | ran_all | target | self',
+    summary: 'Picks and stores a specific unit in a named variable so multiple blocks and if-checks can act on that exact unit.',
+    examples: [
+      'var Target1 = ran_monster\ndmg(5..8, Target1)\nTarget1.Burn["dmg"] += 2',
+    ],
+  },
+  {
+    id: 'scopes',
+    name: 'Scopes (target, self, all_monsters, all_heroes, ran_*)',
+    category: 'Properties & Scopes',
+    signature: 'target | self | all_monsters | all_heroes | ran_monster | ran_hero | ran_all | <TargetVar>',
+    summary: 'Defines which combatant(s) receive an effect. Random scopes roll a fresh living unit each time they run (or a fallen unit for revive).',
+    examples: [
+      'dmg(8..12, all_monsters)',
+      'heal(5..8, all_heroes)',
+      'dmg(6..9, ran_monster)',
+      'heal(6, ran_hero)',
+      'dmg(10, ran_all)',
+    ],
   },
   {
     id: 'unit_props',
@@ -270,7 +296,7 @@ export const API_DOCS: ApiEntry[] = [
     summary: 'Readable properties inside conditions and math formulas. SP (Sanity) and Mana are also available as standalone identifiers (SP, maxSP, Mana, maxMana).',
     examples: [
       'if target.hp < 50%:\n  dmg(10 * Burn["dmg"], target)',
-      'if global.Doom.value >= 3:\n  dmg(global.Doom.value * 2, all_enemy)',
+      'if global.Doom.value >= 3:\n  dmg(global.Doom.value * 2, all_monsters)',
       'flip_coins(1, "50 + SP * 2"):\n  if_heads:\n    dmg(Mana * 2, target)',
     ],
   },

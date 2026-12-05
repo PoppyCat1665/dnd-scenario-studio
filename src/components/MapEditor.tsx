@@ -328,7 +328,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '250px 1fr', gap: 14 }}>
+      <div className="split-layout-wide">
         <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <strong style={{ fontSize: '0.85rem' }}>Terrain Brushes</strong>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>

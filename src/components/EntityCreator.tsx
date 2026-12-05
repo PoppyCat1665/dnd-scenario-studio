@@ -19,7 +19,7 @@ function makeBlankSkill(): Skill {
     id: `sk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
     name: 'New Skill',
     description: 'Auto-executes within its predetermined outcome range.',
-    target: 'single_enemy',
+    target: 'single_monster',
     blocks: [{ id: nextBlockId('dmg'), type: 'damage', min: 6, max: 10, scope: 'target' }],
   };
 }
@@ -106,22 +106,22 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
           className={`btn ${subTab === 'characters' ? 'btn-primary' : ''}`}
           onClick={() => setSubTab('characters')}
         >
-          <User size={15} /> Characters ({characters.length})
+          <User size={15} /> Heroes ({characters.length})
         </button>
         <button
           type="button"
           className={`btn ${subTab === 'enemies' ? 'btn-primary' : ''}`}
           onClick={() => setSubTab('enemies')}
         >
-          <Skull size={15} /> Enemies ({enemies.length})
+          <Skull size={15} /> Monsters ({enemies.length})
         </button>
       </div>
 
       {subTab === 'characters' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '220px 1fr', gap: 14 }}>
-          <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div className="split-layout">
+          <div className="card split-sidebar-list">
             <button type="button" className="btn btn-primary btn-sm" onClick={addCharacter}>
-              <Plus size={14} /> Add Character
+              <Plus size={14} /> Add Hero
             </button>
             {characters.map((ch) => (
               <button
@@ -144,7 +144,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
           </div>
 
           {activeChar ? (
-            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="card split-main-pane" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <h3 style={{ margin: 0 }}>{activeChar.name}</h3>
                 <button type="button" className="btn btn-sm btn-danger" onClick={() => deleteChar(activeChar.id)}>
@@ -301,10 +301,10 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
       )}
 
       {subTab === 'enemies' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '220px 1fr', gap: 14 }}>
-          <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div className="split-layout">
+          <div className="card split-sidebar-list">
             <button type="button" className="btn btn-primary btn-sm" onClick={addEnemy}>
-              <Plus size={14} /> Add Enemy
+              <Plus size={14} /> Add Monster
             </button>
             {enemies.map((en) => (
               <button
@@ -327,7 +327,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
           </div>
 
           {activeEnemy ? (
-            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="card split-main-pane" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <h3 style={{ margin: 0 }}>{activeEnemy.name}</h3>
                 <button type="button" className="btn btn-sm btn-danger" onClick={() => deleteEnemy(activeEnemy.id)}>
@@ -337,7 +337,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 }}>
                 <div>
-                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Enemy Name</label>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Monster Name</label>
                   <input
                     style={{ width: '100%' }}
                     value={activeEnemy.name}
@@ -669,16 +669,25 @@ const SkillListEditor: React.FC<{
                 value={skill.target}
                 onChange={(e) => updateSkill(idx, { ...skill, target: e.target.value as Skill['target'] })}
               >
-                <option value="single_enemy">Single Enemy</option>
-                <option value="random_enemy">Random Enemy</option>
-                <option value="all_enemies">All Enemies</option>
+                <option value="single_monster">Single Monster</option>
+                <option value="random_monster">Random Monster</option>
+                <option value="all_monsters">All Monsters</option>
                 <option value="self">Self</option>
-                <option value="single_ally">Single Ally</option>
-                <option value="random_ally">Random Ally</option>
-                <option value="all_allies">All Allies</option>
+                <option value="single_hero">Single Hero</option>
+                <option value="random_hero">Random Hero</option>
+                <option value="all_heroes">All Heroes</option>
+                <option value="random_all">Random Any (All)</option>
               </select>
               <select
-                value={skill.attackType ?? (skill.target === 'single_enemy' || skill.target === 'random_enemy' || skill.target === 'all_enemies' ? 'melee' : 'support')}
+                value={
+                  skill.attackType ??
+                  (skill.target === 'single_monster' ||
+                  skill.target === 'random_monster' ||
+                  skill.target === 'all_monsters' ||
+                  skill.target === 'random_all'
+                    ? 'melee'
+                    : 'support')
+                }
                 onChange={(e) => updateSkill(idx, { ...skill, attackType: e.target.value as SkillAttackType })}
                 title="Battle animation type"
               >

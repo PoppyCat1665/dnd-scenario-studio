@@ -924,15 +924,18 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         : pool[Math.floor(Math.random() * pool.length)];
 
     const aliveEnemies = combatants.filter((c) => c.kind === 'enemy' && c.currentHp > 0);
+    const aliveAll = combatants.filter((c) => c.currentHp > 0);
     const target =
-      chosenSkill.target === 'single_ally' || chosenSkill.target === 'random_ally'
+      chosenSkill.target === 'single_monster' || chosenSkill.target === 'random_monster' || chosenSkill.target === 'all_monsters'
         ? aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)] ?? activeActor
+        : chosenSkill.target === 'random_all'
+        ? aliveAll[Math.floor(Math.random() * aliveAll.length)] ?? activeActor
         : chosenSkill.target === 'self'
         ? activeActor
         : aliveHeroes[Math.floor(Math.random() * aliveHeroes.length)];
     const atkType: SkillAttackType =
       chosenSkill.attackType ??
-      (chosenSkill.target === 'single_enemy' || chosenSkill.target === 'random_enemy' || chosenSkill.target === 'all_enemies'
+      (chosenSkill.target === 'single_hero' || chosenSkill.target === 'random_hero' || chosenSkill.target === 'all_heroes' || chosenSkill.target === 'random_all'
         ? 'melee'
         : 'support');
 
@@ -986,7 +989,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         setBanner(`${activeActor.name} used "${chosenSkill.name}" → ${summary}`);
         onLog({
           category: 'auto_skill',
-          title: `[Enemy] ${activeActor.name} used "${chosenSkill.name}"`,
+          title: `[Monster] ${activeActor.name} used "${chosenSkill.name}"`,
           details: res.logs.length > 0 ? res.logs : ['Executed.'],
         });
         runLifecycleAndAdvance(activeActor, res.updatedCombatants, res.updatedGlobalVars);
@@ -1018,19 +1021,22 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
 
     setPendingTargetAction(null);
     setPendingConfirmSkill(null);
+    const aliveAll = combatants.filter((c) => c.currentHp > 0);
     const target =
       (explicitTargetId ? combatants.find((c) => c.instanceId === explicitTargetId) : undefined) ??
-      (skill.target === 'random_enemy'
+      (skill.target === 'random_monster'
         ? livingEnemies[Math.floor(Math.random() * livingEnemies.length)]
-        : skill.target === 'random_ally'
+        : skill.target === 'random_hero'
         ? livingHeroes[Math.floor(Math.random() * livingHeroes.length)]
+        : skill.target === 'random_all'
+        ? aliveAll[Math.floor(Math.random() * aliveAll.length)]
         : skill.target === 'self'
         ? activeActor
         : combatants.find((c) => c.instanceId === selectedTargetId && c.currentHp > 0) ?? livingEnemies[0]);
 
     const atkType: SkillAttackType =
       skill.attackType ??
-      (skill.target === 'single_enemy' || skill.target === 'random_enemy' || skill.target === 'all_enemies'
+      (skill.target === 'single_monster' || skill.target === 'random_monster' || skill.target === 'all_monsters' || skill.target === 'random_all'
         ? 'melee'
         : 'support');
 
@@ -1082,22 +1088,28 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       setBanner(`Not enough Mana for ${skill.name}! (Need ${mCost} Mana)`);
       return;
     }
-    if (skill.target === 'single_enemy') {
+    if (skill.target === 'single_monster') {
       setPendingConfirmSkill(null);
       setPendingTargetAction({ kind: 'skill', skill, targetSide: 'enemy' });
-      setBanner(`Select an Enemy target for "${skill.name}"...`);
+      setBanner(`Select a Monster target for "${skill.name}"...`);
       return;
     }
-    if (skill.target === 'single_ally') {
+    if (skill.target === 'single_hero') {
       setPendingConfirmSkill(null);
       setPendingTargetAction({ kind: 'skill', skill, targetSide: 'ally' });
-      setBanner(`Select an Ally target for "${skill.name}"...`);
+      setBanner(`Select a Hero target for "${skill.name}"...`);
       return;
     }
-    if (skill.target === 'random_enemy' || skill.target === 'random_ally') {
+    if (skill.target === 'random_monster' || skill.target === 'random_hero' || skill.target === 'random_all') {
       setPendingTargetAction(null);
       setPendingConfirmSkill(skill);
-      setBanner(`Confirm "${skill.name}" (picks a random ${skill.target === 'random_enemy' ? 'Enemy' : 'Ally'})...`);
+      const lbl =
+        skill.target === 'random_monster'
+          ? 'Monster'
+          : skill.target === 'random_hero'
+          ? 'Hero'
+          : 'Any Unit';
+      setBanner(`Confirm "${skill.name}" (picks a random ${lbl})...`);
       return;
     }
     executeHeroSkillOnTarget(skill);
@@ -1156,7 +1168,15 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     }
 
     const isDamageItem = blocks.some((b) => b.type === 'damage');
-    const isAllScopeOnly = blocks.every((b) => 'scope' in b && (b.scope === 'all_allies' || b.scope === 'all_enemies'));
+    const isAllScopeOnly = blocks.every(
+      (b) =>
+        'scope' in b &&
+        (b.scope === 'all_heroes' ||
+          b.scope === 'all_monsters' ||
+          b.scope === 'ran_hero' ||
+          b.scope === 'ran_monster' ||
+          b.scope === 'ran_all')
+    );
 
     if (!explicitTargetId && !isAllScopeOnly) {
       if (inCombat) {
@@ -3951,7 +3971,12 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                     >
                       <strong style={{ color: 'var(--gold)', fontSize: isCompactMobile ? '0.78rem' : '0.9rem' }}>
                         Confirm "{pendingConfirmSkill.name}"? (Targets a random{' '}
-                        {pendingConfirmSkill.target === 'random_enemy' ? 'Enemy' : 'Ally'})
+                        {pendingConfirmSkill.target === 'random_monster'
+                          ? 'Monster'
+                          : pendingConfirmSkill.target === 'random_hero'
+                          ? 'Hero'
+                          : 'Unit'}
+                        )
                       </strong>
                       <div style={{ display: 'flex', gap: 8 }}>
                         <button
@@ -3985,8 +4010,8 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                     >
                       <strong style={{ color: 'var(--gold)', fontSize: isCompactMobile ? '0.78rem' : '0.9rem' }}>
                         {pendingTargetAction.targetSide === 'ally'
-                          ? 'Click an Ally token on the left to use '
-                          : 'Click an Enemy token on the right to use '}
+                          ? 'Click a Hero token on the left to use '
+                          : 'Click a Monster token on the right to use '}
                         "{pendingTargetAction.kind === 'skill' ? pendingTargetAction.skill.name : pendingTargetAction.awarded.item.name}"
                       </strong>
                       <button
@@ -4015,7 +4040,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                           (activeActor.currentMana ?? 50) >= mCost;
                         const atkType =
                           skill.attackType ??
-                          (skill.target === 'single_enemy' || skill.target === 'random_enemy' || skill.target === 'all_enemies'
+                          (skill.target === 'single_monster' || skill.target === 'random_monster' || skill.target === 'all_monsters' || skill.target === 'random_all'
                             ? 'melee'
                             : 'support');
                         return (
@@ -4097,7 +4122,9 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                       const cost = skill.spCost ?? 0;
                       const atkType =
                         skill.attackType ??
-                        (skill.target === 'single_enemy' || skill.target === 'all_enemies' ? 'melee' : 'support');
+                        (skill.target === 'single_hero' || skill.target === 'random_hero' || skill.target === 'all_heroes' || skill.target === 'random_all'
+                          ? 'melee'
+                          : 'support');
                       return (
                         <div
                           key={skill.id}

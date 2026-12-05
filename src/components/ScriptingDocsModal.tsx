@@ -83,7 +83,7 @@ export const ScriptingDocsModal: React.FC<ScriptingDocsModalProps> = ({ onClose 
         </div>
 
         {/* 2-Pane Roblox-Style Body */}
-        <div style={{ display: 'grid', gridTemplateColumns: '260px 1fr', flex: 1, minHeight: 0 }}>
+        <div className="docs-split-layout">
           {/* Left Sidebar: Search + Categorized Tree */}
           <aside
             style={{

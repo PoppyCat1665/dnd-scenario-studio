@@ -66,7 +66,7 @@ Eldervale is a misty frontier valley bordered by the **Ashen Spine Mountains**. 
           id: 'sk_radiant_cleave',
           name: 'Radiant Cleave',
           description: 'Auto-executes a sun-charged strike; deals bonus damage if the enemy is weakened.',
-          target: 'single_enemy',
+          target: 'single_monster',
           blocks: [
             { id: 'b1', type: 'damage', min: 8, max: 13, scope: 'target' },
             {
@@ -106,7 +106,7 @@ Eldervale is a misty frontier valley bordered by the **Ashen Spine Mountains**. 
           id: 'sk_twin_bolts',
           name: 'Twin Arc Bolts',
           description: 'Fires two guaranteed lightning arcs at the target.',
-          target: 'single_enemy',
+          target: 'single_monster',
           blocks: [
             {
               id: 'b7',
@@ -120,8 +120,8 @@ Eldervale is a misty frontier valley bordered by the **Ashen Spine Mountains**. 
           id: 'sk_mist_mend',
           name: 'Silver Mist Mend',
           description: 'Bathes all allies in restorative mist.',
-          target: 'all_allies',
-          blocks: [{ id: 'b9', type: 'heal', min: 5, max: 8, scope: 'all_allies' }],
+          target: 'all_heroes',
+          blocks: [{ id: 'b9', type: 'heal', min: 5, max: 8, scope: 'all_heroes' }],
         },
       ],
     },
@@ -141,7 +141,7 @@ Eldervale is a misty frontier valley bordered by the **Ashen Spine Mountains**. 
           id: 'esk_jagged_slash',
           name: 'Jagged Slash',
           description: 'Guaranteed vicious cut.',
-          target: 'single_enemy',
+          target: 'single_hero',
           blocks: [{ id: 'eb1', type: 'damage', min: 5, max: 9, scope: 'target' }],
         },
         {
@@ -167,15 +167,15 @@ Eldervale is a misty frontier valley bordered by the **Ashen Spine Mountains**. 
           id: 'esk_ash_wave',
           name: 'Ashen Wave',
           description: 'Scorches all opposing heroes.',
-          target: 'all_enemies',
-          blocks: [{ id: 'eb3', type: 'damage', min: 4, max: 7, scope: 'all_enemies' }],
+          target: 'all_heroes',
+          blocks: [{ id: 'eb3', type: 'damage', min: 4, max: 7, scope: 'all_heroes' }],
         },
         {
           id: 'esk_ember_chant',
           name: 'Ember Chant',
           description: 'Heals all allied raiders.',
-          target: 'all_allies',
-          blocks: [{ id: 'eb4', type: 'heal', min: 4, max: 6, scope: 'all_allies' }],
+          target: 'all_monsters',
+          blocks: [{ id: 'eb4', type: 'heal', min: 4, max: 6, scope: 'all_monsters' }],
         },
       ],
     },

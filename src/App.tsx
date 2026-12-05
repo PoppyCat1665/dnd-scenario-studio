@@ -8,6 +8,7 @@ import {
   FolderOpen,
   History,
   Map as MapIcon,
+  MoreHorizontal,
   Music,
   Package,
   Play,
@@ -69,7 +70,7 @@ function createBlankScenario(): Scenario {
             id: `sk_${Date.now().toString(36)}`,
             name: 'Strike',
             description: 'Reliable weapon strike.',
-            target: 'single_enemy',
+            target: 'single_monster',
             blocks: [{ id: 'b_init', type: 'damage', min: 5, max: 8, scope: 'target' }],
           },
         ],
@@ -170,6 +171,7 @@ export function App() {
   const [advancedMode, setAdvancedMode] = useState<boolean>(true);
   const [changelogOpen, setChangelogOpen] = useState<boolean>(false);
   const [docsOpen, setDocsOpen] = useState<boolean>(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [tab, setTab] = useState<ActiveTab>('map');
   const [logs, setLogs] = useState<SessionLogEntry[]>([]);
   const [partyGold, setPartyGold] = useState(25);
@@ -402,24 +404,38 @@ export function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-          <button type="button" className="btn btn-sm" onClick={() => setView('home')}>
-            <ArrowLeft size={14} /> Scenarios
+        <div className="topbar-title-group" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+          <button type="button" className="btn btn-sm" onClick={() => setView('home')} title="Back to Scenarios">
+            <ArrowLeft size={14} /> <span className="topbar-desktop-only">Scenarios</span>
           </button>
-          <span className="badge badge-gold">VoyageScript</span>
-          <button type="button" className="btn btn-sm" onClick={() => setChangelogOpen(true)} title="Update Log">
+          <span className="badge badge-gold topbar-desktop-only">VoyageScript</span>
+          <button
+            type="button"
+            className="btn btn-sm topbar-desktop-only"
+            onClick={() => setChangelogOpen(true)}
+            title="Update Log"
+          >
             <History size={13} color="var(--gold)" /> {APP_VERSION}
           </button>
-          <button type="button" className="btn btn-sm" onClick={() => setDocsOpen(true)} title="Scripting Documentation">
+          <button
+            type="button"
+            className="btn btn-sm topbar-desktop-only"
+            onClick={() => setDocsOpen(true)}
+            title="Scripting Documentation"
+          >
             <BookOpen size={13} color="var(--cyan)" /> Docs
           </button>
-          <strong style={{ fontSize: '1.05rem' }}>{scenario.meta.name}</strong>
+          <strong className="topbar-scenario-title" style={{ fontSize: '1.05rem' }}>
+            {scenario.meta.name}
+          </strong>
           {statusMsg && (
-            <span style={{ fontSize: '0.8rem', color: 'var(--emerald)' }}>{statusMsg}</span>
+            <span className="topbar-desktop-only" style={{ fontSize: '0.8rem', color: 'var(--emerald)' }}>
+              {statusMsg}
+            </span>
           )}
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, flexShrink: 0 }}>
           <input
             ref={zipInputRef}
             type="file"
@@ -446,32 +462,138 @@ export function App() {
           />
           <button
             type="button"
-            className={`btn btn-sm ${advancedMode ? 'btn-primary' : ''}`}
+            className={`btn btn-sm topbar-desktop-only ${advancedMode ? 'btn-primary' : ''}`}
             onClick={() => setAdvancedMode((m) => !m)}
             title="Toggle between Simple and Advanced Creator Mode"
           >
             Mode: {advancedMode ? 'Advanced' : 'Simple'}
           </button>
           <button type="button" className="btn btn-sm btn-primary" onClick={() => handleStartScenario(scenario)}>
-            <Play size={14} /> Start Scenario
+            <Play size={14} /> <span className="topbar-desktop-only">Start Scenario</span>
+            <span className="topbar-mobile-only">Play</span>
           </button>
-          <button type="button" className="btn btn-sm" onClick={() => folderInputRef.current?.click()}>
+          <button
+            type="button"
+            className="btn btn-sm topbar-desktop-only"
+            onClick={() => folderInputRef.current?.click()}
+          >
             <FolderOpen size={14} /> Import Folder
           </button>
-          <button type="button" className="btn btn-sm" onClick={() => zipInputRef.current?.click()}>
+          <button
+            type="button"
+            className="btn btn-sm topbar-desktop-only"
+            onClick={() => zipInputRef.current?.click()}
+          >
             <Upload size={14} /> Import .vss / .json
           </button>
-          <button type="button" className="btn btn-sm" onClick={() => exportScenarioVss(scenario)}>
+          <button
+            type="button"
+            className="btn btn-sm topbar-desktop-only"
+            onClick={() => exportScenarioVss(scenario)}
+          >
             <Download size={14} /> Export .vss
           </button>
           <button
             type="button"
-            className="btn btn-sm"
+            className="btn btn-sm topbar-desktop-only"
             onClick={() => setScenario(STARTER_SCENARIO)}
             title="Reset to starter scenario"
           >
             <RotateCcw size={14} /> Reset
           </button>
+
+          {/* Mobile overflow menu */}
+          <div className="topbar-menu-wrap topbar-mobile-only">
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label="More studio actions"
+              title="More actions"
+            >
+              <MoreHorizontal size={16} />
+            </button>
+            {mobileMenuOpen && (
+              <>
+                <div
+                  style={{ position: 'fixed', inset: 0, zIndex: 55 }}
+                  onClick={() => setMobileMenuOpen(false)}
+                />
+                <div className="topbar-menu-popover">
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${advancedMode ? 'btn-primary' : ''}`}
+                    onClick={() => {
+                      setAdvancedMode((m) => !m);
+                      setMobileMenuOpen(false);
+                    }}
+                  >
+                    Mode: {advancedMode ? 'Advanced' : 'Simple'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      setDocsOpen(true);
+                      setMobileMenuOpen(false);
+                    }}
+                  >
+                    <BookOpen size={14} color="var(--cyan)" /> Docs
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      setChangelogOpen(true);
+                      setMobileMenuOpen(false);
+                    }}
+                  >
+                    <History size={14} color="var(--gold)" /> {APP_VERSION}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      folderInputRef.current?.click();
+                      setMobileMenuOpen(false);
+                    }}
+                  >
+                    <FolderOpen size={14} /> Import Folder
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      zipInputRef.current?.click();
+                      setMobileMenuOpen(false);
+                    }}
+                  >
+                    <Upload size={14} /> Import .vss / .json
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      exportScenarioVss(scenario);
+                      setMobileMenuOpen(false);
+                    }}
+                  >
+                    <Download size={14} /> Export .vss
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    onClick={() => {
+                      setScenario(STARTER_SCENARIO);
+                      setMobileMenuOpen(false);
+                    }}
+                  >
+                    <RotateCcw size={14} /> Reset Scenario
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
@@ -513,7 +635,7 @@ export function App() {
               className={`tab-btn ${tab === 'creator' ? 'active' : ''}`}
               onClick={() => setTab('creator')}
             >
-              <Users size={15} /> Characters &amp; Enemies
+              <Users size={15} /> Heroes &amp; Monsters
             </button>
             <button
               type="button"

@@ -113,16 +113,29 @@ export const EncounterRunner: React.FC<EncounterRunnerProps> = ({
     combatants[0];
 
   const handleAutoExecuteSkill = (actor: CombatantState, skill: Skill) => {
+    const aliveMonsters = combatants.filter((c) => c.kind === 'enemy' && c.currentHp > 0);
+    const aliveHeroes = combatants.filter((c) => c.kind === 'character' && c.currentHp > 0);
+    const aliveAll = combatants.filter((c) => c.currentHp > 0);
+    let resolvedTarget = validTarget;
+    if (skill.target === 'self') {
+      resolvedTarget = actor;
+    } else if (skill.target === 'random_monster') {
+      resolvedTarget = aliveMonsters[Math.floor(Math.random() * aliveMonsters.length)] ?? validTarget;
+    } else if (skill.target === 'random_hero') {
+      resolvedTarget = aliveHeroes[Math.floor(Math.random() * aliveHeroes.length)] ?? validTarget;
+    } else if (skill.target === 'random_all') {
+      resolvedTarget = aliveAll[Math.floor(Math.random() * aliveAll.length)] ?? validTarget;
+    }
     const res = executeEffectBlocks(
       skill.blocks,
       actor.instanceId,
-      validTarget?.instanceId,
+      resolvedTarget?.instanceId,
       combatants
     );
     setCombatants(res.updatedCombatants);
     onLog({
       category: 'auto_skill',
-      title: `${actor.name} auto-executed "${skill.name}"`,
+      title: `${actor.name} auto-executed "${skill.name}"${resolvedTarget ? ` -> ${resolvedTarget.name}` : ''}`,
       details: res.logs.length > 0 ? res.logs : ['Skill executed.'],
     });
   };
@@ -202,7 +215,7 @@ export const EncounterRunner: React.FC<EncounterRunnerProps> = ({
           Click <strong>Load All Scenario Units</strong> or add individual characters/enemies above to start an encounter.
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.15fr', gap: 14 }}>
+        <div className="split-layout-equal">
           <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <h3 style={{ margin: '0 0 4px 0' }}>Turn Order & Targets</h3>
             {combatants.map((c, idx) => {

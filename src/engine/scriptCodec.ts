@@ -19,14 +19,88 @@ function formatScope(scope: TargetScope): string {
   return scope;
 }
 
-function parseScope(raw: string): TargetScope | null {
-  const norm = raw.trim().replace(/^["']|["']$/g, '').toLowerCase().replace(/\s+/g, '_');
-  if (norm === 'all_enemy') return 'all_enemies';
-  if (norm === 'all_ally') return 'all_allies';
-  if (norm === 'target' || norm === 'self' || norm === 'all_enemies' || norm === 'all_allies') {
-    return norm;
+const BUILTIN_SCOPES = new Set([
+  'target',
+  'self',
+  'all_monsters',
+  'all_heroes',
+  'ran_monster',
+  'ran_hero',
+  'ran_all',
+]);
+
+export function parseScope(raw: string, definedTargetVars?: Set<string>): TargetScope | null {
+  const trimmed = raw.trim().replace(/^["']|["']$/g, '');
+  const norm = trimmed.toLowerCase().replace(/\s+/g, '_');
+  if (norm === 'all_enemy' || norm === 'all_enemies' || norm === 'all_monster' || norm === 'all_monsters') {
+    return 'all_monsters';
+  }
+  if (norm === 'all_ally' || norm === 'all_allies' || norm === 'all_hero' || norm === 'all_heroes') {
+    return 'all_heroes';
+  }
+  if (
+    norm === 'ran_monster' ||
+    norm === 'ran_monsters' ||
+    norm === 'random_monster' ||
+    norm === 'random_monsters' ||
+    norm === 'ran_enemy' ||
+    norm === 'ran_enemies' ||
+    norm === 'random_enemy'
+  ) {
+    return 'ran_monster';
+  }
+  if (
+    norm === 'ran_hero' ||
+    norm === 'ran_heroes' ||
+    norm === 'random_hero' ||
+    norm === 'random_heroes' ||
+    norm === 'ran_ally' ||
+    norm === 'ran_allies' ||
+    norm === 'random_ally'
+  ) {
+    return 'ran_hero';
+  }
+  if (norm === 'ran_all' || norm === 'random_all') {
+    return 'ran_all';
+  }
+  if (BUILTIN_SCOPES.has(norm)) {
+    return norm as TargetScope;
+  }
+  if (definedTargetVars && definedTargetVars.has(trimmed)) {
+    return trimmed;
   }
   return null;
+}
+
+export function collectTargetVarNames(blocks: EffectBlock[]): string[] {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  const walk = (list: EffectBlock[]) => {
+    for (const b of list) {
+      if (b.type === 'target_var' && b.varName && !seen.has(b.varName)) {
+        seen.add(b.varName);
+        names.push(b.varName);
+      } else if (b.type === 'repeat') {
+        walk(b.children);
+      } else if (b.type === 'if') {
+        walk(b.thenBlocks);
+        for (const el of b.elifBranches ?? []) walk(el.blocks);
+        walk(b.elseBlocks);
+      } else if (b.type === 'coin_flip') {
+        walk(b.onHeads);
+        walk(b.onTails);
+      }
+    }
+  };
+  walk(blocks);
+  return names;
+}
+
+function normalizeUnitSubject(raw: string): string {
+  const low = raw.toLowerCase();
+  if (low === 'actor' || low === 'self') return 'actor';
+  if (low === 'target') return 'target';
+  return raw;
 }
 
 export function formatCondition(cond: ConditionExpr): string {
@@ -35,6 +109,10 @@ export function formatCondition(cond: ConditionExpr): string {
       return `${cond.subject}.hp < ${cond.percent}%`;
     case 'hp_above_pct':
       return `${cond.subject}.hp > ${cond.percent}%`;
+    case 'is_hero':
+      return `IsHero(${cond.subject})`;
+    case 'is_monster':
+      return `IsMonster(${cond.subject})`;
     case 'coin_toss':
       return `coin == "${cond.expected}"`;
     case 'dice_gte':
@@ -48,21 +126,38 @@ export function formatCondition(cond: ConditionExpr): string {
   }
 }
 
-export function parseCondition(raw: string): ConditionExpr | null {
+export function parseCondition(raw: string, definedTargetVars?: Set<string>): ConditionExpr | null {
   const s = raw.trim();
-  let m = s.match(/^(actor|target)\.hp\s*<\s*(\d+)%?$/i);
+  const isValidUnitSubj = (subj: string) => {
+    const low = subj.toLowerCase();
+    return low === 'actor' || low === 'self' || low === 'target' || Boolean(definedTargetVars?.has(subj));
+  };
+
+  let m = s.match(/^IsHero(?:\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\))?$/i);
   if (m) {
+    const rawSubj = m[1] ?? 'target';
+    if (!isValidUnitSubj(rawSubj)) return null;
+    return { kind: 'is_hero', subject: normalizeUnitSubject(rawSubj) };
+  }
+  m = s.match(/^IsMonster(?:\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\))?$/i);
+  if (m) {
+    const rawSubj = m[1] ?? 'target';
+    if (!isValidUnitSubj(rawSubj)) return null;
+    return { kind: 'is_monster', subject: normalizeUnitSubject(rawSubj) };
+  }
+  m = s.match(/^([A-Za-z_][A-Za-z0-9_]*)\.hp\s*<\s*(\d+)%?$/i);
+  if (m && isValidUnitSubj(m[1])) {
     return {
       kind: 'hp_below_pct',
-      subject: m[1].toLowerCase() as 'actor' | 'target',
+      subject: normalizeUnitSubject(m[1]),
       percent: Number(m[2]),
     };
   }
-  m = s.match(/^(actor|target)\.hp\s*>\s*(\d+)%?$/i);
-  if (m) {
+  m = s.match(/^([A-Za-z_][A-Za-z0-9_]*)\.hp\s*>\s*(\d+)%?$/i);
+  if (m && isValidUnitSubj(m[1])) {
     return {
       kind: 'hp_above_pct',
-      subject: m[1].toLowerCase() as 'actor' | 'target',
+      subject: normalizeUnitSubject(m[1]),
       percent: Number(m[2]),
     };
   }
@@ -81,22 +176,24 @@ export function parseCondition(raw: string): ConditionExpr | null {
       threshold: Number(m[2]),
     };
   }
-  m = s.match(/^(global|actor|target)\.([A-Za-z0-9_]+)\[["']([A-Za-z0-9_]+)["']\]\s*(>=|<=|==|>|<)\s*(-?\d+)$/i);
-  if (m) {
+  m = s.match(/^([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z0-9_]+)\[["']([A-Za-z0-9_]+)["']\]\s*(>=|<=|==|>|<)\s*(-?\d+)$/i);
+  if (m && (m[1].toLowerCase() === 'global' || isValidUnitSubj(m[1]))) {
+    const subj = m[1].toLowerCase() === 'global' ? 'global' : normalizeUnitSubject(m[1]);
     return {
       kind: 'var_cmp',
-      subject: m[1].toLowerCase() as VarSubject,
+      subject: subj as VarSubject,
       varName: m[2],
       field: m[3] as VarField,
       op: m[4] as CompareOp,
       value: Number(m[5]),
     };
   }
-  m = s.match(/^(global|actor|target)\.([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)\s*(>=|<=|==|>|<)\s*(-?\d+)$/i);
-  if (m) {
+  m = s.match(/^([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)\s*(>=|<=|==|>|<)\s*(-?\d+)$/i);
+  if (m && (m[1].toLowerCase() === 'global' || isValidUnitSubj(m[1]))) {
+    const subj = m[1].toLowerCase() === 'global' ? 'global' : normalizeUnitSubject(m[1]);
     return {
       kind: 'var_cmp',
-      subject: m[1].toLowerCase() as VarSubject,
+      subject: subj as VarSubject,
       varName: m[2],
       field: m[3] as VarField,
       op: m[4] as CompareOp,
@@ -129,6 +226,9 @@ export function blocksToScript(blocks: EffectBlock[], indent = 0): string {
 
   for (const b of blocks) {
     switch (b.type) {
+      case 'target_var':
+        lines.push(`${pad}var ${b.varName} = ${formatScope(b.scope)}`);
+        break;
       case 'damage':
         lines.push(
           b.formula
@@ -292,6 +392,7 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
   const errors: string[] = [];
   const root: EffectBlock[] = [];
   const stack: PyFrame[] = [{ indent: -1, kind: 'root', blocks: root }];
+  const definedTargetVars = new Set<string>();
 
   for (let i = 0; i < lines.length; i++) {
     const lineNum = i + 1;
@@ -317,14 +418,35 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
 
     const top = stack[stack.length - 1];
 
+    // var Target1 = ran_monster
+    let m = trimmed.match(/^var\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([A-Za-z0-9_]+)$/i);
+    if (m) {
+      const varName = m[1];
+      const scope = parseScope(m[2], definedTargetVars);
+      if (!scope) {
+        errors.push(
+          `Line ${lineNum}: Unknown target scope "${m[2]}". Use ran_monster, ran_hero, ran_all, target, self, all_monsters, or all_heroes.`
+        );
+        continue;
+      }
+      definedTargetVars.add(varName);
+      top.blocks.push({
+        id: nextBlockId('tvar'),
+        type: 'target_var',
+        varName,
+        scope,
+      });
+      continue;
+    }
+
     // elif <cond>:
-    let m = trimmed.match(/^elif\s+(.+?)\s*:$/i);
+    m = trimmed.match(/^elif\s+(.+?)\s*:$/i);
     if (m) {
       if (top.kind !== 'if' || top.node?.type !== 'if') {
         errors.push(`Line ${lineNum}: "elif" must align with a preceding "if" statement.`);
         continue;
       }
-      const cond = parseCondition(m[1]);
+      const cond = parseCondition(m[1], definedTargetVars);
       if (!cond) {
         errors.push(`Line ${lineNum}: Invalid elif condition "${m[1]}".`);
         continue;
@@ -391,10 +513,10 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
     // if <cond>:
     m = trimmed.match(/^if\s+(.+?)\s*:$/i);
     if (m) {
-      const cond = parseCondition(m[1]);
+      const cond = parseCondition(m[1], definedTargetVars);
       if (!cond) {
         errors.push(
-          `Line ${lineNum}: Invalid condition "${m[1]}". Try target.hp < 50%, has_item("Key", 1), or target.Burn["turns"] > 0.`
+          `Line ${lineNum}: Invalid condition "${m[1]}". Try IsHero(target), IsMonster(target), target.hp < 50%, has_item("Key", 1), or target.Burn["turns"] > 0.`
         );
         continue;
       }
@@ -418,9 +540,11 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       const blockType: 'damage' | 'heal' | 'heal_sp' | 'heal_mana' | 'shield' =
         fn === 'heal_sp' ? 'heal_sp' : fn === 'heal_mana' ? 'heal_mana' : fn === 'heal' ? 'heal' : fn === 'shield' ? 'shield' : 'damage';
       const rawExpr = m[2].trim().replace(/^["']|["']$/g, '');
-      const scope = parseScope(m[3]);
+      const scope = parseScope(m[3], definedTargetVars);
       if (!scope) {
-        errors.push(`Line ${lineNum}: Unknown target "${m[3]}". Use target, self, all_enemy, or all_ally.`);
+        errors.push(
+          `Line ${lineNum}: Unknown target "${m[3]}". Use target, self, all_monsters, all_heroes, ran_monster, ran_hero, ran_all, or a var target.`
+        );
         continue;
       }
       const rangeMatch = rawExpr.match(/^(\d+)\.\.(\d+)$/);
@@ -448,7 +572,7 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       /^skip_turn\(\s*(\d+)\s*,\s*([^,)]+)(?:\s*,\s*["'](local|global)["']\s*,\s*["']([A-Za-z0-9_]+)["']\s*,\s*(\d+))?\s*\)$/i
     );
     if (m) {
-      const scope = parseScope(m[2]);
+      const scope = parseScope(m[2], definedTargetVars);
       if (!scope) {
         errors.push(`Line ${lineNum}: Unknown target "${m[2]}".`);
         continue;
@@ -473,7 +597,7 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
     m = trimmed.match(/^buff\(\s*["']([a-z]+)["']\s*,\s*([+-]?\d+)\s*,\s*(\d+)\s*,\s*([^)]+)\s*\)$/i);
     if (m) {
       const stat = m[1].toLowerCase() as StatKey;
-      const scope = parseScope(m[4]);
+      const scope = parseScope(m[4], definedTargetVars);
       if (!VALID_STATS.includes(stat)) {
         errors.push(`Line ${lineNum}: Unknown stat "${m[1]}".`);
         continue;
@@ -493,19 +617,24 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       continue;
     }
 
-    // Python dict assignment: target.Burn["dmg"] += 3, self.Burn["turns"] -= 1, global.Quest["stage"] = 2
+    // Python dict assignment: target.Burn["dmg"] += 3, self.Burn["turns"] -= 1, Target1.Burn["dmg"] += 2, global.Quest["stage"] = 2
     m = trimmed.match(
-      /^(global|target|self|actor|all_enemy|all_enemies|all_ally|all_allies)\.([A-Za-z0-9_]+)\[["']([A-Za-z0-9_]+)["']\]\s*(\+=|-=|=)\s*(-?\d+)$/i
+      /^([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z0-9_]+)\[["']([A-Za-z0-9_]+)["']\]\s*(\+=|-=|=)\s*(-?\d+)$/i
     );
     if (m) {
-      const subj = m[1].toLowerCase();
-      const varScope: 'global' | 'local' = subj === 'global' ? 'global' : 'local';
-      const scope: TargetScope =
+      const rawSubj = m[1];
+      const subjLow = rawSubj.toLowerCase();
+      const varScope: 'global' | 'local' = subjLow === 'global' ? 'global' : 'local';
+      const parsedScope: TargetScope | null =
         varScope === 'global'
           ? 'self'
-          : subj === 'actor'
+          : subjLow === 'actor'
           ? 'self'
-          : (parseScope(subj) ?? 'target');
+          : parseScope(rawSubj, definedTargetVars);
+      if (!parsedScope) {
+        errors.push(`Line ${lineNum}: Unknown target "${rawSubj}".`);
+        continue;
+      }
       const rawOp = m[4];
       const num = Number(m[5]);
       top.blocks.push({
@@ -516,7 +645,7 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
         dictKey: m[3],
         op: rawOp === '=' ? 'set' : 'add',
         amount: rawOp === '-=' ? -num : num,
-        targetScope: scope,
+        targetScope: parsedScope,
       });
       continue;
     }
@@ -527,7 +656,7 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
     );
     if (m) {
       const varScope = m[2].toLowerCase() as 'global' | 'local';
-      const scope = m[6] ? parseScope(m[6]) : 'self';
+      const scope = m[6] ? parseScope(m[6], definedTargetVars) : 'self';
       if (!scope) {
         errors.push(`Line ${lineNum}: Unknown target "${m[6]}".`);
         continue;
@@ -549,7 +678,7 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
     m = trimmed.match(/^(add|set)_var\(\s*["'](global|local)["']\s*,\s*["']([A-Za-z0-9_]+)["']\s*,\s*(-?\d+)(?:\s*,\s*([^)]+))?\s*\)$/i);
     if (m) {
       const varScope = m[2].toLowerCase() as 'global' | 'local';
-      const scope = m[5] ? parseScope(m[5]) : 'self';
+      const scope = m[5] ? parseScope(m[5], definedTargetVars) : 'self';
       if (!scope) {
         errors.push(`Line ${lineNum}: Unknown target "${m[5]}".`);
         continue;
@@ -569,7 +698,7 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
     // deal_var("local", "Burn", "dmg", target)
     m = trimmed.match(/^deal_var\(\s*["'](global|local)["']\s*,\s*["']([A-Za-z0-9_]+)["']\s*,\s*["']([A-Za-z0-9_]+)["']\s*,\s*([^)]+)\s*\)$/i);
     if (m) {
-      const scope = parseScope(m[4]);
+      const scope = parseScope(m[4], definedTargetVars);
       if (!scope) {
         errors.push(`Line ${lineNum}: Unknown target "${m[4]}".`);
         continue;
@@ -610,10 +739,10 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       continue;
     }
 
-    // cure("Burn", self) / cure("all", all_allies)
+    // cure("Burn", self) / cure("all", all_heroes)
     m = trimmed.match(/^cure\(\s*["']([A-Za-z0-9_]+)["']\s*,\s*([^)]+)\s*\)$/i);
     if (m) {
-      const scope = parseScope(m[2]);
+      const scope = parseScope(m[2], definedTargetVars);
       if (!scope) {
         errors.push(`Line ${lineNum}: Unknown target "${m[2]}".`);
         continue;
@@ -627,10 +756,10 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       continue;
     }
 
-    // revive(15, all_allies)
+    // revive(15, all_heroes)
     m = trimmed.match(/^revive\(\s*(\d+)\s*,\s*([^)]+)\s*\)$/i);
     if (m) {
-      const scope = parseScope(m[2]);
+      const scope = parseScope(m[2], definedTargetVars);
       if (!scope) {
         errors.push(`Line ${lineNum}: Unknown target "${m[2]}".`);
         continue;

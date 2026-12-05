@@ -20,12 +20,12 @@ An interactive **2D RPG Campaign Studio + Playable Engine** built with React, Ty
   - **Ambushed from Behind (`enemy_behind`):** Immediate Enemy Advantage (all enemies act first).
   - **Guardians:** Prompt with **Engage & Fight!** or **I'm not ready (Step Back)**.
 - **Sanity (SP) & Mana:** Separate **Sanity (`SP`)** and **Mana** resources with independent skill costs (`spCost`, `manaCost`), HUD bars, and formula identifiers (`SP`, `maxSP`, `Mana`, `maxMana`).
-- **Random Target Skills:** `Random Enemy` and `Random Ally` skill targets with a **Confirm / Cancel** bar before rolling the target.
+- **Random Target Skills & Scopes:** Hero/Monster skill targets (`Single/Random/All Monster`, `Single/Random/All Hero`, `Random Any (All)`) with a **Confirm / Cancel** bar before rolling random targets, plus EffectBlock scopes `ran_monster`, `ran_hero`, `ran_all`, `all_monsters`, and `all_heroes`.
 - **Skip Turn & Stacks:** `skip_turn` EffectBlock stuns targets for N turns, with optional stack variable spending (`local` or `global`).
 
 ### 2. Scenario Studio & Scripting Engine
 - **Map Editor:** Multi-area maps, terrain brushes, **Spawn Zones** (with safe `minPlayerDist` buffer), **Merchant Shop Nodes**, **Conditional Locked Doors** (`has_item`, `enemy_defeated`, `event_resolved`, `global_var`), **Event Triggers**, and **World Portal Graph**.
-- **Visual & Python-Style Script Builder:** Write scripts using drag/block UI, Python-like text (`dmg()`, `heal()`, `heal_sp()`, `heal_mana()`, `skip_turn()`, `shield()`, `buff()`, `flip_coins()`, `if/elif/else`, `for _ in range(n):`), or the **Visual Node Graph**, with autocomplete and dry-run testing.
+- **Visual & Python-Style Script Builder:** Write scripts using drag/block UI, Python-like text (`var Target1 = ran_monster`, `dmg()`, `heal()`, `heal_sp()`, `heal_mana()`, `skip_turn()`, `shield()`, `buff()`, `flip_coins()`, `if IsHero(Target1):` / `IsMonster(Target1)`, `for _ in range(n):`), or the **Visual Node Graph**, with autocomplete and dry-run testing.
 - **Variables & Adjustable Rules:** Python-dict local/global variables, XP/HP/Damage level-scaling formulas, directional ambush & sight-cone rules, and Global Combat/Turn Start/End lifecycle hooks.
 
 ---
@@ -43,6 +43,11 @@ npm test         # Run Vitest suite
 ---
 
 ## Changelog
+
+### v2.8.0-dev12 (2026-12-04)
+- **Mobile Studio UI Overhaul:** Collapsed the studio topbar into a single compact row on mobile (`←`, title, `Play`, and a `⋯` overflow menu for Mode/Docs/Changelog/Import/Export/Reset), turned studio tabs into a single-row horizontally scrollable strip, and converted split-pane editors (Heroes & Monsters, Loot Chests, Map Editor, Sandbox Combat, API Docs) to responsive stacked layouts with horizontal picker strips and tighter card/EffectBuilder padding.
+- **Hero / Monster Scopes & Random Targets:** Replaced relative `Enemy`/`Ally` scopes and skill targets everywhere with absolute Hero/Monster targeting (`all_monsters`, `all_heroes`, `ran_monster`, `ran_hero`, `ran_all`, plus `random_all` skill target and Sandbox Combat support), while keeping legacy script aliases.
+- **Target Variables & Faction Checks:** Added `var Target1 = ran_monster` (store & reuse a picked unit across multiple blocks) and `IsHero(unit)` / `IsMonster(unit)` conditions across Blocks, VoyageScript, Visual Node Graph, Runtime, and API Docs.
 
 ### v2.8.0-dev11 (2026-12-04)
 - Added automatic **Compact Mobile Landscape Mode** (`height <= 520px`) in Play Mode: `38px` map tiles, slim Exploration HUD, auto-collapsed `Party Stats` & `Log`, and compact touch controls (`92×92` Joystick, `66×66` Interact).

@@ -8,6 +8,7 @@ interface GraphNode {
   kind:
     | 'start'
     | 'branch'
+    | 'target_var'
     | 'damage'
     | 'heal'
     | 'shield'
@@ -126,6 +127,7 @@ function blocksToGraph(blocks: EffectBlock[]): { nodes: GraphNode[]; edges: Grap
       const node: GraphNode = {
         id: nid,
         kind:
+          b.type === 'target_var' ||
           b.type === 'damage' ||
           b.type === 'heal' ||
           b.type === 'shield' ||
@@ -138,7 +140,9 @@ function blocksToGraph(blocks: EffectBlock[]): { nodes: GraphNode[]; edges: Grap
         x: curX,
         y: curY,
         title:
-          b.type === 'damage'
+          b.type === 'target_var'
+            ? 'Store Target (var)'
+            : b.type === 'damage'
             ? 'Deal Damage'
             : b.type === 'heal'
             ? 'Heal'
@@ -151,7 +155,9 @@ function blocksToGraph(blocks: EffectBlock[]): { nodes: GraphNode[]; edges: Grap
             : b.type === 'var_mod'
             ? 'Write Variable'
             : 'Say a line',
-        ...(b.type === 'damage' || b.type === 'heal' || b.type === 'shield'
+        ...(b.type === 'target_var'
+          ? { varName: b.varName, scope: b.scope }
+          : b.type === 'damage' || b.type === 'heal' || b.type === 'shield'
           ? { min: b.min, max: b.max, formula: b.formula, scope: b.scope }
           : b.type === 'item_mod'
           ? { itemOp: b.op, itemName: b.itemName, quantity: b.quantity }
@@ -180,6 +186,9 @@ function blocksToGraph(blocks: EffectBlock[]): { nodes: GraphNode[]; edges: Grap
 
 function graphToBlocks(nodes: GraphNode[], edges: GraphEdge[]): EffectBlock[] {
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  const definedTargetVars = new Set(
+    nodes.filter((n) => n.kind === 'target_var' && n.varName).map((n) => n.varName!)
+  );
   const visited = new Set<string>();
 
   const compileChain = (fromId: string, port: GraphEdge['fromPort']): EffectBlock[] => {
@@ -191,7 +200,7 @@ function graphToBlocks(nodes: GraphNode[], edges: GraphEdge[]): EffectBlock[] {
 
     if (n.kind === 'branch') {
       const cond: ConditionExpr =
-        parseCondition(n.conditionText ?? '') ?? {
+        parseCondition(n.conditionText ?? '', definedTargetVars) ?? {
           kind: 'hp_below_pct',
           subject: 'target',
           percent: 50,
@@ -222,7 +231,14 @@ function graphToBlocks(nodes: GraphNode[], edges: GraphEdge[]): EffectBlock[] {
     }
 
     let blk: EffectBlock;
-    if (n.kind === 'damage' || n.kind === 'heal' || n.kind === 'shield') {
+    if (n.kind === 'target_var') {
+      blk = {
+        id: nextBlockId('tvar'),
+        type: 'target_var',
+        varName: n.varName || 'Target1',
+        scope: n.scope ?? 'ran_monster',
+      };
+    } else if (n.kind === 'damage' || n.kind === 'heal' || n.kind === 'shield') {
       blk = {
         id: nextBlockId(n.kind.slice(0, 3)),
         type: n.kind,

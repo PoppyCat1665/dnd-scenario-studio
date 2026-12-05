@@ -23,6 +23,7 @@ import type {
 } from '../types/scenario';
 import {
   blocksToScript,
+  collectTargetVarNames,
   nextBlockId,
   scriptToBlocks,
   summarizeOutcomeRange,
@@ -49,8 +50,11 @@ interface AutocompleteItem {
 const SCOPE_SUGGESTIONS: AutocompleteItem[] = [
   { label: 'target', insert: 'target', detail: 'Scope: primary target' },
   { label: 'self', insert: 'self', detail: 'Scope: caster / actor' },
-  { label: 'all_enemies', insert: 'all_enemies', detail: 'Scope: all living enemies' },
-  { label: 'all_allies', insert: 'all_allies', detail: 'Scope: all living allies' },
+  { label: 'all_monsters', insert: 'all_monsters', detail: 'Scope: all living monsters' },
+  { label: 'all_heroes', insert: 'all_heroes', detail: 'Scope: all living heroes' },
+  { label: 'ran_monster', insert: 'ran_monster', detail: 'Scope: 1 random living monster' },
+  { label: 'ran_hero', insert: 'ran_hero', detail: 'Scope: 1 random living hero' },
+  { label: 'ran_all', insert: 'ran_all', detail: 'Scope: 1 random living unit (any)' },
 ];
 
 const STAT_SUGGESTIONS: AutocompleteItem[] = [
@@ -62,6 +66,8 @@ const FN_SIGNATURES: Record<string, string[]> = {
   dmg: ['amount_or_formula', 'scope'],
   deal: ['amount_or_formula', 'scope'],
   heal: ['amount_or_formula', 'scope'],
+  heal_sp: ['amount_or_formula', 'scope'],
+  heal_mana: ['amount_or_formula', 'scope'],
   shield: ['amount_or_formula', 'scope'],
   buff: ['"stat"', 'delta', 'turns', 'scope'],
   add_stack: ['"varName"', 'potencyDelta', 'countDelta', 'scope'],
@@ -156,9 +162,11 @@ function analyzeScriptContext(text: string, pos: number): ScriptCursorContext {
 }
 
 const BASE_PY_SUGGESTIONS: AutocompleteItem[] = [
+  { label: 'var Target1 = ran_monster', insert: 'var Target1 = ran_monster', detail: 'Pick & store a specific target in Target1' },
   { label: 'dmg(amount, scope)', insert: 'dmg()', detail: 'Deal fixed, range, or formula damage', cursorBack: 1 },
   { label: 'heal(amount, scope)', insert: 'heal()', detail: 'Heal HP (number, range, or formula)', cursorBack: 1 },
-  { label: 'heal_sp(amount, scope)', insert: 'heal_sp()', detail: 'Restore SP / Mana (number, range, or formula)', cursorBack: 1 },
+  { label: 'heal_sp(amount, scope)', insert: 'heal_sp()', detail: 'Restore SP / Sanity (number, range, or formula)', cursorBack: 1 },
+  { label: 'heal_mana(amount, scope)', insert: 'heal_mana()', detail: 'Restore Mana (number, range, or formula)', cursorBack: 1 },
   { label: 'skip_turn(turns, scope)', insert: 'skip_turn(1, target)', detail: 'Skip target next turn(s), optional stack cost', cursorBack: 1 },
   { label: 'shield(amount, scope)', insert: 'shield()', detail: 'Grant shield (number, range, or formula)', cursorBack: 1 },
   { label: 'if <condition>:', insert: 'if :\n  ', detail: 'Conditional branch', cursorBack: 4 },
@@ -172,7 +180,7 @@ const BASE_PY_SUGGESTIONS: AutocompleteItem[] = [
   { label: 'give_gold(amount)', insert: 'give_gold()', detail: 'Award Gold to the party', cursorBack: 1 },
   { label: 'take_gold(amount)', insert: 'take_gold()', detail: 'Spend/remove Gold from the party', cursorBack: 1 },
   { label: 'cure("var"|"all", scope)', insert: 'cure()', detail: 'Cleanse a status stack or "all"', cursorBack: 1 },
-  { label: 'revive(hp, scope)', insert: 'revive()', detail: 'Revive fallen allies with HP', cursorBack: 1 },
+  { label: 'revive(hp, scope)', insert: 'revive()', detail: 'Revive fallen heroes/monsters with HP', cursorBack: 1 },
   { label: 'buff("stat", delta, turns, scope)', insert: 'buff()', detail: 'Temporary stat/AC buff', cursorBack: 1 },
   { label: 'target.Burn["dmg"] += 3', insert: 'target.Burn["dmg"] += 3', detail: 'Add to local dict key' },
   { label: 'target.Burn["turns"] = 2', insert: 'target.Burn["turns"] = 2', detail: 'Set local dict key' },
@@ -189,8 +197,30 @@ const BASE_PY_SUGGESTIONS: AutocompleteItem[] = [
   { label: 'target.hp', insert: 'target.hp', detail: 'Target current HP' },
 ];
 
+const ScopeOptions: React.FC<{ prefix?: string; targetVars: string[] }> = ({ prefix = '', targetVars }) => {
+  const p = prefix ? `${prefix} ` : '';
+  return (
+    <>
+      <option value="target">{p}target</option>
+      <option value="self">{p}self</option>
+      <option value="all_monsters">{p}all monsters</option>
+      <option value="all_heroes">{p}all heroes</option>
+      <option value="ran_monster">{p}random monster (ran_monster)</option>
+      <option value="ran_hero">{p}random hero (ran_hero)</option>
+      <option value="ran_all">{p}random any (ran_all)</option>
+      {targetVars.map((v) => (
+        <option key={v} value={v}>
+          {p}var {v}
+        </option>
+      ))}
+    </>
+  );
+};
+
 function makeDefaultBlock(type: EffectBlock['type']): EffectBlock {
   switch (type) {
+    case 'target_var':
+      return { id: nextBlockId('tvar'), type: 'target_var', varName: 'Target1', scope: 'ran_monster' };
     case 'damage':
       return { id: nextBlockId('dmg'), type: 'damage', min: 6, max: 10, scope: 'target' };
     case 'heal':
@@ -232,9 +262,9 @@ function makeDefaultBlock(type: EffectBlock['type']): EffectBlock {
     case 'gold_mod':
       return { id: nextBlockId('gld'), type: 'gold_mod', op: 'give', amount: 25 };
     case 'cure':
-      return { id: nextBlockId('cur'), type: 'cure', varName: 'Burn', scope: 'all_allies' };
+      return { id: nextBlockId('cur'), type: 'cure', varName: 'Burn', scope: 'all_heroes' };
     case 'revive':
-      return { id: nextBlockId('rev'), type: 'revive', hp: 15, scope: 'all_allies' };
+      return { id: nextBlockId('rev'), type: 'revive', hp: 15, scope: 'all_heroes' };
     case 'coin_flip':
       return {
         id: nextBlockId('coin'),
@@ -285,9 +315,10 @@ interface BlockListEditorProps {
   blocks: EffectBlock[];
   onChange: (blocks: EffectBlock[]) => void;
   depth?: number;
+  targetVars?: string[];
 }
 
-const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, depth = 0 }) => {
+const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, depth = 0, targetVars = [] }) => {
   const updateAt = (index: number, updated: EffectBlock) => {
     const next = [...blocks];
     next[index] = updated;
@@ -307,14 +338,36 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
   };
 
   return (
-    <div style={{ marginLeft: depth > 0 ? 14 : 0 }}>
+    <div style={{ marginLeft: depth > 0 ? 10 : 0 }}>
       {blocks.map((block, idx) => (
         <div key={block.id} className={`block-item ${block.type}`}>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, justifyContent: 'space-between' }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
               <span className="badge badge-purple" style={{ textTransform: 'uppercase' }}>
-                {block.type}
+                {block.type === 'target_var' ? 'VAR TARGET' : block.type}
               </span>
+
+              {block.type === 'target_var' && (
+                <>
+                  <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>var</span>
+                  <input
+                    type="text"
+                    style={{ width: 96, fontFamily: 'ui-monospace, Consolas, monospace' }}
+                    value={block.varName}
+                    onChange={(e) =>
+                      updateAt(idx, { ...block, varName: e.target.value.replace(/[^A-Za-z0-9_]/g, '') })
+                    }
+                    placeholder="Target1"
+                  />
+                  <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>=</span>
+                  <select
+                    value={block.scope}
+                    onChange={(e) => updateAt(idx, { ...block, scope: e.target.value as TargetScope })}
+                  >
+                    <ScopeOptions targetVars={targetVars.filter((v) => v !== block.varName)} />
+                  </select>
+                </>
+              )}
 
               {(block.type === 'damage' || block.type === 'heal' || block.type === 'heal_sp' || block.type === 'heal_mana' || block.type === 'shield') && (
                 <>
@@ -363,10 +416,7 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                     value={block.scope}
                     onChange={(e) => updateAt(idx, { ...block, scope: e.target.value as TargetScope })}
                   >
-                    <option value="target">to target</option>
-                    <option value="self">to self</option>
-                    <option value="all_enemies">to all enemies</option>
-                    <option value="all_allies">to all allies</option>
+                    <ScopeOptions prefix="to" targetVars={targetVars} />
                   </select>
                 </>
               )}
@@ -385,10 +435,7 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                     value={block.scope}
                     onChange={(e) => updateAt(idx, { ...block, scope: e.target.value as TargetScope })}
                   >
-                    <option value="target">on target</option>
-                    <option value="all_enemies">on all enemies</option>
-                    <option value="all_allies">on all allies</option>
-                    <option value="self">on self</option>
+                    <ScopeOptions prefix="on" targetVars={targetVars} />
                   </select>
                   <span style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>Spend Stack:</span>
                   <select
@@ -445,10 +492,7 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                     value={block.scope}
                     onChange={(e) => updateAt(idx, { ...block, scope: e.target.value as TargetScope })}
                   >
-                    <option value="self">self</option>
-                    <option value="target">target</option>
-                    <option value="all_allies">all allies</option>
-                    <option value="all_enemies">all enemies</option>
+                    <ScopeOptions targetVars={targetVars} />
                   </select>
                 </>
               )}
@@ -483,7 +527,7 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
               {block.type === 'log' && (
                 <input
                   type="text"
-                  style={{ minWidth: 220 }}
+                  style={{ minWidth: 180, maxWidth: '100%' }}
                   value={block.message}
                   onChange={(e) => updateAt(idx, { ...block, message: e.target.value })}
                   placeholder="Narrative log text..."
@@ -531,10 +575,7 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                       value={block.targetScope}
                       onChange={(e) => updateAt(idx, { ...block, targetScope: e.target.value as TargetScope })}
                     >
-                      <option value="target">on target</option>
-                      <option value="self">on self</option>
-                      <option value="all_enemies">on all enemies</option>
-                      <option value="all_allies">on all allies</option>
+                      <ScopeOptions prefix="on" targetVars={targetVars} />
                     </select>
                   )}
                 </>
@@ -572,10 +613,7 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                       value={block.targetScope}
                       onChange={(e) => updateAt(idx, { ...block, targetScope: e.target.value as TargetScope })}
                     >
-                      <option value="self">on self</option>
-                      <option value="target">on target</option>
-                      <option value="all_enemies">on all enemies</option>
-                      <option value="all_allies">on all allies</option>
+                      <ScopeOptions prefix="on" targetVars={targetVars} />
                     </select>
                   )}
                 </>
@@ -608,10 +646,7 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                     value={block.targetScope}
                     onChange={(e) => updateAt(idx, { ...block, targetScope: e.target.value as TargetScope })}
                   >
-                    <option value="target">to target</option>
-                    <option value="self">to self</option>
-                    <option value="all_enemies">to all enemies</option>
-                    <option value="all_allies">to all allies</option>
+                    <ScopeOptions prefix="to" targetVars={targetVars} />
                   </select>
                 </>
               )}
@@ -687,10 +722,7 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                     value={block.scope}
                     onChange={(e) => updateAt(idx, { ...block, scope: e.target.value as TargetScope })}
                   >
-                    <option value="target">to target</option>
-                    <option value="self">to self</option>
-                    <option value="all_enemies">to all enemies</option>
-                    <option value="all_allies">to all allies</option>
+                    <ScopeOptions prefix="on" targetVars={targetVars} />
                   </select>
                 </>
               )}
@@ -708,10 +740,7 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                     value={block.scope}
                     onChange={(e) => updateAt(idx, { ...block, scope: e.target.value as TargetScope })}
                   >
-                    <option value="target">to target</option>
-                    <option value="self">to self</option>
-                    <option value="all_enemies">to all enemies</option>
-                    <option value="all_allies">to all allies</option>
+                    <ScopeOptions prefix="on" targetVars={targetVars} />
                   </select>
                 </>
               )}
@@ -741,6 +770,7 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
               {block.type === 'if' && (
                 <ConditionEditor
                   condition={block.condition}
+                  targetVars={targetVars}
                   onChange={(condition) => updateAt(idx, { ...block, condition })}
                 />
               )}
@@ -765,11 +795,12 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                 blocks={block.children}
                 onChange={(children) => updateAt(idx, { ...block, children })}
                 depth={depth + 1}
+                targetVars={targetVars}
               />
               <button
                 type="button"
                 className="btn btn-sm"
-                style={{ marginLeft: 14 }}
+                style={{ marginLeft: 10 }}
                 onClick={() => updateAt(idx, { ...block, children: [...block.children, makeDefaultBlock('damage')] })}
               >
                 <Plus size={12} /> Add Nested Hit
@@ -784,11 +815,12 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                 blocks={block.onHeads}
                 onChange={(onHeads) => updateAt(idx, { ...block, onHeads })}
                 depth={depth + 1}
+                targetVars={targetVars}
               />
               <button
                 type="button"
                 className="btn btn-sm"
-                style={{ marginLeft: 14, marginBottom: 6 }}
+                style={{ marginLeft: 10, marginBottom: 6 }}
                 onClick={() => updateAt(idx, { ...block, onHeads: [...block.onHeads, makeDefaultBlock('damage')] })}
               >
                 <Plus size={12} /> Add Heads Effect
@@ -798,11 +830,12 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                 blocks={block.onTails}
                 onChange={(onTails) => updateAt(idx, { ...block, onTails })}
                 depth={depth + 1}
+                targetVars={targetVars}
               />
               <button
                 type="button"
                 className="btn btn-sm"
-                style={{ marginLeft: 14 }}
+                style={{ marginLeft: 10 }}
                 onClick={() => updateAt(idx, { ...block, onTails: [...block.onTails, makeDefaultBlock('log')] })}
               >
                 <Plus size={12} /> Add Tails Effect
@@ -817,8 +850,9 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                 blocks={block.thenBlocks}
                 onChange={(thenBlocks) => updateAt(idx, { ...block, thenBlocks })}
                 depth={depth + 1}
+                targetVars={targetVars}
               />
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginLeft: 14, marginBottom: 6 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginLeft: 10, marginBottom: 6 }}>
                 <button
                   type="button"
                   className="btn btn-sm"
@@ -860,11 +894,12 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
               </div>
 
               {(block.elifBranches ?? []).map((el, elIdx) => (
-                <div key={el.id} style={{ marginLeft: 10, marginTop: 6, paddingLeft: 8, borderLeft: '2px solid var(--purple)' }}>
+                <div key={el.id} style={{ marginLeft: 8, marginTop: 6, paddingLeft: 8, borderLeft: '2px solid var(--purple)' }}>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginBottom: 4 }}>
                     <span className="badge badge-purple">ELIF</span>
                     <ConditionEditor
                       condition={el.condition}
+                      targetVars={targetVars}
                       onChange={(condition) => {
                         const nextElifs = [...(block.elifBranches ?? [])];
                         nextElifs[elIdx] = { ...el, condition };
@@ -892,17 +927,19 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                       updateAt(idx, { ...block, elifBranches: nextElifs });
                     }}
                     depth={depth + 1}
+                    targetVars={targetVars}
                   />
                 </div>
               ))}
 
               {block.elseBlocks.length > 0 && (
-                <div style={{ marginLeft: 10, marginTop: 6, paddingLeft: 8, borderLeft: '2px solid #f97316' }}>
+                <div style={{ marginLeft: 8, marginTop: 6, paddingLeft: 8, borderLeft: '2px solid #f97316' }}>
                   <div style={{ fontSize: '0.76rem', color: '#fdba74', marginBottom: 4 }}>ELSE:</div>
                   <BlockListEditor
                     blocks={block.elseBlocks}
                     onChange={(elseBlocks) => updateAt(idx, { ...block, elseBlocks })}
                     depth={depth + 1}
+                    targetVars={targetVars}
                   />
                 </div>
               )}
@@ -923,18 +960,24 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
             style={{ width: '100%', maxWidth: 280, fontSize: '0.84rem', padding: '6px 10px' }}
           >
             <option value="">+ Add Block...</option>
+            <optgroup label="Targeting">
+              <option value="target_var">Store Target (var Target1 = ...)</option>
+            </optgroup>
             <optgroup label="Combat &amp; Status">
               <option value="damage">Damage</option>
               <option value="heal">Heal HP</option>
               <option value="shield">Shield</option>
               <option value="buff">Buff / Debuff</option>
               <option value="skip_turn">Skip Turn (Stun)</option>
+              <option value="cure">Cure Status</option>
+              <option value="revive">Revive Unit</option>
               <option value="var_damage">Variable Damage (var dmg)</option>
             </optgroup>
             <optgroup label="Resources &amp; Items">
               <option value="heal_sp">Heal SP</option>
               <option value="heal_mana">Heal Mana</option>
               <option value="item_mod">Item (give / take)</option>
+              <option value="gold_mod">Gold (give / take)</option>
             </optgroup>
             <optgroup label="Control Flow &amp; Luck">
               <option value="if">If / Elif / Else</option>
@@ -957,14 +1000,17 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
 const ConditionEditor: React.FC<{
   condition: ConditionExpr;
   onChange: (c: ConditionExpr) => void;
-}> = ({ condition, onChange }) => {
+  targetVars?: string[];
+}> = ({ condition, onChange, targetVars = [] }) => {
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
       <select
         value={condition.kind}
         onChange={(e) => {
           const kind = e.target.value as ConditionExpr['kind'];
-          if (kind === 'hp_below_pct') onChange({ kind, subject: 'target', percent: 50 });
+          if (kind === 'is_hero') onChange({ kind, subject: 'target' });
+          else if (kind === 'is_monster') onChange({ kind, subject: 'target' });
+          else if (kind === 'hp_below_pct') onChange({ kind, subject: 'target', percent: 50 });
           else if (kind === 'hp_above_pct') onChange({ kind, subject: 'actor', percent: 50 });
           else if (kind === 'coin_toss') onChange({ kind, expected: 'Heads' });
           else if (kind === 'dice_gte') onChange({ kind, sides: 20, threshold: 12 });
@@ -972,6 +1018,8 @@ const ConditionEditor: React.FC<{
           else onChange({ kind: 'var_cmp', subject: 'target', varName: 'Burn', field: 'turns', op: '>', value: 0 });
         }}
       >
+        <option value="is_hero">IsHero(...)</option>
+        <option value="is_monster">IsMonster(...)</option>
         <option value="hp_below_pct">HP &lt; %</option>
         <option value="hp_above_pct">HP &gt; %</option>
         <option value="has_item">Has Item &gt;=</option>
@@ -979,6 +1027,19 @@ const ConditionEditor: React.FC<{
         <option value="coin_toss">Coin Toss ==</option>
         <option value="dice_gte">Dice Roll &gt;=</option>
       </select>
+
+      {(condition.kind === 'is_hero' || condition.kind === 'is_monster') && (
+        <select
+          value={condition.subject}
+          onChange={(e) => onChange({ ...condition, subject: e.target.value })}
+        >
+          <option value="target">target</option>
+          <option value="actor">actor</option>
+          {targetVars.map((v) => (
+            <option key={v} value={v}>var {v}</option>
+          ))}
+        </select>
+      )}
 
       {condition.kind === 'has_item' && (
         <>
@@ -1008,6 +1069,9 @@ const ConditionEditor: React.FC<{
             <option value="target">target</option>
             <option value="actor">actor</option>
             <option value="global">global</option>
+            {targetVars.map((v) => (
+              <option key={v} value={v}>var {v}</option>
+            ))}
           </select>
           <input
             style={{ width: 80 }}
@@ -1045,10 +1109,13 @@ const ConditionEditor: React.FC<{
         <>
           <select
             value={condition.subject}
-            onChange={(e) => onChange({ ...condition, subject: e.target.value as 'actor' | 'target' })}
+            onChange={(e) => onChange({ ...condition, subject: e.target.value })}
           >
             <option value="target">target.hp</option>
             <option value="actor">actor.hp</option>
+            {targetVars.map((v) => (
+              <option key={v} value={v}>{v}.hp</option>
+            ))}
           </select>
           <input
             type="number"
@@ -1299,6 +1366,10 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
         detail: `Party has "${it}"`,
       }));
       return [
+        { label: 'IsHero(target)', insert: 'IsHero(target)', detail: 'True if target is a Hero' },
+        { label: 'IsMonster(target)', insert: 'IsMonster(target)', detail: 'True if target is a Monster' },
+        { label: 'IsHero(actor)', insert: 'IsHero(actor)', detail: 'True if caster is a Hero' },
+        { label: 'IsMonster(actor)', insert: 'IsMonster(actor)', detail: 'True if caster is a Monster' },
         { label: 'target.hp < 50%', insert: 'target.hp < 50%', detail: 'Target below 50% HP' },
         { label: 'actor.hp < 50%', insert: 'actor.hp < 50%', detail: 'Actor below 50% HP' },
         { label: 'target.hp > 50%', insert: 'target.hp > 50%', detail: 'Target above 50% HP' },
@@ -1416,6 +1487,7 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
     setTestOutput(res.logs.length > 0 ? res.logs : ['(No effects executed)']);
   };
 
+  const targetVars = useMemo(() => collectTargetVarNames(blocks), [blocks]);
   const blockErrors = validateBlocks(blocks);
   const activeErrors = mode === 'script' ? errors : blockErrors;
 
@@ -1478,7 +1550,7 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
 
       {mode === 'blocks' ? (
         <>
-          <BlockListEditor blocks={blocks} onChange={onChange} />
+          <BlockListEditor blocks={blocks} onChange={onChange} targetVars={targetVars} />
           {blockErrors.length > 0 && (
             <div style={{ marginTop: 6, color: 'var(--crimson)', fontSize: '0.8rem' }}>
               {blockErrors.map((err, i) => (

@@ -1,6 +1,15 @@
 import type { AiDmSessionData } from './aiDm';
 
-export type TargetScope = 'target' | 'self' | 'all_enemies' | 'all_allies';
+export type BuiltinTargetScope =
+  | 'target'
+  | 'self'
+  | 'all_monsters'
+  | 'all_heroes'
+  | 'ran_monster'
+  | 'ran_hero'
+  | 'ran_all';
+
+export type TargetScope = BuiltinTargetScope | (string & {});
 
 export type StatKey = 'ac' | 'atk';
 
@@ -91,13 +100,16 @@ export interface VariableState {
   dict: Record<string, number>;
 }
 
-export type VarSubject = 'global' | 'actor' | 'target';
+export type VarSubject = 'global' | 'actor' | 'target' | (string & {});
+export type UnitSubject = 'actor' | 'target' | (string & {});
 export type VarField = string;
 export type CompareOp = '>=' | '>' | '<=' | '<' | '==';
 
 export type ConditionExpr =
-  | { kind: 'hp_below_pct'; subject: 'actor' | 'target'; percent: number }
-  | { kind: 'hp_above_pct'; subject: 'actor' | 'target'; percent: number }
+  | { kind: 'hp_below_pct'; subject: UnitSubject; percent: number }
+  | { kind: 'hp_above_pct'; subject: UnitSubject; percent: number }
+  | { kind: 'is_hero'; subject: UnitSubject }
+  | { kind: 'is_monster'; subject: UnitSubject }
   | { kind: 'coin_toss'; expected: 'Heads' | 'Tails' }
   | { kind: 'dice_gte'; sides: number; threshold: number }
   | {
@@ -117,6 +129,7 @@ export interface ElifBranch {
 }
 
 export type EffectBlock =
+  | { id: string; type: 'target_var'; varName: string; scope: TargetScope }
   | { id: string; type: 'damage'; min: number; max: number; formula?: string; scope: TargetScope }
   | { id: string; type: 'heal'; min: number; max: number; formula?: string; scope: TargetScope }
   | { id: string; type: 'heal_sp'; min: number; max: number; formula?: string; scope: TargetScope }
@@ -206,11 +219,21 @@ export type EffectBlock =
 
 export type SkillAttackType = 'melee' | 'ranged' | 'magic' | 'support';
 
+export type SkillTarget =
+  | 'single_monster'
+  | 'random_monster'
+  | 'all_monsters'
+  | 'self'
+  | 'single_hero'
+  | 'random_hero'
+  | 'all_heroes'
+  | 'random_all';
+
 export interface Skill {
   id: string;
   name: string;
   description: string;
-  target: 'single_enemy' | 'random_enemy' | 'all_enemies' | 'self' | 'single_ally' | 'random_ally' | 'all_allies';
+  target: SkillTarget;
   attackType?: SkillAttackType;
   spCost?: number;
   manaCost?: number;

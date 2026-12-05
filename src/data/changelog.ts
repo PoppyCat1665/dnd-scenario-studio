@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.8.0-dev11';
+export const APP_VERSION = 'v2.8.0-dev12';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,19 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.8.0-dev12',
+    date: '2026-12-04',
+    type: 'mini',
+    title: 'Mobile Studio UI Overhaul + Hero/Monster Scopes, Random Targets, var Target & IsHero/IsMonster',
+    downloadZip: './downloads/voyagescript-v2.8.0-dev12.zip',
+    highlights: [
+      'Fixed chunky **Mobile Studio UI**: collapsed topbar into a single compact row (`←`, title, `Play`, and `⋯` overflow menu for Mode/Docs/Changelog/Import/Export/Reset) and made studio tabs a single-row horizontally scrollable strip.',
+      'Made all split-pane editors (**Heroes & Monsters**, **Loot Chests**, **Map Editor**, **Sandbox Combat**, **API Docs**) responsive on mobile, converting entity/chest sidebars into compact horizontal picker strips with tighter card & **EffectBuilder** padding.',
+      'Replaced relative `Enemy`/`Ally` targeting everywhere with absolute **Hero / Monster** scopes (`all_monsters`, `all_heroes`, `ran_monster`, `ran_hero`, `ran_all`) and **Skill Targets** (`single_monster`, `random_monster`, `all_monsters`, `single_hero`, `random_hero`, `all_heroes`, `random_all`), including Sandbox Combat support and legacy script aliases.',
+      'Added **Target Variables** (`var Target1 = ran_monster`) and **`IsHero(unit)` / `IsMonster(unit)`** conditions across Blocks, VoyageScript, Visual Node Graph, Runtime, and API Docs.',
+    ],
+  },
   {
     version: 'v2.8.0-dev11',
     date: '2026-12-04',

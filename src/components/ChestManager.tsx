@@ -107,8 +107,8 @@ export const ChestManager: React.FC<ChestManagerProps> = ({
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '220px 1fr', gap: 14 }}>
-        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div className="split-layout">
+        <div className="card split-sidebar-list">
           <button type="button" className="btn btn-primary btn-sm" onClick={addChest}>
             <Plus size={14} /> Add Chest
           </button>
@@ -134,7 +134,7 @@ export const ChestManager: React.FC<ChestManagerProps> = ({
         </div>
 
         {activeChest ? (
-          <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="card split-main-pane" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <h3 style={{ margin: 0 }}>{activeChest.name}</h3>
               <div style={{ display: 'flex', gap: 6 }}>

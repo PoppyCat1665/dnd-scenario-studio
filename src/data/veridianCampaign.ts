@@ -132,7 +132,7 @@ Deep beneath the Starfall Mountains lies the **Astral Labyrinth**—a sprawling 
           id: 'vsk_1',
           name: 'Astral Cleave',
           description: '7–11 dmg + Bleed {"dmg": 2, "turns": 2}.',
-          target: 'single_enemy',
+          target: 'single_monster',
           attackType: 'melee',
           spCost: 0,
           blocks: [
@@ -145,7 +145,7 @@ Deep beneath the Starfall Mountains lies the **Astral Labyrinth**—a sprawling 
           id: 'vsk_2',
           name: 'Guardian Ward',
           description: 'Grants +12 Shield & +2 AC to an ally.',
-          target: 'single_ally',
+          target: 'single_hero',
           attackType: 'support',
           spCost: 20,
           blocks: [
@@ -171,7 +171,7 @@ Deep beneath the Starfall Mountains lies the **Astral Labyrinth**—a sprawling 
           id: 'vsk_3',
           name: 'Starfire Bolt',
           description: '6–10 dmg + Burn {"dmg": 4, "turns": 2}.',
-          target: 'single_enemy',
+          target: 'single_monster',
           attackType: 'magic',
           spCost: 12,
           blocks: [
@@ -184,11 +184,11 @@ Deep beneath the Starfall Mountains lies the **Astral Labyrinth**—a sprawling 
           id: 'vsk_4',
           name: 'Solar Flare',
           description: 'AOE 5 + Burn["dmg"] * Burn["turns"] damage.',
-          target: 'all_enemies',
+          target: 'all_monsters',
           attackType: 'magic',
           spCost: 35,
           blocks: [
-            { id: 'vb_9', type: 'damage', min: 0, max: 0, formula: '5 + Burn["dmg"] * Burn["turns"]', scope: 'all_enemies' },
+            { id: 'vb_9', type: 'damage', min: 0, max: 0, formula: '5 + Burn["dmg"] * Burn["turns"]', scope: 'all_monsters' },
           ],
         },
       ],
@@ -209,7 +209,7 @@ Deep beneath the Starfall Mountains lies the **Astral Labyrinth**—a sprawling 
           id: 'vsk_5',
           name: 'Luminous Mend',
           description: 'Heals ally 15–19 HP and cures all status effects.',
-          target: 'single_ally',
+          target: 'single_hero',
           attackType: 'support',
           spCost: 18,
           blocks: [
@@ -221,10 +221,10 @@ Deep beneath the Starfall Mountains lies the **Astral Labyrinth**—a sprawling 
           id: 'vsk_6',
           name: 'Revive Beacon',
           description: 'Revives all fallen allies with 22 HP.',
-          target: 'all_allies',
+          target: 'all_heroes',
           attackType: 'support',
           spCost: 40,
-          blocks: [{ id: 'vb_12', type: 'revive', hp: 22, scope: 'all_allies' }],
+          blocks: [{ id: 'vb_12', type: 'revive', hp: 22, scope: 'all_heroes' }],
         },
       ],
     },
@@ -271,7 +271,7 @@ Deep beneath the Starfall Mountains lies the **Astral Labyrinth**—a sprawling 
       initiativeBonus: 2,
       description: 'Roams corridors and chases on sight.',
       combatSkills: [
-        { id: 'ves_1', name: 'Shadow Claw', target: 'single_enemy', attackType: 'melee', description: '5–7 dmg', blocks: [{ id: 'veb_1', type: 'damage', min: 5, max: 7, scope: 'target' }] },
+        { id: 'ves_1', name: 'Shadow Claw', target: 'single_hero', attackType: 'melee', description: '5–7 dmg', blocks: [{ id: 'veb_1', type: 'damage', min: 5, max: 7, scope: 'target' }] },
       ],
     },
     {
@@ -290,7 +290,7 @@ Deep beneath the Starfall Mountains lies the **Astral Labyrinth**—a sprawling 
       initiativeBonus: 4,
       description: 'Swift hunter that patrols the maze.',
       combatSkills: [
-        { id: 'ves_2', name: 'Rift Bite', target: 'single_enemy', attackType: 'melee', description: '6–9 dmg + Bleed', blocks: [{ id: 'veb_2', type: 'damage', min: 6, max: 9, scope: 'target' }] },
+        { id: 'ves_2', name: 'Rift Bite', target: 'single_hero', attackType: 'melee', description: '6–9 dmg + Bleed', blocks: [{ id: 'veb_2', type: 'damage', min: 6, max: 9, scope: 'target' }] },
       ],
     },
     {
@@ -309,7 +309,7 @@ Deep beneath the Starfall Mountains lies the **Astral Labyrinth**—a sprawling 
       initiativeBonus: 2,
       description: 'Stationary Guardian sealing the inner sanctum.',
       combatSkills: [
-        { id: 'ves_3', name: 'Monolith Slam', target: 'all_enemies', attackType: 'melee', description: '6–9 AOE dmg', blocks: [{ id: 'veb_3', type: 'damage', min: 6, max: 9, scope: 'all_enemies' }] },
+        { id: 'ves_3', name: 'Monolith Slam', target: 'all_heroes', attackType: 'melee', description: '6–9 AOE dmg', blocks: [{ id: 'veb_3', type: 'damage', min: 6, max: 9, scope: 'all_heroes' }] },
       ],
     },
     {
@@ -331,13 +331,13 @@ Deep beneath the Starfall Mountains lies the **Astral Labyrinth**—a sprawling 
         {
           id: 'ves_4',
           name: 'Astral Judgment',
-          target: 'all_enemies',
+          target: 'all_heroes',
           attackType: 'magic',
           description: '8–12 AOE + Burn',
           blocks: [
-            { id: 'veb_4', type: 'damage', min: 8, max: 12, scope: 'all_enemies' },
-            { id: 'veb_5', type: 'dict_mod', varScope: 'local', varName: 'Burn', dictKey: 'dmg', op: 'add', amount: 3, targetScope: 'all_enemies' },
-            { id: 'veb_6', type: 'dict_mod', varScope: 'local', varName: 'Burn', dictKey: 'turns', op: 'add', amount: 2, targetScope: 'all_enemies' },
+            { id: 'veb_4', type: 'damage', min: 8, max: 12, scope: 'all_heroes' },
+            { id: 'veb_5', type: 'dict_mod', varScope: 'local', varName: 'Burn', dictKey: 'dmg', op: 'add', amount: 3, targetScope: 'all_heroes' },
+            { id: 'veb_6', type: 'dict_mod', varScope: 'local', varName: 'Burn', dictKey: 'turns', op: 'add', amount: 2, targetScope: 'all_heroes' },
           ],
         },
       ],

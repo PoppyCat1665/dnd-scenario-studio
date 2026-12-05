@@ -52,22 +52,72 @@ function compareNum(actual: number, op: CompareOp, target: number): boolean {
   }
 }
 
+function pickRandom<T>(pool: T[], rng: () => number): T[] {
+  if (pool.length === 0) return [];
+  const idx = Math.min(pool.length - 1, Math.floor(rng() * pool.length));
+  return [pool[idx]];
+}
+
 function resolveTargets(
   scope: TargetScope,
   actor: CombatantState,
   primaryTarget: CombatantState | undefined,
-  allCombatants: CombatantState[]
+  allCombatants: CombatantState[],
+  rng: () => number,
+  savedTargets: Record<string, string | undefined> = {}
 ): CombatantState[] {
   switch (scope) {
     case 'self':
       return [actor];
     case 'target':
       return primaryTarget ? [primaryTarget] : [actor];
+    case 'all_monsters':
+      return allCombatants.filter((c) => c.kind === 'enemy' && c.currentHp > 0);
+    case 'all_heroes':
+      return allCombatants.filter((c) => c.kind === 'character' && c.currentHp > 0);
+    case 'ran_monster':
+      return pickRandom(
+        allCombatants.filter((c) => c.kind === 'enemy' && c.currentHp > 0),
+        rng
+      );
+    case 'ran_hero':
+      return pickRandom(
+        allCombatants.filter((c) => c.kind === 'character' && c.currentHp > 0),
+        rng
+      );
+    case 'ran_all':
+      return pickRandom(
+        allCombatants.filter((c) => c.currentHp > 0),
+        rng
+      );
+    // Legacy fallbacks for older saved scenarios
     case 'all_enemies':
       return allCombatants.filter((c) => c.kind !== actor.kind && c.currentHp > 0);
     case 'all_allies':
       return allCombatants.filter((c) => c.kind === actor.kind && c.currentHp > 0);
+    default: {
+      const savedId = savedTargets[scope];
+      if (!savedId) return [];
+      const found = allCombatants.find((c) => c.instanceId === savedId && c.currentHp > 0);
+      return found ? [found] : [];
+    }
   }
+}
+
+function resolveSubjectUnit(
+  subject: string,
+  actor: CombatantState,
+  primaryTarget: CombatantState | undefined,
+  savedTargets?: Record<string, string | undefined>,
+  allCombatants?: CombatantState[]
+): CombatantState | undefined {
+  if (subject === 'actor' || subject === 'self') return actor;
+  if (subject === 'target') return primaryTarget ?? actor;
+  const savedId = savedTargets?.[subject];
+  if (savedId && allCombatants) {
+    return allCombatants.find((c) => c.instanceId === savedId);
+  }
+  return undefined;
 }
 
 export function evaluateCondition(
@@ -77,18 +127,40 @@ export function evaluateCondition(
   globalVars: Record<string, VariableState>,
   inventory: AwardedItem[],
   logs: string[],
-  rng: () => number
+  rng: () => number,
+  savedTargets?: Record<string, string | undefined>,
+  allCombatants?: CombatantState[]
 ): boolean {
   switch (cond.kind) {
+    case 'is_hero': {
+      const subject = resolveSubjectUnit(cond.subject, actor, primaryTarget, savedTargets, allCombatants);
+      const pass = subject ? subject.kind === 'character' : false;
+      logs.push(`Condition IsHero(${cond.subject}${subject ? `=${subject.name}` : ''}) -> ${pass ? 'TRUE' : 'FALSE'}`);
+      return pass;
+    }
+    case 'is_monster': {
+      const subject = resolveSubjectUnit(cond.subject, actor, primaryTarget, savedTargets, allCombatants);
+      const pass = subject ? subject.kind === 'enemy' : false;
+      logs.push(`Condition IsMonster(${cond.subject}${subject ? `=${subject.name}` : ''}) -> ${pass ? 'TRUE' : 'FALSE'}`);
+      return pass;
+    }
     case 'hp_below_pct': {
-      const subject = cond.subject === 'actor' ? actor : primaryTarget ?? actor;
+      const subject = resolveSubjectUnit(cond.subject, actor, primaryTarget, savedTargets, allCombatants);
+      if (!subject) {
+        logs.push(`Condition ${cond.subject}.hp < ${cond.percent}% (no unit) -> FALSE`);
+        return false;
+      }
       const pct = subject.maxHp > 0 ? (subject.currentHp / subject.maxHp) * 100 : 0;
       const pass = pct < cond.percent;
       logs.push(`Condition ${cond.subject}.hp (${Math.round(pct)}%) < ${cond.percent}% -> ${pass ? 'TRUE' : 'FALSE'}`);
       return pass;
     }
     case 'hp_above_pct': {
-      const subject = cond.subject === 'actor' ? actor : primaryTarget ?? actor;
+      const subject = resolveSubjectUnit(cond.subject, actor, primaryTarget, savedTargets, allCombatants);
+      if (!subject) {
+        logs.push(`Condition ${cond.subject}.hp > ${cond.percent}% (no unit) -> FALSE`);
+        return false;
+      }
       const pct = subject.maxHp > 0 ? (subject.currentHp / subject.maxHp) * 100 : 0;
       const pass = pct > cond.percent;
       logs.push(`Condition ${cond.subject}.hp (${Math.round(pct)}%) > ${cond.percent}% -> ${pass ? 'TRUE' : 'FALSE'}`);
@@ -110,9 +182,7 @@ export function evaluateCondition(
       const source =
         cond.subject === 'global'
           ? globalVars
-          : cond.subject === 'actor'
-          ? actor.localVars
-          : (primaryTarget ?? actor).localVars;
+          : resolveSubjectUnit(cond.subject, actor, primaryTarget, savedTargets, allCombatants)?.localVars;
       const entry = getVarEntry(source, cond.varName);
       const actual = readVarField(entry, cond.field);
       const pass = compareNum(actual, cond.op, cond.value);
@@ -159,6 +229,7 @@ export function executeEffectBlocks(
   let goldDelta = 0;
   const logs: string[] = [];
   const soundTriggers: Array<{ soundId: string; volume?: number }> = [];
+  const savedTargets: Record<string, string | undefined> = {};
 
   const getActor = () => stateMap.get(actorInstanceId)!;
   const getTarget = () => (primaryTargetId ? stateMap.get(primaryTargetId) : undefined);
@@ -184,8 +255,15 @@ export function executeEffectBlocks(
       const allList = Array.from(stateMap.values());
 
       switch (block.type) {
+        case 'target_var': {
+          const pickedList = resolveTargets(block.scope, actor, target, allList, rng, savedTargets);
+          const picked = pickedList[0];
+          savedTargets[block.varName] = picked?.instanceId;
+          logs.push(`var ${block.varName} = ${picked ? picked.name : 'None'} (${block.scope})`);
+          break;
+        }
         case 'damage': {
-          const targets = resolveTargets(block.scope, actor, target, allList);
+          const targets = resolveTargets(block.scope, actor, target, allList, rng, savedTargets);
           const atkBuffSum = actor.buffs
             .filter((b) => b.stat === 'atk' && b.turnsRemaining > 0)
             .reduce((s, b) => s + b.amount, 0);
@@ -202,7 +280,7 @@ export function executeEffectBlocks(
           break;
         }
         case 'var_damage': {
-          const targets = resolveTargets(block.targetScope, actor, target, allList);
+          const targets = resolveTargets(block.targetScope, actor, target, allList, rng, savedTargets);
           for (const t of targets) {
             const source = block.varScope === 'global' ? globalVars : t.localVars;
             const entry = getVarEntry(source, block.varName);
@@ -214,7 +292,7 @@ export function executeEffectBlocks(
           break;
         }
         case 'heal': {
-          const targets = resolveTargets(block.scope, actor, target, allList);
+          const targets = resolveTargets(block.scope, actor, target, allList, rng, savedTargets);
           for (const t of targets) {
             const amount = block.formula
               ? Math.max(0, evaluateFormula(block.formula, { actor, target: t, globalVars }).value)
@@ -230,7 +308,7 @@ export function executeEffectBlocks(
           break;
         }
         case 'heal_sp': {
-          const targets = resolveTargets(block.scope, actor, target, allList);
+          const targets = resolveTargets(block.scope, actor, target, allList, rng, savedTargets);
           for (const t of targets) {
             const amount = block.formula
               ? Math.max(0, evaluateFormula(block.formula, { actor, target: t, globalVars }).value)
@@ -244,7 +322,7 @@ export function executeEffectBlocks(
           break;
         }
         case 'heal_mana': {
-          const targets = resolveTargets(block.scope, actor, target, allList);
+          const targets = resolveTargets(block.scope, actor, target, allList, rng, savedTargets);
           for (const t of targets) {
             const amount = block.formula
               ? Math.max(0, evaluateFormula(block.formula, { actor, target: t, globalVars }).value)
@@ -276,7 +354,7 @@ export function executeEffectBlocks(
             }
             logs.push(`${actor.name} spent ${cost} ${block.stackVar} stacks!`);
           }
-          const targets = resolveTargets(block.scope, actor, target, allList);
+          const targets = resolveTargets(block.scope, actor, target, allList, rng, savedTargets);
           for (const t of targets) {
             t.skipTurns = (t.skipTurns ?? 0) + Math.max(1, block.turns);
             logs.push(`⏭️ ${t.name} will skip ${block.turns} turn(s)!`);
@@ -284,7 +362,7 @@ export function executeEffectBlocks(
           break;
         }
         case 'shield': {
-          const targets = resolveTargets(block.scope, actor, target, allList);
+          const targets = resolveTargets(block.scope, actor, target, allList, rng, savedTargets);
           for (const t of targets) {
             const amount = block.formula
               ? Math.max(0, evaluateFormula(block.formula, { actor, target: t, globalVars }).value)
@@ -299,7 +377,7 @@ export function executeEffectBlocks(
           break;
         }
         case 'buff': {
-          const targets = resolveTargets(block.scope, actor, target, allList);
+          const targets = resolveTargets(block.scope, actor, target, allList, rng, savedTargets);
           for (const t of targets) {
             t.buffs.push({
               stat: block.stat,
@@ -318,7 +396,7 @@ export function executeEffectBlocks(
             globalVars[block.varName] = cur;
             logs.push(`Global ${block.varName} = ${cur.value}`);
           } else {
-            const targets = resolveTargets(block.targetScope, actor, target, allList);
+            const targets = resolveTargets(block.targetScope, actor, target, allList, rng, savedTargets);
             for (const t of targets) {
               t.localVars = t.localVars ?? {};
               const cur = getVarEntry(t.localVars, block.varName, 'single');
@@ -340,7 +418,7 @@ export function executeEffectBlocks(
             globalVars[block.varName] = cur;
             logs.push(`Global ${block.varName}["${block.dictKey}"] = ${nextVal}`);
           } else {
-            const targets = resolveTargets(block.targetScope, actor, target, allList);
+            const targets = resolveTargets(block.targetScope, actor, target, allList, rng, savedTargets);
             for (const t of targets) {
               t.localVars = t.localVars ?? {};
               const cur = getVarEntry(t.localVars, block.varName, 'dict');
@@ -411,7 +489,7 @@ export function executeEffectBlocks(
           break;
         }
         case 'cure': {
-          const targets = resolveTargets(block.scope, actor, target, Array.from(stateMap.values()));
+          const targets = resolveTargets(block.scope, actor, target, allList, rng, savedTargets);
           for (const t of targets) {
             if (!t.localVars) continue;
             if (block.varName.toLowerCase() === 'all') {
@@ -426,13 +504,50 @@ export function executeEffectBlocks(
         }
         case 'revive': {
           const allUnits = Array.from(stateMap.values());
-          const fallen = allUnits.filter((c) => {
-            if (c.currentHp > 0) return false;
-            if (block.scope === 'self') return c.instanceId === actor.instanceId;
-            if (block.scope === 'target') return c.instanceId === target?.instanceId;
-            if (block.scope === 'all_allies') return c.kind === actor.kind;
-            return c.kind !== actor.kind;
-          });
+          let fallen: CombatantState[] = [];
+          switch (block.scope) {
+            case 'self':
+              fallen = allUnits.filter((c) => c.currentHp <= 0 && c.instanceId === actor.instanceId);
+              break;
+            case 'target':
+              fallen = allUnits.filter((c) => c.currentHp <= 0 && c.instanceId === target?.instanceId);
+              break;
+            case 'all_heroes':
+              fallen = allUnits.filter((c) => c.currentHp <= 0 && c.kind === 'character');
+              break;
+            case 'all_monsters':
+              fallen = allUnits.filter((c) => c.currentHp <= 0 && c.kind === 'enemy');
+              break;
+            case 'ran_hero':
+              fallen = pickRandom(
+                allUnits.filter((c) => c.currentHp <= 0 && c.kind === 'character'),
+                rng
+              );
+              break;
+            case 'ran_monster':
+              fallen = pickRandom(
+                allUnits.filter((c) => c.currentHp <= 0 && c.kind === 'enemy'),
+                rng
+              );
+              break;
+            case 'ran_all':
+              fallen = pickRandom(
+                allUnits.filter((c) => c.currentHp <= 0),
+                rng
+              );
+              break;
+            case 'all_allies':
+              fallen = allUnits.filter((c) => c.currentHp <= 0 && c.kind === actor.kind);
+              break;
+            case 'all_enemies':
+              fallen = allUnits.filter((c) => c.currentHp <= 0 && c.kind !== actor.kind);
+              break;
+            default: {
+              const savedId = savedTargets[block.scope];
+              fallen = savedId ? allUnits.filter((c) => c.currentHp <= 0 && c.instanceId === savedId) : [];
+              break;
+            }
+          }
           for (const t of fallen) {
             t.currentHp = Math.min(t.maxHp, Math.max(1, block.hp));
             logs.push(`Revived ${t.name} with ${t.currentHp} HP!`);
@@ -455,13 +570,35 @@ export function executeEffectBlocks(
           break;
         }
         case 'if': {
-          const pass = evaluateCondition(block.condition, actor, target, globalVars, inventory, logs, rng);
+          const pass = evaluateCondition(
+            block.condition,
+            actor,
+            target,
+            globalVars,
+            inventory,
+            logs,
+            rng,
+            savedTargets,
+            allList
+          );
           if (pass) {
             runBlocks(block.thenBlocks);
           } else {
             let matchedElif = false;
             for (const el of block.elifBranches ?? []) {
-              if (evaluateCondition(el.condition, actor, target, globalVars, inventory, logs, rng)) {
+              if (
+                evaluateCondition(
+                  el.condition,
+                  actor,
+                  target,
+                  globalVars,
+                  inventory,
+                  logs,
+                  rng,
+                  savedTargets,
+                  allList
+                )
+              ) {
                 runBlocks(el.blocks);
                 matchedElif = true;
                 break;
