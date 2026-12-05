@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.8.0-dev15';
+export const APP_VERSION = 'v2.8.0-dev16';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.8.0-dev16',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'DeepSeek API Provider for AI GM',
+    highlights: [
+      'Added dedicated DeepSeek API provider option (https://api.deepseek.com/v1) in AI GM Config.',
+      'Added quick preset pills for deepseek-chat and deepseek-reasoner, plus Fetch Models support.',
+    ],
+  },
   {
     version: 'v2.8.0-dev15',
     date: '2026-12-05',

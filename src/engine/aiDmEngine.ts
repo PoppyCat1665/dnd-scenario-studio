@@ -44,6 +44,12 @@ export const AI_DM_PROVIDER_DEFAULTS: Record<
     model: 'gemini-4-hydrogen',
     requiresKey: true,
   },
+  deepseek: {
+    label: 'DeepSeek API',
+    baseUrl: 'https://api.deepseek.com/v1',
+    model: 'deepseek-chat',
+    requiresKey: true,
+  },
   openai_compatible: {
     label: 'OpenAI-Compatible (OpenRouter / OpenAI)',
     baseUrl: 'https://openrouter.ai/api/v1',
@@ -74,7 +80,10 @@ export function loadAiDmConfig(): AiDmConfig {
     if (!raw) return { ...DEFAULT_AI_DM_CONFIG };
     const parsed = JSON.parse(raw) as Partial<AiDmConfig>;
     const provider: AiDmProvider =
-      parsed.provider === 'gemini' || parsed.provider === 'openai_compatible' || parsed.provider === 'ollama'
+      parsed.provider === 'gemini' ||
+      parsed.provider === 'deepseek' ||
+      parsed.provider === 'openai_compatible' ||
+      parsed.provider === 'ollama'
         ? parsed.provider
         : 'gemini';
     const defaults = AI_DM_PROVIDER_DEFAULTS[provider];
@@ -1044,6 +1053,24 @@ export async function fetchGeminiModels(baseUrl: string, apiKey: string): Promis
   return ids;
 }
 
+export async function fetchDeepSeekModels(baseUrl: string, apiKey: string): Promise<string[]> {
+  const cleanKey = apiKey.trim();
+  if (!cleanKey) {
+    throw new Error('Enter your DeepSeek API key first to fetch models.');
+  }
+  const normalizedBase = (baseUrl || AI_DM_PROVIDER_DEFAULTS.deepseek.baseUrl).replace(/\/+$/, '');
+  const url = `${normalizedBase}/models`;
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${cleanKey}` },
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Failed to fetch DeepSeek models (${res.status}): ${errText.slice(0, 220)}`);
+  }
+  const data = (await res.json()) as { data?: Array<{ id?: string }> };
+  return (data.data ?? []).map((m) => m.id?.trim() ?? '').filter(Boolean);
+}
+
 export async function callAiDmProvider(
   config: AiDmConfig,
   systemPrompt: string,
@@ -1115,15 +1142,16 @@ export async function callAiDmProvider(
     return text;
   }
 
-  // OpenAI-compatible (OpenRouter, OpenAI, LM Studio, etc.)
+  // OpenAI-compatible (DeepSeek, OpenRouter, OpenAI, LM Studio, etc.)
   const url = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${config.apiKey.trim()}`,
   };
-  const bodyObj = {
+  const isDeepSeekReasoner = config.provider === 'deepseek' && /reasoner/i.test(model);
+  const bodyObj: Record<string, unknown> = {
     model,
-    temperature: 0.7,
+    ...(isDeepSeekReasoner ? {} : { temperature: 0.7 }),
     response_format: { type: 'json_object' },
     messages: [
       { role: 'system', content: systemPrompt },
@@ -1134,9 +1162,9 @@ export async function callAiDmProvider(
   let res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(bodyObj) });
   if (res.status === 400) {
     // Some OpenAI-compatible endpoints reject response_format: json_object
-    const fallbackBody = {
+    const fallbackBody: Record<string, unknown> = {
       model,
-      temperature: 0.7,
+      ...(isDeepSeekReasoner ? {} : { temperature: 0.7 }),
       messages: bodyObj.messages,
     };
     res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(fallbackBody) });

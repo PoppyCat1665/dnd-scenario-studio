@@ -26,6 +26,7 @@ import type {
 } from '../types/aiDm';
 import {
   AI_DM_PROVIDER_DEFAULTS,
+  fetchDeepSeekModels,
   fetchGeminiModels,
   supportsGeminiThinkingLevel,
 } from '../engine/aiDmEngine';
@@ -116,10 +117,13 @@ export const AiDmDrawer: React.FC<AiDmDrawerProps> = ({
     setFetchingModels(true);
     setFetchModelsErr(null);
     try {
-      const models = await fetchGeminiModels(config.baseUrl, config.apiKey);
+      const models =
+        config.provider === 'deepseek'
+          ? await fetchDeepSeekModels(config.baseUrl, config.apiKey)
+          : await fetchGeminiModels(config.baseUrl, config.apiKey);
       setFetchedModels(models);
       if (models.length === 0) {
-        setFetchModelsErr('No compatible generateContent models returned.');
+        setFetchModelsErr('No compatible models returned.');
       }
     } catch (err) {
       setFetchModelsErr(err instanceof Error ? err.message : 'Failed to fetch models.');
@@ -597,6 +601,8 @@ export const AiDmDrawer: React.FC<AiDmDrawerProps> = ({
                   onChange={(e) => {
                     const nextProv = e.target.value as AiDmProvider;
                     const defs = AI_DM_PROVIDER_DEFAULTS[nextProv];
+                    setFetchedModels([]);
+                    setFetchModelsErr(null);
                     onChangeConfig({
                       ...config,
                       provider: nextProv,
@@ -606,6 +612,7 @@ export const AiDmDrawer: React.FC<AiDmDrawerProps> = ({
                   }}
                 >
                   <option value="gemini">Google Gemini API</option>
+                  <option value="deepseek">DeepSeek API</option>
                   <option value="openai_compatible">OpenAI-Compatible (OpenRouter / OpenAI)</option>
                   <option value="ollama">Local Ollama (http://localhost:11434)</option>
                 </select>
@@ -621,13 +628,13 @@ export const AiDmDrawer: React.FC<AiDmDrawerProps> = ({
                     onChange={(e) => onChangeConfig({ ...config, model: e.target.value })}
                     placeholder={providerMeta.model}
                   />
-                  {config.provider === 'gemini' && (
+                  {(config.provider === 'gemini' || config.provider === 'deepseek') && (
                     <button
                       type="button"
                       className="btn btn-sm"
                       onClick={handleFetchModels}
                       disabled={fetchingModels}
-                      title="Fetch available Gemini generateContent models using your API key"
+                      title="Fetch available models using your API key"
                     >
                       {fetchingModels ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />} Fetch Models
                     </button>
@@ -636,6 +643,8 @@ export const AiDmDrawer: React.FC<AiDmDrawerProps> = ({
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
                   {(config.provider === 'gemini'
                     ? ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite']
+                    : config.provider === 'deepseek'
+                    ? ['deepseek-chat', 'deepseek-reasoner']
                     : config.provider === 'ollama'
                     ? ['llama3.1', 'qwen2.5', 'mistral']
                     : ['openai/gpt-4o-mini', 'anthropic/claude-3.5-sonnet', 'google/gemini-2.5-flash-lite']
@@ -651,12 +660,12 @@ export const AiDmDrawer: React.FC<AiDmDrawerProps> = ({
                     </button>
                   ))}
                 </div>
-                {config.provider === 'gemini' && fetchModelsErr && (
+                {(config.provider === 'gemini' || config.provider === 'deepseek') && fetchModelsErr && (
                   <div style={{ fontSize: '0.74rem', color: 'var(--crimson)', marginTop: 2 }}>
                     {fetchModelsErr}
                   </div>
                 )}
-                {config.provider === 'gemini' && fetchedModels.length > 0 && (
+                {(config.provider === 'gemini' || config.provider === 'deepseek') && fetchedModels.length > 0 && (
                   <div style={{ marginTop: 4 }}>
                     <div className="muted" style={{ fontSize: '0.7rem', marginBottom: 4 }}>
                       Fetched Models ({fetchedModels.length})

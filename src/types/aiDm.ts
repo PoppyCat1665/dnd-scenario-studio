@@ -11,7 +11,7 @@ import type {
 } from './scenario';
 import type { RollMode } from '../engine/dice';
 
-export type AiDmProvider = 'gemini' | 'openai_compatible' | 'ollama';
+export type AiDmProvider = 'gemini' | 'deepseek' | 'openai_compatible' | 'ollama';
 
 export type AiDmTonePreset = 'story' | 'neutral' | 'brutal_osr';
 
