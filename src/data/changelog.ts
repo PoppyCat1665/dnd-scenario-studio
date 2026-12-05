@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.9.0-dev8';
+export const APP_VERSION = 'v2.9.0-dev9';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,15 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.9.0-dev9',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'M1 (Left-Click) Directional Sword Swing',
+    highlights: [
+      'Bound **M1 (Left-Click)** on the Play Mode map to swing your sword directly toward the clicked cursor direction (`N`/`S`/`E`/`W`), while keeping `[Space]`/`[F]` and the mobile **Sword** button active.',
+    ],
+  },
   {
     version: 'v2.9.0-dev8',
     date: '2026-12-05',

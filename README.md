@@ -45,6 +45,9 @@ npm test         # Run Vitest suite
 
 ## Changelog
 
+### v2.9.0-dev9 (2026-12-05)
+- Bound **M1 (Left-Click)** on the map to swing your sword toward the cursor direction (alongside `[Space]` / `[F]` and mobile **Sword** button).
+
 ### v2.9.0-dev8 (2026-12-05)
 - Added **Overworld Sword Swing** (`[Space]` / `[F]` or mobile **Sword** button) to strike enemies on the map with a directional slash arc for **Hero Ambush** (First Strike + 3 Shield), replacing passive walk-in backstabs.
 

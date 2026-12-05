@@ -2037,13 +2037,17 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isMapPaused, activeMap, defeatedPlacementIds]);
 
-  const swingSword = () => {
+  const swingSword = (overrideFacing?: FacingDir) => {
     if (isMapPaused || !activeMap) return;
     const now = performance.now();
     if (now - lastSwingAtRef.current < 340) return;
     lastSwingAtRef.current = now;
 
-    const facing = playerFacingRef.current;
+    const facing = overrideFacing ?? playerFacingRef.current;
+    if (overrideFacing) {
+      playerFacingRef.current = overrideFacing;
+      setPlayerFacing(overrideFacing);
+    }
     const [fxDir, fyDir] = FACING_VEC[facing];
     setSwordSwing({ facing, key: Date.now() });
     audioEngine.playSound('sfx_hit', scenario.mediaPool ?? []);
@@ -2385,6 +2389,20 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       {!inCombat && activeMap && (
         <>
           <div
+            onPointerDown={(e) => {
+              if (e.button !== 0 || e.pointerType === 'touch') return;
+              const rect = viewportRef.current?.getBoundingClientRect();
+              if (!rect) {
+                swingSword();
+                return;
+              }
+              const worldX = (e.clientX - rect.left - camX) / TILE_PX;
+              const worldY = (e.clientY - rect.top - camY) / TILE_PX;
+              const dx = worldX - (partyPosRef.current.x + 0.5);
+              const dy = worldY - (partyPosRef.current.y + 0.5);
+              const aimed = dirFromDelta(dx, dy, playerFacingRef.current);
+              swingSword(aimed);
+            }}
             style={{
               position: 'absolute',
               left: 0,
@@ -2392,6 +2410,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
               width: mapPixelW,
               height: mapPixelH,
               transform: `translate3d(${camX}px, ${camY}px, 0)`,
+              cursor: 'crosshair',
             }}
           >
             {/* Visible Terrain Tiles (seamless, no grid lines) */}
@@ -3176,7 +3195,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
 
               <button
                 type="button"
-                onClick={swingSword}
+                onClick={() => swingSword()}
                 style={{
                   position: 'absolute',
                   bottom: 32,
