@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.9.0-dev11';
+export const APP_VERSION = 'v2.9.0-dev12';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.9.0-dev12',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'Combat Entry Transitions, AMBUSH!!/DANGER!! & Escape Rules',
+    highlights: [
+      'Added a Persona/JRPG-style diagonal slash + flash combat transition when entering battle.',
+      'Removed pre-combat coin/dice tosses: sword-striking an unaware non-boss enemy triggers AMBUSH!! (Heroes First + 3 Shield), striking a chasing enemy triggers Normal combat, and getting caught by a non-boss enemy triggers DANGER!! (Enemies First). Bosses and Guardians always use the clean normal transition.',
+      'Escaping from a non-boss enemy now removes that enemy from the map, and the Escape button is disabled/removed during Boss battles.',
+    ],
+  },
   {
     version: 'v2.9.0-dev11',
     date: '2026-12-05',

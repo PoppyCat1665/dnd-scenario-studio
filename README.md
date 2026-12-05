@@ -45,6 +45,11 @@ npm test         # Run Vitest suite
 
 ## Changelog
 
+### v2.9.0-dev12 (2026-12-05)
+- **Combat Entry Transitions**: Added a Persona/JRPG-style flash and diagonal slash wipe transition when entering combat.
+- **AMBUSH!! / DANGER!! Overhaul**: Removed pre-combat coin/dice tosses. Striking an unaware non-boss enemy with your sword triggers **AMBUSH!!** (`Heroes First + 3 Shield`); striking a chasing enemy triggers **Normal** combat; getting caught by a non-boss enemy triggers **DANGER!!** (`Enemies First`). Bosses and Guardians enter normal combat without AMBUSH!!/DANGER!! callouts.
+- **Escape Rules**: Escaping from a non-boss enemy removes it from the map, and escaping is disabled during Boss battles.
+
 ### v2.9.0-dev11 (2026-12-05)
 - **Escape Coin Toss**: Escaping combat now flips a coin with success odds based on living ally vs. living enemy percentage and average level gap, with the coin flip animation.
 - **Failed Escape Penalty**: Failing to escape (Tails) grants all living enemies 1 bonus turn before returning control to the active hero.

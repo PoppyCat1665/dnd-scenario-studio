@@ -297,3 +297,59 @@ textarea:focus {
 .anim-sword-sweep {
   animation: swordSweep 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
+
+@keyframes combatTransitionFlash {
+  0% { opacity: 0.92; }
+  35% { opacity: 0.25; }
+  100% { opacity: 0; }
+}
+
+@keyframes combatSlashSwipe {
+  0% { transform: translateX(-120%) skewX(-24deg); opacity: 0; }
+  20% { opacity: 1; }
+  65% { transform: translateX(0%) skewX(-24deg); opacity: 1; }
+  100% { transform: translateX(115%) skewX(-24deg); opacity: 0.85; }
+}
+
+@keyframes combatSlashSwipeReverse {
+  0% { transform: translateX(120%) skewX(-24deg); opacity: 0; }
+  20% { opacity: 1; }
+  65% { transform: translateX(0%) skewX(-24deg); opacity: 1; }
+  100% { transform: translateX(-115%) skewX(-24deg); opacity: 0.85; }
+}
+
+@keyframes combatBannerSlam {
+  0% { transform: skewX(-12deg) scale(2.3) translateY(-12px); opacity: 0; letter-spacing: 0.28em; }
+  28% { transform: skewX(-12deg) scale(0.96) translateY(0); opacity: 1; letter-spacing: 0.1em; }
+  45% { transform: skewX(-12deg) scale(1.04); opacity: 1; }
+  82% { transform: skewX(-12deg) scale(1); opacity: 1; }
+  100% { transform: skewX(-12deg) scale(1.08); opacity: 0; }
+}
+
+@keyframes combatBackdropFade {
+  0% { opacity: 0; }
+  18% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.combat-transition-backdrop {
+  animation: combatBackdropFade 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.combat-transition-flash {
+  animation: combatTransitionFlash 0.55s ease-out forwards;
+}
+
+.combat-slash-bar {
+  animation: combatSlashSwipe 0.82s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.combat-slash-bar-rev {
+  animation: combatSlashSwipeReverse 0.82s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.combat-banner-slam {
+  animation: combatBannerSlam 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
