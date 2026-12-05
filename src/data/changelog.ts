@@ -21,6 +21,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       'Added a **Reasoning Tier** toggle (`Low` / `Medium` / `High`, persisted in `localStorage`) that sends `generationConfig.thinkingConfig.thinkingLevel` for Gemini 3+ and 4 models and omits it for legacy 2.5 models and non-Gemini providers.',
       'Added a **Fetch Models** button in **AI GM Config** to query `/models` and display selectable quick-pick pills filtered to text `generateContent` models.',
       'Swapped **Import `.vss / .json`** (`Download` icon) and **Export `.vss`** (`Upload` icon) icons in the studio header and renamed all user-facing **DM / Dungeon Master** references to **GM / Game Master**.',
+      'Prepared relative GitHub Pages asset paths (`./favicon.svg` + `base: "./"`) and updated live preview URLs for the renamed `voyagescript` repository.',
     ],
   },
   {

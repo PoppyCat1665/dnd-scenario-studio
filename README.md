@@ -2,8 +2,8 @@
 
 An interactive **2D RPG Campaign Studio + Playable Engine** built with React, TypeScript, and Vite. Design multi-area maps, custom heroes, enemies, loot drops, merchant shops, savepoints, conditional locked doors, and Python-like combat/lifecycle scripts — export them as **`.vss`** (VoyageScript Scenario) packages, and play them live at 60fps on desktop or mobile with **`.vsp`** (VoyageScript Progress) save files.
 
-- **Live (Main):** https://poppycat1665.github.io/dnd-scenario-studio/
-- **Live Dev Preview (`vdev-1`):** https://poppycat1665.github.io/dnd-scenario-studio/vdev-1/
+- **Live (Main):** https://poppycat1665.github.io/voyagescript/
+- **Live Dev Preview (`vdev-1`):** https://poppycat1665.github.io/voyagescript/vdev-1/
 
 ---
 
@@ -48,6 +48,7 @@ npm test         # Run Vitest suite
 - **Gemini Presets & Fetch Models:** Replaced deprecated Gemini 2.5 presets with `gemini-4-hydrogen` (default), `gemini-3.8-flash`, `gemini-3.5-flash-lite`, and `gemini-2.5-flash-lite`, and added a **Fetch Models** button in **AI GM Config** to dynamically list text `generateContent` models.
 - **Reasoning Tier Toggle:** Added a `Low` / `Medium` / `High` Reasoning Tier toggle (`localStorage`) that sends `generationConfig.thinkingConfig.thinkingLevel` for Gemini 3+ / 4 models and omits it for legacy 2.5 models and non-Gemini providers.
 - **AI GM Rename & Icon Swap:** Replaced all user-facing **DM / Dungeon Master** references with **GM / Game Master**, and swapped **Import `.vss / .json`** (`Download` icon) and **Export `.vss`** (`Upload` icon) icons in the studio header.
+- **VoyageScript GitHub Pages Paths:** Updated favicon to relative `./favicon.svg` and updated live URLs for the `voyagescript` GitHub Pages repository.
 
 ### v2.8.0-dev12 (2026-12-04)
 - **Mobile Studio UI Overhaul:** Collapsed the studio topbar into a single compact row on mobile (`←`, title, `Play`, and a `⋯` overflow menu for Mode/Docs/Changelog/Import/Export/Reset), turned studio tabs into a single-row horizontally scrollable strip, and converted split-pane editors (Heroes & Monsters, Loot Chests, Map Editor, Sandbox Combat, API Docs) to responsive stacked layouts with horizontal picker strips and tighter card/EffectBuilder padding.
