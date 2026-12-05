@@ -2,8 +2,8 @@
 
 An interactive **2D RPG Campaign Studio + Playable Engine** built with React, TypeScript, and Vite. Design multi-area maps, custom heroes, enemies, loot drops, merchant shops, savepoints, conditional locked doors, and Python-like combat/lifecycle scripts — export them as **`.vss`** (VoyageScript Scenario) packages, and play them live at 60fps on desktop or mobile with **`.vsp`** (VoyageScript Progress) save files.
 
-- **Live (Main):** https://poppycat1665.github.io/dnd-scenario-studio/
-- **Live Dev Preview (`vdev-1`):** https://poppycat1665.github.io/dnd-scenario-studio/vdev-1/
+- **Live (Main):** https://poppycat1665.github.io/voyagescript/
+- **Repository:** https://github.com/PoppyCat1665/voyagescript
 
 ---
 
@@ -14,11 +14,10 @@ An interactive **2D RPG Campaign Studio + Playable Engine** built with React, Ty
 - **`[E]` / Interact Button:** Chests, Shops, Savepoints, Event Triggers, Locked Doors, and Portals display a floating `[E]` prompt when nearby on PC and activate the **Interact** button on mobile.
 - **Savepoint Nodes & `.vsp` Saves:** Step on or interact with a Savepoint node to download a **`.vsp`** (VoyageScript Progress) save file of your full adventure state (map, party stats/gear/inventory, variables, defeated enemies, opened chests/doors), and resume anytime from the File Manager or Play Mode.
 - **Directional Facing & 90° Sight Cones:** Both `YOU` and roaming/guardian enemies display facing arrows (`▲ ▼ ◀ ▶`). Patrolling enemies only aggro when you enter their forward 90° sight cone (within configurable range & unobstructed Line of Sight).
-- **Directional Encounter Outcomes:**
-  - **Backstab (`player_behind`):** Configurable **d20 Backstab Roll** (`>= 12` Hero Ambush with First Strike + 3 Shield, `2–11` normal combat, `1` Enemy Advantage) or Coin Flip mode.
-  - **Front Clash:** Level-difference Coin Flip (`50 + (heroLevel - enemyLevel) * 12`%).
-  - **Ambushed from Behind (`enemy_behind`):** Immediate Enemy Advantage (all enemies act first).
-  - **Guardians:** Prompt with **Engage & Fight!** or **I'm not ready (Step Back)**.
+- **Overworld Sword & Directional Encounters:**
+  - **Sword Swing (`M1` / `Space` / `F`):** Swing your sword with an animated sweep arc and `sfx_sword` audio. Striking an unaware (`!chasing`) non-boss enemy triggers **`AMBUSH!!`** (Heroes Act First + 3 Shield); striking a chasing enemy enters **Normal** combat.
+  - **Caught by Enemy:** Getting touched/caught by a non-boss enemy triggers **`DANGER!!`** (Enemies Act First).
+  - **Bosses & Guardians:** Boss-tier enemies and Guardians (`direct_fight`) enter normal combat cleanly without `AMBUSH!!`/`DANGER!!` callouts, and escaping is disabled during Boss/Guardian fights.
 - **Sanity (SP) & Mana:** Separate **Sanity (`SP`)** and **Mana** resources with independent skill costs (`spCost`, `manaCost`), HUD bars, and formula identifiers (`SP`, `maxSP`, `Mana`, `maxMana`).
 - **Random Target Skills:** `Random Enemy` and `Random Ally` skill targets with a **Confirm / Cancel** bar before rolling the target.
 - **Skip Turn & Stacks:** `skip_turn` EffectBlock stuns targets for N turns, with optional stack variable spending (`local` or `global`).
