@@ -1088,13 +1088,14 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       setBanner(`Not enough Mana for ${skill.name}! (Need ${mCost} Mana)`);
       return;
     }
-    if (skill.target === 'single_monster') {
+    const rawTarget = skill.target as string;
+    if (rawTarget === 'single_monster' || rawTarget === 'single_enemy') {
       setPendingConfirmSkill(null);
       setPendingTargetAction({ kind: 'skill', skill, targetSide: 'enemy' });
       setBanner(`Select a Monster target for "${skill.name}"...`);
       return;
     }
-    if (skill.target === 'single_hero') {
+    if (rawTarget === 'single_hero' || rawTarget === 'single_ally') {
       setPendingConfirmSkill(null);
       setPendingTargetAction({ kind: 'skill', skill, targetSide: 'ally' });
       setBanner(`Select a Hero target for "${skill.name}"...`);
@@ -1436,12 +1437,15 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     for (let ty = minTy; ty <= maxTy; ty++) {
       for (let tx = minTx; tx <= maxTx; tx++) {
         if (tx < 0 || tx >= map.width || ty < 0 || ty >= map.height) return false;
+        const door = map.placements.find((p) => p.x === tx && p.y === ty && p.kind === 'door');
+        if (door) {
+          if (!isDoorOpen(door)) return false;
+          continue; // Open door overrides underlying wall/door tile
+        }
         const tile = map.tiles[ty * map.width + tx];
         if (tile === 'wall' || tile === 'water') return false;
         const ct = liveCustomTerrains.find((c) => c.id === tile);
         if (ct && !isCustomTerrainPassable(ct)) return false;
-        const door = map.placements.find((p) => p.x === tx && p.y === ty && p.kind === 'door');
-        if (door && !isDoorOpen(door)) return false;
       }
     }
     return true;
@@ -1644,12 +1648,15 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     let steps = 0;
     while ((cx !== x1 || cy !== y1) && steps++ < 100) {
       if (!(cx === x0 && cy === y0)) {
-        const tile = map.tiles[cy * map.width + cx];
-        if (tile === 'wall' || tile === 'water') return false;
-        const ct = liveCustomTerrains.find((c) => c.id === tile);
-        if (ct?.blocksSight) return false;
         const door = map.placements.find((p) => p.x === cx && p.y === cy && p.kind === 'door');
-        if (door && !isDoorOpen(door)) return false;
+        if (door) {
+          if (!isDoorOpen(door)) return false;
+        } else {
+          const tile = map.tiles[cy * map.width + cx];
+          if (tile === 'wall' || tile === 'water') return false;
+          const ct = liveCustomTerrains.find((c) => c.id === tile);
+          if (ct?.blocksSight) return false;
+        }
       }
       const e2 = 2 * err;
       if (e2 > -dy) {
@@ -3768,15 +3775,18 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                         fontWeight: 900,
                         fontSize: isCompactMobile ? '0.64rem' : '0.82rem',
                         flexShrink: 0,
-                        boxShadow: isTurn
-                          ? isCompactMobile
-                            ? '0 0 0 3px #0f172a, 0 0 0 6px #a855f7, 0 0 14px rgba(168, 85, 247, 0.7)'
-                            : '0 0 0 5px #0f172a, 0 0 0 9px #a855f7, 0 0 22px rgba(168, 85, 247, 0.7)'
-                          : isTarget && c.currentHp > 0
-                          ? '0 0 0 3px #facc15, 0 0 16px rgba(250, 204, 21, 0.65)'
-                          : isHit
-                          ? '0 0 24px #ffffff'
-                          : '0 6px 18px rgba(0,0,0,0.55)',
+                        boxShadow:
+                          pendingTargetAction?.targetSide === 'enemy' && c.currentHp > 0
+                            ? '0 0 0 5px #facc15, 0 0 24px rgba(250, 204, 21, 0.85)'
+                            : isTurn
+                            ? isCompactMobile
+                              ? '0 0 0 3px #0f172a, 0 0 0 6px #a855f7, 0 0 14px rgba(168, 85, 247, 0.7)'
+                              : '0 0 0 5px #0f172a, 0 0 0 9px #a855f7, 0 0 22px rgba(168, 85, 247, 0.7)'
+                            : isTarget && c.currentHp > 0
+                            ? '0 0 0 3px #facc15, 0 0 16px rgba(250, 204, 21, 0.65)'
+                            : isHit
+                            ? '0 0 24px #ffffff'
+                            : '0 6px 18px rgba(0,0,0,0.55)',
                         border: '2px solid #fecaca',
                       }}
                     >

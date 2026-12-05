@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.8.0-dev14';
+export const APP_VERSION = 'v2.8.0-dev15';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.8.0-dev15',
+    date: '2026-12-05',
+    type: 'fix',
+    title: 'Walk Through Unlocked Doors & Legacy Target Selection',
+    highlights: [
+      'Fixed movement collision and line-of-sight checks so open doors placed on wall tiles allow the party to walk and see through.',
+      'Target selection now supports both single_monster/single_hero and legacy single_enemy/single_ally skill targets, and highlights pickable monster tokens.',
+    ],
+  },
   {
     version: 'v2.8.0-dev14',
     date: '2026-12-05',
