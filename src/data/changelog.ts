@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.9.0-dev12';
+export const APP_VERSION = 'v2.9.0-dev13';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.9.0-dev13',
+    date: '2026-12-05',
+    type: 'fix',
+    title: 'Two-Phase Combat Curtain Transition & Event Encounters',
+    highlights: [
+      'Upgraded the combat entry transition to a true two-phase curtain wipe: the flash, diagonal slash bars, and AMBUSH!!/DANGER!! banner cover the map, switch into the Combat screen behind the curtain, and wipe open to reveal the battle.',
+      'Applied the combat entry transition to Event-triggered combat encounters as well.',
+    ],
+  },
   {
     version: 'v2.9.0-dev12',
     date: '2026-12-05',

@@ -45,6 +45,10 @@ npm test         # Run Vitest suite
 
 ## Changelog
 
+### v2.9.0-dev13 (2026-12-05)
+- **Two-Phase Combat Curtain Transition**: Upgraded combat entry to cover the map with the flash/diagonal slash wipe, switch to Combat behind the curtain at midpoint, and wipe open to reveal the battle.
+- **Event Combat Transitions**: Event-triggered combat encounters now also use the combat entry transition.
+
 ### v2.9.0-dev12 (2026-12-05)
 - **Combat Entry Transitions**: Added a Persona/JRPG-style flash and diagonal slash wipe transition when entering combat.
 - **AMBUSH!! / DANGER!! Overhaul**: Removed pre-combat coin/dice tosses. Striking an unaware non-boss enemy with your sword triggers **AMBUSH!!** (`Heroes First + 3 Shield`); striking a chasing enemy triggers **Normal** combat; getting caught by a non-boss enemy triggers **DANGER!!** (`Enemies First`). Bosses and Guardians enter normal combat without AMBUSH!!/DANGER!! callouts.

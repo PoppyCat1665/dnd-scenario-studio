@@ -499,9 +499,11 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       variant === 'ambush' ? 'AMBUSH!!' : variant === 'danger' ? 'DANGER!!' : undefined;
     setCombatTransition({ variant, label, key: Date.now() });
     setTimeout(() => {
-      setCombatTransition(null);
       startCombatWithEnemyIds(enemyIds, reason, advantage, placementId);
-    }, 820);
+    }, 460);
+    setTimeout(() => {
+      setCombatTransition(null);
+    }, 950);
   };
 
   // Clear combat & initialize live roaming/spawned enemies when switching map areas
@@ -2217,14 +2219,14 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       if (succeeded) {
         setBanner(choice.successText);
         if (choice.combatEnemyIds && choice.combatEnemyIds.length > 0) {
-          startCombatWithEnemyIds(choice.combatEnemyIds, evt?.eventTitle ?? 'Ambush');
+          launchCombatWithTransition(choice.combatEnemyIds, evt?.eventTitle ?? 'Ambush', 'none', undefined, false);
         } else if (choice.successMapId) {
           switchMapArea(choice.successMapId, choice.successX, choice.successY);
         }
       } else {
         setBanner(choice.failText ?? 'Failed!');
         if (choice.failEnemyIds && choice.failEnemyIds.length > 0) {
-          startCombatWithEnemyIds(choice.failEnemyIds, `${evt?.eventTitle ?? 'Encounter'} (Caught!)`);
+          launchCombatWithTransition(choice.failEnemyIds, `${evt?.eventTitle ?? 'Encounter'} (Caught!)`, 'none', undefined, false);
         }
       }
     };
@@ -4824,7 +4826,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                       runPlacementInteractBlocks(evt);
                     }
                     if (evt.enemyIds && evt.enemyIds.length > 0) {
-                      startCombatWithEnemyIds(evt.enemyIds, evt.eventTitle ?? evt.label ?? 'Ambush');
+                      launchCombatWithTransition(evt.enemyIds, evt.eventTitle ?? evt.label ?? 'Ambush', 'none', undefined, false);
                     }
                   }}
                 >
