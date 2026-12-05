@@ -40,11 +40,27 @@ export interface ShopItem {
   item: LootItem;
 }
 
+export type EnemyTargetRule =
+  | 'auto'
+  | 'lowest_hp'
+  | 'highest_hp'
+  | 'random'
+  | 'self'
+  | 'lowest_hp_ally'
+  | 'unbuffed_ally';
+
+export interface EnemySkillStep {
+  id: string;
+  skillId: string;
+  targetRule?: EnemyTargetRule;
+}
+
 export interface MapPlacement {
   id: string;
   kind: 'hero' | 'enemy' | 'chest' | 'portal' | 'event' | 'door' | 'shop' | 'spawn_zone' | 'savepoint';
   refId: string;
   enemyIds?: string[];
+  enemySkillSequences?: EnemySkillStep[][];
   ambushable?: boolean;
   roamMode?: 'stationary' | 'wander_chase';
   spawnRadius?: number;
@@ -387,6 +403,8 @@ export interface CombatantState {
   initiative: number;
   buffs: CombatantBuff[];
   skills: Skill[];
+  skillSequence?: EnemySkillStep[];
+  skillSeqIndex?: number;
   onTurnStart?: EffectBlock[];
   onTurnEnd?: EffectBlock[];
   onCombatStart?: EffectBlock[];

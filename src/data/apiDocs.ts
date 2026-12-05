@@ -383,4 +383,16 @@ export const API_DOCS: ApiEntry[] = [
       'Sacred Spring: passable = true, touchCooldownSec = 2, onTouchBlocks = [heal(5, self), heal_mana(5, self)]',
     ],
   },
+  {
+    id: 'enemy_skill_sequence_api',
+    name: 'Enemy Skill Sequences & Smart Target Selection',
+    category: 'Map & Grid',
+    signature: 'enemySkillSequences[slotIdx] = [{ skillId, targetRule }]',
+    summary:
+      'Configure an ordered, looping Skill Sequence for each enemy slot in a Map Enemy Node, with optional per-step Target Rules (auto, lowest_hp, highest_hp, random, self, lowest_hp_ally, unbuffed_ally). Unconfigured slots or unaffordable sequences fall back to priority-based Smart AI (heal/shield injured allies, buff unbuffed allies/self, or attack heroes).',
+    examples: [
+      'Slot #1 (Shaman): #1 War Cry (unbuffed_ally) -> #2 Healing Mist (lowest_hp_ally) -> #3 Shadow Bolt (lowest_hp)',
+      'Empty sequence -> Smart AI (heals < 60% HP allies, ~30% buff/shield, else tactical attack)',
+    ],
+  },
 ];

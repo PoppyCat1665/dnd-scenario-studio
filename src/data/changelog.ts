@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.9.0';
+export const APP_VERSION = 'v2.9.1-dev1';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.9.1-dev1',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'Enemy Skill Sequences, Smart Target Selection & Two-Step Cursor Animation',
+    highlights: [
+      'Added per-enemy slot **Skill Sequence** configuration on Map Enemy Nodes (`MapEditor`), with ordered steps, looping execution, and optional per-step **Target Rules** (`Auto`, `Lowest HP`, `Highest HP`, `Random`, `Self`, `Lowest HP Ally`, `Unbuffed Ally`).',
+      'Upgraded Enemy AI in Play Mode (`PlayAdventure`): falls back to priority-based Smart AI (heals/shields injured allies `< 60%` HP, ~30% chance to buff/shield unbuffed allies or self, otherwise attacks tactical hero targets) and deducts both `SP` and `Mana`.',
+      'Added **two-step enemy mouse cursor animation** across the battle arena: cursor glides to and clicks the chosen skill card, then glides onto the battle stage to highlight and click the chosen hero or ally/self token before executing.',
+    ],
+  },
   {
     version: 'v2.9.0',
     date: '2026-12-04',

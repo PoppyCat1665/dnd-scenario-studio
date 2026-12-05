@@ -24,6 +24,7 @@ import type {
   AwardedItem,
   CombatantState,
   CustomTerrainDef,
+  EnemyTargetRule,
   LootItem,
   MapPlacement,
   Scenario,
@@ -232,13 +233,14 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
   const [enemyAiPreview, setEnemyAiPreview] = useState<{
     skillId: string;
     targetId: string;
-    step: 'start' | 'moving' | 'clicking';
+    step: 'start' | 'moving_skill' | 'clicking_skill' | 'moving_target' | 'clicking_target';
     cursorX: number;
     cursorY: number;
   } | null>(null);
   const [floatingPopups, setFloatingPopups] = useState<
     Array<{ id: string; targetId: string; text: string; color: string }>
   >([]);
+  const battleContainerRef = useRef<HTMLDivElement>(null);
   const skillGridRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const [viewportSize, setViewportSize] = useState({ w: 1280, h: 720 });
@@ -362,10 +364,12 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     const enemyFirst = advMode === 'enemy';
     if (enemyIds.length === 0) return;
     if (placementId) setActiveCombatPlacementId(placementId);
+    const placement = placementId ? activeMap?.placements.find((p) => p.id === placementId) : undefined;
     const spawnedEnemies: CombatantState[] = enemyIds
       .map((eid, idx): CombatantState | null => {
         const tmpl = scenario.enemies.find((e) => e.id === eid);
         if (!tmpl) return null;
+        const slotSeq = placement?.enemySkillSequences?.[idx];
         return {
           instanceId: `enemy_${tmpl.id}_${idx}_${Date.now().toString(36)}`,
           sourceId: tmpl.id,
@@ -384,6 +388,8 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
           initiative: rollDice(20, 1, tmpl.initiativeBonus).total,
           buffs: [],
           skills: tmpl.combatSkills,
+          skillSequence: slotSeq && slotSeq.length > 0 ? slotSeq : undefined,
+          skillSeqIndex: 0,
           onTurnStart: tmpl.onTurnStart,
           onTurnEnd: tmpl.onTurnEnd,
           onCombatStart: tmpl.onCombatStart,
@@ -825,7 +831,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
 
   const isBusyAnimating = Boolean(battleAnim);
 
-  // Auto-AI for Enemy Turns (with fake player-like cursor clicking the skill button)
+  // Auto-AI for Enemy Turns (Skill Sequence + Smart AI + Two-Step Cursor Animation)
   useEffect(() => {
     if (!inCombat || !activeActor || activeActor.kind !== 'enemy' || activeActor.currentHp <= 0 || isBusyAnimating) {
       return;
@@ -843,77 +849,204 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       return () => clearTimeout(t);
     }
 
-    const lowAlly = combatants.find(
-      (c) => c.kind === 'enemy' && c.currentHp > 0 && c.currentHp < c.maxHp * 0.5
-    );
-    const healSkill = activeActor.skills.find((s) =>
-      s.blocks.some((b) => b.type === 'heal')
-    );
-    const affordableSkills = activeActor.skills.filter(
-      (s) =>
-        (activeActor.currentSp ?? 100) >= (s.spCost ?? 0) &&
-        (activeActor.currentMana ?? 50) >= (s.manaCost ?? 0)
-    );
-    const pool = affordableSkills.length > 0 ? affordableSkills : activeActor.skills;
-    const chosenSkill =
-      lowAlly && healSkill && pool.includes(healSkill)
-        ? healSkill
-        : pool[Math.floor(Math.random() * pool.length)];
-
     const aliveEnemies = combatants.filter((c) => c.kind === 'enemy' && c.currentHp > 0);
-    const target =
-      chosenSkill.target === 'single_ally' || chosenSkill.target === 'random_ally'
-        ? aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)] ?? activeActor
-        : chosenSkill.target === 'self'
-        ? activeActor
-        : aliveHeroes[Math.floor(Math.random() * aliveHeroes.length)];
-    const atkType: SkillAttackType =
+    const curSp = activeActor.currentSp ?? 100;
+    const curMana = activeActor.currentMana ?? 50;
+    const isAffordable = (s: Skill) => curSp >= (s.spCost ?? 0) && curMana >= (s.manaCost ?? 0);
+
+    // 1) Try configured Skill Sequence (looping, skipping unaffordable steps)
+    let chosenSkill: Skill | undefined;
+    let chosenRule: EnemyTargetRule = 'auto';
+    let nextSeqIndex: number | undefined;
+
+    const seq = activeActor.skillSequence;
+    if (seq && seq.length > 0) {
+      const startIdx = (activeActor.skillSeqIndex ?? 0) % seq.length;
+      for (let offset = 0; offset < seq.length; offset++) {
+        const idx = (startIdx + offset) % seq.length;
+        const step = seq[idx];
+        const sk = activeActor.skills.find((s) => s.id === step.skillId);
+        if (sk && isAffordable(sk)) {
+          chosenSkill = sk;
+          chosenRule = step.targetRule ?? 'auto';
+          nextSeqIndex = (idx + 1) % seq.length;
+          break;
+        }
+      }
+    }
+
+    // 2) Priority-based Smart AI fallback (if no sequence or no sequence skill usable)
+    if (!chosenSkill) {
+      const affordableSkills = activeActor.skills.filter(isAffordable);
+      const pool = affordableSkills.length > 0 ? affordableSkills : activeActor.skills;
+
+      const lowAlly = aliveEnemies.find((c) => c.currentHp < c.maxHp * 0.6);
+      const healOrShieldSkill = pool.find((s) =>
+        s.blocks.some((b) => b.type === 'heal' || b.type === 'shield')
+      );
+      const buffSkill = pool.find((s) =>
+        s.blocks.some((b) => b.type === 'buff' || b.type === 'shield')
+      );
+      const hasUnbuffedAlly = aliveEnemies.some((c) => c.buffs.length === 0 || c.shield === 0);
+      const attackSkills = pool.filter(
+        (s) =>
+          s.target === 'single_enemy' ||
+          s.target === 'random_enemy' ||
+          s.target === 'all_enemies' ||
+          s.blocks.some((b) => b.type === 'damage' || b.type === 'var_damage')
+      );
+
+      if (lowAlly && healOrShieldSkill) {
+        chosenSkill = healOrShieldSkill;
+      } else if (buffSkill && hasUnbuffedAlly && Math.random() < 0.3) {
+        chosenSkill = buffSkill;
+      } else if (attackSkills.length > 0) {
+        chosenSkill = attackSkills[Math.floor(Math.random() * attackSkills.length)];
+      } else {
+        chosenSkill = pool[Math.floor(Math.random() * pool.length)];
+      }
+    }
+
+    // 3) Smart Target Selection (respects skill.target + optional per-step targetRule)
+    const pickEnemyTarget = (skill: Skill, rule: EnemyTargetRule): CombatantState => {
+      const isAllySkill =
+        skill.target === 'self' ||
+        skill.target === 'single_ally' ||
+        skill.target === 'random_ally' ||
+        skill.target === 'all_allies';
+
+      if (skill.target === 'self') return activeActor;
+
+      if (isAllySkill) {
+        if (rule === 'self') return activeActor;
+        if (rule === 'random') {
+          return aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)] ?? activeActor;
+        }
+        if (rule === 'unbuffed_ally') {
+          return aliveEnemies.find((c) => c.buffs.length === 0) ?? activeActor;
+        }
+        if (rule === 'lowest_hp_ally' || rule === 'lowest_hp') {
+          return [...aliveEnemies].sort((a, b) => a.currentHp / a.maxHp - b.currentHp / b.maxHp)[0] ?? activeActor;
+        }
+        if (rule === 'highest_hp') {
+          return [...aliveEnemies].sort((a, b) => b.currentHp - a.currentHp)[0] ?? activeActor;
+        }
+        // Auto smart ally targeting
+        const hasHealOrShield = skill.blocks.some((b) => b.type === 'heal' || b.type === 'shield');
+        if (hasHealOrShield) {
+          return [...aliveEnemies].sort((a, b) => a.currentHp / a.maxHp - b.currentHp / b.maxHp)[0] ?? activeActor;
+        }
+        return aliveEnemies.find((c) => c.buffs.length === 0) ?? activeActor;
+      }
+
+      // Hero-targeting skill
+      if (rule === 'random') {
+        return aliveHeroes[Math.floor(Math.random() * aliveHeroes.length)];
+      }
+      if (rule === 'highest_hp') {
+        return [...aliveHeroes].sort((a, b) => b.currentHp - a.currentHp)[0];
+      }
+      // 'auto' or 'lowest_hp' -> focus lowest HP% hero
+      return [...aliveHeroes].sort((a, b) => {
+        const pctDiff = a.currentHp / a.maxHp - b.currentHp / b.maxHp;
+        return pctDiff !== 0 ? pctDiff : a.currentHp - b.currentHp;
+      })[0];
+    };
+
+    const target = pickEnemyTarget(chosenSkill, chosenRule);
+    const isAllyTargeted = target.kind === 'enemy';
+    const rawAtkType: SkillAttackType =
       chosenSkill.attackType ??
       (chosenSkill.target === 'single_enemy' || chosenSkill.target === 'random_enemy' || chosenSkill.target === 'all_enemies'
         ? 'melee'
         : 'support');
+    const atkType: SkillAttackType = isAllyTargeted ? 'support' : rawAtkType;
+
+    const getRelCenter = (el: HTMLElement | null, fallbackX: number, fallbackY: number) => {
+      const container = battleContainerRef.current;
+      if (!el || !container) return { x: fallbackX, y: fallbackY };
+      const cRect = container.getBoundingClientRect();
+      const eRect = el.getBoundingClientRect();
+      return {
+        x: eRect.left - cRect.left + eRect.width * 0.55,
+        y: eRect.top - cRect.top + eRect.height * 0.52,
+      };
+    };
+
+    const gridEl = skillGridRef.current;
+    const startPos = getRelCenter(gridEl, 40, 420);
 
     setBanner(`${activeActor.name} is choosing an action...`);
     setEnemyAiPreview({
       skillId: chosenSkill.id,
       targetId: target.instanceId,
       step: 'start',
-      cursorX: 24,
-      cursorY: -22,
+      cursorX: startPos.x,
+      cursorY: startPos.y,
     });
 
-    const tMove = setTimeout(() => {
-      const grid = skillGridRef.current;
-      const btn = grid?.querySelector(`[data-skill-id="${chosenSkill.id}"]`) as HTMLElement | null;
-      const cx = btn ? btn.offsetLeft + btn.offsetWidth * 0.6 : 90;
-      const cy = btn ? btn.offsetTop + btn.offsetHeight * 0.55 : 24;
+    const tMoveSkill = setTimeout(() => {
+      const btn = skillGridRef.current?.querySelector(`[data-skill-id="${chosenSkill.id}"]`) as HTMLElement | null;
+      const pos = getRelCenter(btn, startPos.x + 80, startPos.y);
       setEnemyAiPreview({
         skillId: chosenSkill.id,
         targetId: target.instanceId,
-        step: 'moving',
-        cursorX: cx,
-        cursorY: cy,
+        step: 'moving_skill',
+        cursorX: pos.x,
+        cursorY: pos.y,
       });
-    }, 120);
+    }, 100);
 
-    const tClick = setTimeout(() => {
-      setEnemyAiPreview((prev) => (prev ? { ...prev, step: 'clicking' } : null));
-    }, 600);
+    const tClickSkill = setTimeout(() => {
+      setEnemyAiPreview((prev) => (prev ? { ...prev, step: 'clicking_skill' } : null));
+    }, 520);
+
+    const tMoveTarget = setTimeout(() => {
+      setBanner(
+        isAllyTargeted
+          ? `${activeActor.name} targets ${target.instanceId === activeActor.instanceId ? 'self' : target.name} with "${chosenSkill.name}"...`
+          : `${activeActor.name} targets ${target.name} with "${chosenSkill.name}"...`
+      );
+      const tokenEl = battleContainerRef.current?.querySelector(
+        `[data-combatant-id="${target.instanceId}"]`
+      ) as HTMLElement | null;
+      const pos = getRelCenter(tokenEl, isAllyTargeted ? 720 : 220, 220);
+      setEnemyAiPreview((prev) =>
+        prev
+          ? {
+              ...prev,
+              step: 'moving_target',
+              cursorX: pos.x,
+              cursorY: pos.y,
+            }
+          : null
+      );
+    }, 760);
+
+    const tClickTarget = setTimeout(() => {
+      setEnemyAiPreview((prev) => (prev ? { ...prev, step: 'clicking_target' } : null));
+    }, 1200);
 
     const tExecute = setTimeout(() => {
       setEnemyAiPreview(null);
-      const cost = chosenSkill.spCost ?? 0;
+      const spCost = chosenSkill.spCost ?? 0;
+      const manaCost = chosenSkill.manaCost ?? 0;
       playSkillAnimation(activeActor.instanceId, target.instanceId, atkType, () => {
-        const withSpSpent = combatants.map((c) =>
+        const withSpent = combatants.map((c) =>
           c.instanceId === activeActor.instanceId
-            ? { ...c, currentSp: Math.max(0, (c.currentSp ?? 100) - cost) }
+            ? {
+                ...c,
+                currentSp: Math.max(0, (c.currentSp ?? 100) - spCost),
+                currentMana: Math.max(0, (c.currentMana ?? 50) - manaCost),
+                ...(nextSeqIndex !== undefined ? { skillSeqIndex: nextSeqIndex } : {}),
+              }
             : c
         );
         const res = executeEffectBlocks(
           chosenSkill.blocks,
           activeActor.instanceId,
           target.instanceId,
-          withSpSpent,
+          withSpent,
           Math.random,
           globalVars,
           inventory
@@ -923,16 +1056,18 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         setBanner(`${activeActor.name} used "${chosenSkill.name}" → ${summary}`);
         onLog({
           category: 'auto_skill',
-          title: `[Enemy] ${activeActor.name} used "${chosenSkill.name}"`,
+          title: `[Enemy] ${activeActor.name} used "${chosenSkill.name}" (${target.name})`,
           details: res.logs.length > 0 ? res.logs : ['Executed.'],
         });
         runLifecycleAndAdvance(activeActor, res.updatedCombatants, res.updatedGlobalVars);
       });
-    }, 860);
+    }, 1450);
 
     return () => {
-      clearTimeout(tMove);
-      clearTimeout(tClick);
+      clearTimeout(tMoveSkill);
+      clearTimeout(tClickSkill);
+      clearTimeout(tMoveTarget);
+      clearTimeout(tClickTarget);
       clearTimeout(tExecute);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2839,6 +2974,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       {/* ===================== FULLSCREEN BATTLE SCREEN ===================== */}
       {inCombat && (
         <div
+          ref={battleContainerRef}
           onPointerDown={(e) => {
             if (!(e.target as HTMLElement).closest('[data-combatant-token]')) {
               setHoveredCombatantId(null);
@@ -2961,6 +3097,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
 
                     {/* Blue Hero Circle + Active Turn Ring */}
                     <div
+                      data-combatant-id={h.instanceId}
                       style={{
                         position: 'relative',
                         width: 68,
@@ -2975,12 +3112,13 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                         fontSize: '0.88rem',
                         boxShadow: isAllyPickable
                           ? '0 0 0 5px #10b981, 0 0 24px rgba(16, 185, 129, 0.85)'
+                          : enemyAiPreview?.targetId === h.instanceId &&
+                            (enemyAiPreview.step === 'moving_target' || enemyAiPreview.step === 'clicking_target')
+                          ? '0 0 0 5px #ef4444, 0 0 24px rgba(239, 68, 68, 0.85)'
                           : isTurn
                           ? '0 0 0 6px #0f172a, 0 0 0 11px #facc15, 0 0 24px rgba(250, 204, 21, 0.7)'
                           : isSelectedTarget
                           ? '0 0 0 4px #34d399, 0 0 18px rgba(52, 211, 153, 0.65)'
-                          : enemyAiPreview?.targetId === h.instanceId
-                          ? '0 0 0 4px #ef4444, 0 0 20px rgba(239, 68, 68, 0.75)'
                           : isHit
                           ? '0 0 22px #ef4444'
                           : '0 6px 18px rgba(0,0,0,0.55)',
@@ -3083,6 +3221,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                   >
                     {/* Red Enemy Circle */}
                     <div
+                      data-combatant-id={c.instanceId}
                       style={{
                         position: 'relative',
                         width: 72,
@@ -3095,13 +3234,17 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                         color: '#fff',
                         fontWeight: 900,
                         fontSize: '0.82rem',
-                        boxShadow: isTurn
-                          ? '0 0 0 5px #0f172a, 0 0 0 9px #a855f7, 0 0 22px rgba(168, 85, 247, 0.7)'
-                          : isTarget && c.currentHp > 0
-                          ? '0 0 0 4px #facc15, 0 0 20px rgba(250, 204, 21, 0.65)'
-                          : isHit
-                          ? '0 0 24px #ffffff'
-                          : '0 6px 18px rgba(0,0,0,0.55)',
+                        boxShadow:
+                          enemyAiPreview?.targetId === c.instanceId &&
+                          (enemyAiPreview.step === 'moving_target' || enemyAiPreview.step === 'clicking_target')
+                            ? '0 0 0 5px #10b981, 0 0 24px rgba(16, 185, 129, 0.85)'
+                            : isTurn
+                            ? '0 0 0 5px #0f172a, 0 0 0 9px #a855f7, 0 0 22px rgba(168, 85, 247, 0.7)'
+                            : isTarget && c.currentHp > 0
+                            ? '0 0 0 4px #facc15, 0 0 20px rgba(250, 204, 21, 0.65)'
+                            : isHit
+                            ? '0 0 24px #ffffff'
+                            : '0 6px 18px rgba(0,0,0,0.55)',
                         border: '2px solid #fecaca',
                       }}
                     >
@@ -3407,7 +3550,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                   >
                     {(activeActor?.skills ?? []).map((skill) => {
                       const isPicked = enemyAiPreview?.skillId === skill.id;
-                      const isClicking = isPicked && enemyAiPreview?.step === 'clicking';
+                      const isClicking = isPicked && enemyAiPreview?.step === 'clicking_skill';
                       const cost = skill.spCost ?? 0;
                       const atkType =
                         skill.attackType ??
@@ -3445,53 +3588,53 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                         </div>
                       );
                     })}
-
-                    {/* Animated Fake Mouse Cursor for Enemy AI */}
-                    {enemyAiPreview && (
-                      <div
-                        style={{
-                          position: 'absolute',
-                          left: enemyAiPreview.cursorX,
-                          top: enemyAiPreview.cursorY,
-                          transform:
-                            enemyAiPreview.step === 'clicking'
-                              ? 'translate(-2px, -2px) scale(0.82)'
-                              : 'translate(-2px, -2px) scale(1)',
-                          transition: 'left 0.42s cubic-bezier(0.22, 1, 0.36, 1), top 0.42s cubic-bezier(0.22, 1, 0.36, 1), transform 0.12s ease',
-                          pointerEvents: 'none',
-                          zIndex: 40,
-                        }}
-                      >
-                        {enemyAiPreview.step === 'clicking' && (
-                          <span
-                            style={{
-                              position: 'absolute',
-                              left: -10,
-                              top: -10,
-                              width: 24,
-                              height: 24,
-                              borderRadius: '50%',
-                              border: '2px solid #facc15',
-                              boxShadow: '0 0 12px #facc15',
-                            }}
-                          />
-                        )}
-                        <svg width="24" height="24" viewBox="0 0 24 24" style={{ filter: 'drop-shadow(0 3px 5px rgba(0,0,0,0.85))' }}>
-                          <path
-                            d="M4 2 L4 19 L9 14.5 L12.5 21.5 L15 20.2 L11.5 13.2 L18 13 Z"
-                            fill="#ffffff"
-                            stroke="#0f172a"
-                            strokeWidth="1.5"
-                            strokeLinejoin="round"
-                          />
-                        </svg>
-                      </div>
-                    )}
                   </div>
                 </div>
               )}
             </div>
           </div>
+
+          {/* Animated Fake Mouse Cursor for Enemy AI (spans skill bar + battle stage) */}
+          {enemyAiPreview && (
+            <div
+              style={{
+                position: 'absolute',
+                left: enemyAiPreview.cursorX,
+                top: enemyAiPreview.cursorY,
+                transform:
+                  enemyAiPreview.step === 'clicking_skill' || enemyAiPreview.step === 'clicking_target'
+                    ? 'translate(-2px, -2px) scale(0.82)'
+                    : 'translate(-2px, -2px) scale(1)',
+                transition: 'left 0.4s cubic-bezier(0.22, 1, 0.36, 1), top 0.4s cubic-bezier(0.22, 1, 0.36, 1), transform 0.12s ease',
+                pointerEvents: 'none',
+                zIndex: 60,
+              }}
+            >
+              {(enemyAiPreview.step === 'clicking_skill' || enemyAiPreview.step === 'clicking_target') && (
+                <span
+                  style={{
+                    position: 'absolute',
+                    left: -10,
+                    top: -10,
+                    width: 24,
+                    height: 24,
+                    borderRadius: '50%',
+                    border: `2px solid ${enemyAiPreview.step === 'clicking_target' ? '#ef4444' : '#facc15'}`,
+                    boxShadow: `0 0 12px ${enemyAiPreview.step === 'clicking_target' ? '#ef4444' : '#facc15'}`,
+                  }}
+                />
+              )}
+              <svg width="24" height="24" viewBox="0 0 24 24" style={{ filter: 'drop-shadow(0 3px 5px rgba(0,0,0,0.85))' }}>
+                <path
+                  d="M4 2 L4 19 L9 14.5 L12.5 21.5 L15 20.2 L11.5 13.2 L18 13 Z"
+                  fill="#ffffff"
+                  stroke="#0f172a"
+                  strokeWidth="1.5"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
+          )}
         </div>
       )}
 

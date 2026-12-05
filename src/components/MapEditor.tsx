@@ -7,6 +7,8 @@ import type {
   CustomTerrainDef,
   DoorCondition,
   Enemy,
+  EnemySkillStep,
+  EnemyTargetRule,
   ItemRarity,
   ItemType,
   MapPlacement,
@@ -911,39 +913,198 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                 <option value="stationary">Stationary (Guardian)</option>
               </select>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <strong style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>
-                Enemies in this Encounter ({currentIds.length})
+                Enemies in this Encounter ({currentIds.length}) &amp; Skill Sequences
               </strong>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {currentIds.map((eid, idx) => {
                   const tmpl = enemies.find((e) => e.id === eid);
+                  const allSeqs: EnemySkillStep[][] = currentIds.map(
+                    (_, sIdx) => enemyNode.enemySkillSequences?.[sIdx] ?? []
+                  );
+                  const seq = allSeqs[idx] ?? [];
+                  const updateSlotSeq = (nextSeq: EnemySkillStep[]) => {
+                    const nextAll = allSeqs.map((s, sIdx) => (sIdx === idx ? nextSeq : s));
+                    updateEnemyNode({ enemySkillSequences: nextAll });
+                  };
+                  const skills = tmpl?.combatSkills ?? [];
+
                   return (
-                    <span
+                    <div
                       key={`${eid}_${idx}`}
-                      className="badge badge-crimson"
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 8px' }}
+                      style={{
+                        padding: 10,
+                        borderRadius: 8,
+                        background: 'var(--surface-2)',
+                        border: '1px solid var(--border)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                      }}
                     >
-                      {tmpl ? `${tmpl.name} (${tmpl.tier})` : eid}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = currentIds.filter((_, i) => i !== idx);
-                          updateEnemyNode({ enemyIds: next, refId: next[0] ?? '' });
-                        }}
-                        style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: '#fff',
-                          cursor: 'pointer',
-                          padding: 0,
-                          fontWeight: 700,
-                        }}
-                        title="Remove enemy"
-                      >
-                        ×
-                      </button>
-                    </span>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span className="badge badge-crimson">
+                            Slot #{idx + 1}: {tmpl ? `${tmpl.name} (${tmpl.tier})` : eid}
+                          </span>
+                          <span style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>
+                            {seq.length === 0 ? 'Empty sequence → uses Smart AI' : `${seq.length} step(s) (loops)`}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => {
+                            const nextIds = currentIds.filter((_, i) => i !== idx);
+                            const nextSeqs = allSeqs.filter((_, i) => i !== idx);
+                            updateEnemyNode({
+                              enemyIds: nextIds,
+                              refId: nextIds[0] ?? '',
+                              enemySkillSequences: nextSeqs,
+                            });
+                          }}
+                          title="Remove enemy"
+                        >
+                          × Remove
+                        </button>
+                      </div>
+
+                      {seq.length > 0 && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                          {seq.map((step, stepIdx) => (
+                            <div
+                              key={step.id}
+                              style={{
+                                display: 'flex',
+                                flexWrap: 'wrap',
+                                alignItems: 'center',
+                                gap: 6,
+                                padding: '5px 8px',
+                                borderRadius: 6,
+                                background: 'var(--surface)',
+                                border: '1px solid var(--border)',
+                              }}
+                            >
+                              <span style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--gold)', minWidth: 24 }}>
+                                #{stepIdx + 1}
+                              </span>
+                              <select
+                                value={step.skillId}
+                                onChange={(e) => {
+                                  const nextSeq = seq.map((s, i) =>
+                                    i === stepIdx ? { ...s, skillId: e.target.value } : s
+                                  );
+                                  updateSlotSeq(nextSeq);
+                                }}
+                                style={{ fontSize: '0.8rem', maxWidth: 200 }}
+                              >
+                                {skills.map((sk) => (
+                                  <option key={sk.id} value={sk.id}>
+                                    {sk.name} ({sk.target})
+                                  </option>
+                                ))}
+                              </select>
+                              <select
+                                value={step.targetRule ?? 'auto'}
+                                onChange={(e) => {
+                                  const nextSeq = seq.map((s, i) =>
+                                    i === stepIdx ? { ...s, targetRule: e.target.value as EnemyTargetRule } : s
+                                  );
+                                  updateSlotSeq(nextSeq);
+                                }}
+                                style={{ fontSize: '0.8rem', maxWidth: 185 }}
+                                title="Target selection rule for this step"
+                              >
+                                <option value="auto">Target: Auto (Smart)</option>
+                                <option value="lowest_hp">Hero: Lowest HP</option>
+                                <option value="highest_hp">Hero: Highest HP</option>
+                                <option value="random">Random Valid Target</option>
+                                <option value="self">Self</option>
+                                <option value="lowest_hp_ally">Ally: Lowest HP</option>
+                                <option value="unbuffed_ally">Ally: Unbuffed / Self</option>
+                              </select>
+                              <div style={{ display: 'flex', gap: 3, marginLeft: 'auto' }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm"
+                                  disabled={stepIdx === 0}
+                                  onClick={() => {
+                                    if (stepIdx === 0) return;
+                                    const copy = [...seq];
+                                    [copy[stepIdx - 1], copy[stepIdx]] = [copy[stepIdx], copy[stepIdx - 1]];
+                                    updateSlotSeq(copy);
+                                  }}
+                                  title="Move up"
+                                >
+                                  ↑
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm"
+                                  disabled={stepIdx === seq.length - 1}
+                                  onClick={() => {
+                                    if (stepIdx === seq.length - 1) return;
+                                    const copy = [...seq];
+                                    [copy[stepIdx + 1], copy[stepIdx]] = [copy[stepIdx], copy[stepIdx + 1]];
+                                    updateSlotSeq(copy);
+                                  }}
+                                  title="Move down"
+                                >
+                                  ↓
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm"
+                                  onClick={() => updateSlotSeq(seq.filter((_, i) => i !== stepIdx))}
+                                  title="Remove step"
+                                >
+                                  ×
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {skills.length > 0 ? (
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                          <select
+                            id={`add-seq-skill-${enemyNode.id}-${idx}`}
+                            defaultValue={skills[0].id}
+                            style={{ fontSize: '0.8rem', maxWidth: 220 }}
+                          >
+                            {skills.map((sk) => (
+                              <option key={sk.id} value={sk.id}>
+                                {sk.name} ({sk.target})
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => {
+                              const sel = document.getElementById(
+                                `add-seq-skill-${enemyNode.id}-${idx}`
+                              ) as HTMLSelectElement | null;
+                              const pickedSkillId = sel?.value || skills[0].id;
+                              const nextStep: EnemySkillStep = {
+                                id: `seq_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+                                skillId: pickedSkillId,
+                                targetRule: 'auto',
+                              };
+                              updateSlotSeq([...seq, nextStep]);
+                            }}
+                          >
+                            + Add Sequence Step
+                          </button>
+                        </div>
+                      ) : (
+                        <span style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>
+                          This enemy has no combat skills defined yet.
+                        </span>
+                      )}
+                    </div>
                   );
                 })}
                 {currentIds.length === 0 && (
@@ -972,7 +1133,12 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                       const sel = document.getElementById(`add-enemy-select-${enemyNode.id}`) as HTMLSelectElement | null;
                       const picked = sel?.value || enemies[0].id;
                       const next = [...currentIds, picked];
-                      updateEnemyNode({ enemyIds: next, refId: next[0] ?? picked });
+                      const nextSeqs = [...currentIds.map((_, sIdx) => enemyNode.enemySkillSequences?.[sIdx] ?? []), []];
+                      updateEnemyNode({
+                        enemyIds: next,
+                        refId: next[0] ?? picked,
+                        enemySkillSequences: nextSeqs,
+                      });
                     }}
                   >
                     + Add Enemy

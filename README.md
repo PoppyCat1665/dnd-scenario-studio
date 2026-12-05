@@ -22,9 +22,10 @@ An interactive **2D RPG Campaign Studio + Playable Engine** built with React, Ty
 - **Sanity (SP) & Mana:** Separate **Sanity (`SP`)** and **Mana** resources with independent skill costs (`spCost`, `manaCost`), HUD bars, and formula identifiers (`SP`, `maxSP`, `Mana`, `maxMana`).
 - **Random Target Skills:** `Random Enemy` and `Random Ally` skill targets with a **Confirm / Cancel** bar before rolling the target.
 - **Skip Turn & Stacks:** `skip_turn` EffectBlock stuns targets for N turns, with optional stack variable spending (`local` or `global`).
+- **Enemy AI, Skill Sequences & Target Animation:** Enemies follow per-slot **Skill Sequences** configured on Map Enemy Nodes (with optional per-step Target Rules) or fall back to priority-based Smart AI (healing/shielding injured allies, buffing teammates/self, and tactically targeting heroes), visualized with a **two-step mouse cursor animation** that clicks both the skill card and the target token on the battle stage.
 
 ### 2. Scenario Studio & Scripting Engine
-- **Map Editor:** Multi-area maps, terrain brushes, **Spawn Zones** (with safe `minPlayerDist` buffer), **Merchant Shop Nodes**, **Conditional Locked Doors** (`has_item`, `enemy_defeated`, `event_resolved`, `global_var`), **Event Triggers**, and **World Portal Graph**.
+- **Map Editor:** Multi-area maps, terrain brushes, **Enemy Nodes** (with per-enemy slot **Skill Sequences** & Target Rules), **Spawn Zones** (with safe `minPlayerDist` buffer), **Merchant Shop Nodes**, **Conditional Locked Doors** (`has_item`, `enemy_defeated`, `event_resolved`, `global_var`), **Event Triggers**, and **World Portal Graph**.
 - **Visual & Python-Style Script Builder:** Write scripts using drag/block UI, Python-like text (`dmg()`, `heal()`, `heal_sp()`, `heal_mana()`, `skip_turn()`, `shield()`, `buff()`, `flip_coins()`, `if/elif/else`, `for _ in range(n):`), or the **Visual Node Graph**, with autocomplete and dry-run testing.
 - **Variables & Adjustable Rules:** Python-dict local/global variables, XP/HP/Damage level-scaling formulas, directional ambush & sight-cone rules, and Global Combat/Turn Start/End lifecycle hooks.
 
@@ -43,6 +44,14 @@ npm test         # Run Vitest suite
 ---
 
 ## Changelog
+
+### v2.9.1-dev1 (2026-12-05)
+- Added per-enemy slot **Skill Sequences** with optional **Target Rules** on Map Enemy Nodes (`MapEditor.tsx`).
+- Upgraded Enemy AI in `PlayAdventure.tsx` to execute looping skill sequences or fall back to priority-based Smart AI (heal/shield injured allies, buff unbuffed teammates/self, and tactically target heroes).
+- Added **two-step fake mouse cursor animation** that moves from the skill bar up onto the battle stage to highlight and click the chosen hero or teammate/self token.
+
+### v2.9.0 (2026-12-04)
+- Merged all dev features into `main`: VoyageScript rebrand, `.vss`/`.vsp` formats, Custom Ground Creator, Media & Audio Pool, SP/Mana, `skip_turn()`, mobile landscape Play Mode, and compact EffectBuilder dropdown.
 
 ### v2.8.0-dev7 (2026-12-04)
 - Updated `apiDocs.ts` and `README.md` with full documentation for all latest features and changelog history.
