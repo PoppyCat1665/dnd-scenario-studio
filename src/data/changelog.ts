@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.8.0-dev19';
+export const APP_VERSION = 'v2.8.0-dev20';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.8.0-dev20',
+    date: '2026-12-05',
+    type: 'fix',
+    title: 'Clean Atomic Autocomplete (No Boilerplate Presets)',
+    highlights: [
+      'Formula autocomplete inside dmg/heal/shield now suggests atomic dice (d4, d6, d8, d10, d12, d20, d100), variables, and stats—and works mid-expression (e.g. dmg(d20 * d -> suggests d4..d100).',
+      'Tabbing flip_coins, for _ in range, skip_turn, or play_sound now inserts clean empty parentheses with the cursor inside instead of pre-filled example code.',
+    ],
+  },
   {
     version: 'v2.8.0-dev19',
     date: '2026-12-05',

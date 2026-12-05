@@ -130,13 +130,33 @@ function analyzeScriptContext(text: string, pos: number): ScriptCursorContext {
   const activeCall = [...stack].reverse().find((c) => c.fn);
   if (activeCall) {
     const rawArg = lineBefore.slice(activeCall.sepEnd);
-    const leadingSpaces = rawArg.length - rawArg.trimStart().length;
+    const trimmedArg = rawArg.trimStart();
+    const isFormulaArg =
+      activeCall.argIndex === 0 &&
+      (activeCall.fn === 'dmg' ||
+        activeCall.fn === 'deal' ||
+        activeCall.fn === 'heal' ||
+        activeCall.fn === 'heal_sp' ||
+        activeCall.fn === 'heal_mana' ||
+        activeCall.fn === 'shield');
+    if (isFormulaArg && trimmedArg.length > 0) {
+      const exprTokMatch = trimmedArg.match(/([A-Za-z0-9_.\["']*)$/);
+      const exprTok = exprTokMatch ? exprTokMatch[1] : '';
+      return {
+        mode: 'call',
+        fnName: activeCall.fn,
+        argIndex: activeCall.argIndex,
+        replaceStart: pos - exprTok.length,
+        query: exprTok,
+      };
+    }
+    const leadingSpaces = rawArg.length - trimmedArg.length;
     return {
       mode: 'call',
       fnName: activeCall.fn,
       argIndex: activeCall.argIndex,
       replaceStart: lineStart + activeCall.sepEnd + leadingSpaces,
-      query: rawArg.trimStart(),
+      query: trimmedArg,
     };
   }
 
@@ -167,7 +187,7 @@ const BASE_PY_SUGGESTIONS: AutocompleteItem[] = [
   { label: 'heal(amount, scope)', insert: 'heal()', detail: 'Heal HP (number, range, or formula)', cursorBack: 1 },
   { label: 'heal_sp(amount, scope)', insert: 'heal_sp()', detail: 'Restore SP / Sanity (number, range, or formula)', cursorBack: 1 },
   { label: 'heal_mana(amount, scope)', insert: 'heal_mana()', detail: 'Restore Mana (number, range, or formula)', cursorBack: 1 },
-  { label: 'skip_turn(turns, scope)', insert: 'skip_turn(1, target)', detail: 'Skip target next turn(s), optional stack cost', cursorBack: 1 },
+  { label: 'skip_turn(turns, scope)', insert: 'skip_turn()', detail: 'Skip target next turn(s), optional stack cost', cursorBack: 1 },
   { label: 'shield(amount, scope)', insert: 'shield()', detail: 'Grant shield (number, range, or formula)', cursorBack: 1 },
   { label: 'if <condition>:', insert: 'if :\n  ', detail: 'Conditional branch', cursorBack: 4 },
   { label: 'elif <condition>:', insert: 'elif :\n  ', detail: 'Else-if branch', cursorBack: 4 },
@@ -188,9 +208,9 @@ const BASE_PY_SUGGESTIONS: AutocompleteItem[] = [
   { label: 'add_var("global"|"local", "var", delta)', insert: 'add_var()', detail: 'Modify global or local single variable', cursorBack: 1 },
   { label: 'set_var("global"|"local", "var", value)', insert: 'set_var()', detail: 'Set global or local single variable', cursorBack: 1 },
   { label: 'deal_var("local"|"global", "var", "key", scope)', insert: 'deal_var()', detail: 'Deal damage equal to variable/dict key', cursorBack: 1 },
-  { label: 'flip_coins(n, "chance"):', insert: 'flip_coins(2, "50 + Sanity * 2"):\n  if_heads:\n    dmg(5..8, target)\n  if_tails:\n    log("Tails!")', detail: 'Weighted multi-coin flip' },
-  { label: 'for _ in range(2):', insert: 'for _ in range(2):\n  ', detail: 'Repeat N times' },
-  { label: 'play_sound("sfx_hit")', insert: 'play_sound("sfx_hit")', detail: 'Play starter SFX or Media Pool audio', cursorBack: 2 },
+  { label: 'flip_coins(n, "chance"):', insert: 'flip_coins():\n  ', detail: 'Weighted multi-coin flip', cursorBack: 5 },
+  { label: 'for _ in range(n):', insert: 'for _ in range():\n  ', detail: 'Repeat N times', cursorBack: 5 },
+  { label: 'play_sound("sfx")', insert: 'play_sound("")', detail: 'Play starter SFX or Media Pool audio', cursorBack: 2 },
   { label: 'log("...")', insert: 'log("")', detail: 'Log narrative message', cursorBack: 2 },
   ...SCOPE_SUGGESTIONS,
   { label: 'actor.hp', insert: 'actor.hp', detail: 'Actor current HP' },
@@ -1246,25 +1266,34 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
       detail: `Item "${it}"`,
     }));
     const varExprs: AutocompleteItem[] = varNames.flatMap((v) => [
+      { label: v, insert: v, detail: `Variable "${v}"` },
       { label: `${v}["dmg"]`, insert: `${v}["dmg"]`, detail: `${v}["dmg"]` },
       { label: `${v}["turns"]`, insert: `${v}["turns"]`, detail: `${v}["turns"]` },
       { label: `${v}.value`, insert: `${v}.value`, detail: `${v} value` },
-      { label: `10 * ${v}["dmg"]`, insert: `10 * ${v}["dmg"]`, detail: `Formula using ${v}` },
     ]);
+    const diceExprs: AutocompleteItem[] = [
+      { label: 'd4', insert: 'd4', detail: 'Roll 1d4 (1–4)' },
+      { label: 'd6', insert: 'd6', detail: 'Roll 1d6 (1–6)' },
+      { label: 'd8', insert: 'd8', detail: 'Roll 1d8 (1–8)' },
+      { label: 'd10', insert: 'd10', detail: 'Roll 1d10 (1–10)' },
+      { label: 'd12', insert: 'd12', detail: 'Roll 1d12 (1–12)' },
+      { label: 'd20', insert: 'd20', detail: 'Roll 1d20 (1–20)' },
+      { label: 'd100', insert: 'd100', detail: 'Roll 1d100 (1–100)' },
+    ];
+    const statExprs: AutocompleteItem[] = [
+      { label: 'hp', insert: 'hp', detail: 'Target current HP' },
+      { label: 'maxHp', insert: 'maxHp', detail: 'Target max HP' },
+      { label: 'sp', insert: 'sp', detail: 'Actor current SP' },
+      { label: 'mana', insert: 'mana', detail: 'Actor current Mana' },
+      { label: 'level', insert: 'level', detail: 'Actor level' },
+    ];
 
     if (scriptContext.mode === 'call' && scriptContext.fnName) {
       const fn = scriptContext.fnName;
       const arg = scriptContext.argIndex ?? 0;
-      if (fn === 'dmg' || fn === 'deal' || fn === 'heal' || fn === 'shield') {
+      if (fn === 'dmg' || fn === 'deal' || fn === 'heal' || fn === 'heal_sp' || fn === 'heal_mana' || fn === 'shield') {
         if (arg === 0) {
-          return [
-            { label: '5..8', insert: '5..8', detail: 'Random range (min..max)' },
-            { label: '10', insert: '10', detail: 'Fixed amount' },
-            { label: 'd20 * 10', insert: 'd20 * 10', detail: 'Dice roll formula (e.g. d20 * 10, 2d6 + 4)' },
-            { label: '2d6 + 4', insert: '2d6 + 4', detail: 'Multi-dice roll + bonus' },
-            { label: '10 * Burn["dmg"]', insert: '10 * Burn["dmg"]', detail: 'Formula expression' },
-            ...varExprs,
-          ];
+          return [...diceExprs, ...varExprs, ...statExprs];
         }
         if (arg === 1) return SCOPE_SUGGESTIONS;
         return [];
