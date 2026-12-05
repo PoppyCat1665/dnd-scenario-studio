@@ -60,7 +60,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
 10. **Throne of the Shattered Crown** — Final boss showdown against **Malakor, the Ashen Sovereign**!`,
 
   rules: {
-    coinHeadsFormula: '50 + Sanity * 2',
+    coinHeadsFormula: '50 + SP * 2',
     turnOrderMode: 'initiative',
     trapDc: 13,
     trapDamageFormula: '4 + Doom',
@@ -103,7 +103,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
       scope: 'local',
       mode: 'single',
       initialValue: 6,
-      description: 'Boosts Coin Toss Heads % via 50 + Sanity * 2.',
+      description: 'Boosts Coin Toss Heads % via 50 + SP * 2.',
     },
     {
       id: 'var_doom',
@@ -353,7 +353,7 @@ For three centuries, the **Shattered Crown** bound the elemental ley-lines of Ae
               id: 'bv_5',
               type: 'coin_flip',
               coins: 2,
-              headsChanceFormula: '50 + Sanity * 2',
+              headsChanceFormula: '50 + SP * 2',
               onHeads: [
                 { id: 'bv_6', type: 'damage', min: 9, max: 13, scope: 'target' },
                 { id: 'bv_7', type: 'gold_mod', op: 'give', amount: 15 },

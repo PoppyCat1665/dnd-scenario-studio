@@ -2,7 +2,31 @@ export type TargetScope = 'target' | 'self' | 'all_enemies' | 'all_allies';
 
 export type StatKey = 'ac' | 'atk';
 
-export type TerrainType = 'grass' | 'stone' | 'wall' | 'water' | 'lava' | 'door' | 'trap';
+export type TerrainType = 'grass' | 'stone' | 'wall' | 'water' | 'lava' | 'door' | 'trap' | (string & {});
+
+export interface MediaAsset {
+  id: string;
+  name: string;
+  kind: 'texture' | 'audio';
+  mimeType: string;
+  dataUrl: string;
+  createdAt: string;
+}
+
+export interface CustomTerrainDef {
+  id: string;
+  name: string;
+  color: string;
+  textureId?: string;
+  passable: boolean;
+  passableCondition?: ConditionExpr;
+  blocksSight?: boolean;
+  speedMultiplier?: number;
+  damageOnTouch?: number;
+  touchCooldownSec?: number;
+  onTouchSoundId?: string;
+  onTouchBlocks?: EffectBlock[];
+}
 
 export type DoorCondition =
   | { kind: 'has_item'; itemName: string; minQty?: number; consumeKey?: boolean }
@@ -44,6 +68,7 @@ export interface ScenarioMap {
   name: string;
   width: number;
   height: number;
+  bgmId?: string;
   tiles: TerrainType[];
   placements: MapPlacement[];
 }
@@ -92,8 +117,19 @@ export interface ElifBranch {
 export type EffectBlock =
   | { id: string; type: 'damage'; min: number; max: number; formula?: string; scope: TargetScope }
   | { id: string; type: 'heal'; min: number; max: number; formula?: string; scope: TargetScope }
+  | { id: string; type: 'heal_sp'; min: number; max: number; formula?: string; scope: TargetScope }
+  | { id: string; type: 'heal_mana'; min: number; max: number; formula?: string; scope: TargetScope }
   | { id: string; type: 'shield'; min: number; max: number; formula?: string; scope: TargetScope }
   | { id: string; type: 'buff'; stat: StatKey; amount: number; turns: number; scope: TargetScope }
+  | {
+      id: string;
+      type: 'skip_turn';
+      turns: number;
+      scope: TargetScope;
+      stackVar?: string;
+      stackScope?: 'local' | 'global';
+      stackCost?: number;
+    }
   | {
       id: string;
       type: 'var_mod';
@@ -163,6 +199,7 @@ export type EffectBlock =
       elifBranches?: ElifBranch[];
       elseBlocks: EffectBlock[];
     }
+  | { id: string; type: 'play_sound'; soundId: string; volume?: number }
   | { id: string; type: 'log'; message: string };
 
 export type SkillAttackType = 'melee' | 'ranged' | 'magic' | 'support';
@@ -171,9 +208,10 @@ export interface Skill {
   id: string;
   name: string;
   description: string;
-  target: 'single_enemy' | 'all_enemies' | 'self' | 'single_ally' | 'all_allies';
+  target: 'single_enemy' | 'random_enemy' | 'all_enemies' | 'self' | 'single_ally' | 'random_ally' | 'all_allies';
   attackType?: SkillAttackType;
   spCost?: number;
+  manaCost?: number;
   cooldownTurns?: number;
   blocks: EffectBlock[];
 }
@@ -187,6 +225,7 @@ export interface Character {
   maxHp: number;
   maxSp?: number;
   spRegen?: number;
+  maxMana?: number;
   ac: number;
   backstory: string;
   skills: Skill[];
@@ -208,6 +247,7 @@ export interface Enemy {
   maxHp: number;
   maxSp?: number;
   spRegen?: number;
+  maxMana?: number;
   ac: number;
   initiativeBonus: number;
   description: string;
@@ -281,7 +321,7 @@ export interface ScenarioMeta {
 }
 
 export interface ScenarioRules {
-  coinHeadsFormula: string; // e.g. "50" or "50 + Sanity * 2"
+  coinHeadsFormula: string; // e.g. "50" or "50 + SP * 2"
   trapDc: number;
   trapDamageFormula: string; // e.g. "4" or "3 + Doom"
   turnOrderMode: 'initiative' | 'level' | 'fixed';
@@ -291,6 +331,14 @@ export interface ScenarioRules {
   xpToNextLevelFormula?: string; // e.g. "level * 100"
   hpPerLevelFormula?: string; // e.g. "8"
   dmgPerLevelFormula?: string; // e.g. "level * 2"
+  directionalAmbushEnabled?: boolean; // default true: facing, sight cones, directional advantage
+  enemySightConeEnabled?: boolean; // default true: require 90° forward sight cone before chasing
+  enemySightRange?: number; // default 7 tiles
+  backstabCheckMode?: 'd20' | 'coin'; // default 'd20'
+  backstabSuccessMin?: number; // default 12 (on d20 -> Hero Ambush)
+  backstabFumbleMax?: number; // default 1 (on d20 -> Enemy Advantage)
+  backstabCoinHeadsPct?: number; // default 85 (when backstabCheckMode === 'coin')
+  battleBgmId?: string;
 }
 
 export interface Scenario {
@@ -302,6 +350,8 @@ export interface Scenario {
   scenes?: SceneNode[];
   map?: ScenarioMap;
   maps?: ScenarioMap[];
+  customTerrains?: CustomTerrainDef[];
+  mediaPool?: MediaAsset[];
   variables?: VariableDef[];
   rules?: ScenarioRules;
   globalTurnStart?: EffectBlock[];
@@ -329,7 +379,10 @@ export interface CombatantState {
   maxSp?: number;
   currentSp?: number;
   spRegen?: number;
+  maxMana?: number;
+  currentMana?: number;
   shield: number;
+  skipTurns?: number;
   ac: number;
   initiative: number;
   buffs: CombatantBuff[];

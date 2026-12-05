@@ -5,28 +5,79 @@ An interactive **2D RPG Campaign Studio + Playable Engine** built with React, Ty
 - **Live (Main):** https://poppycat1665.github.io/dnd-scenario-studio/
 - **Live Dev Preview (`vdev-1`):** https://poppycat1665.github.io/dnd-scenario-studio/vdev-1/
 
+---
+
+## Core Features
+
 ### 1. Play Mode (60fps 2D Exploration & Turn-Based Combat)
 - **Smooth 2D Movement:** Continuous 60fps movement with wall, water, and closed-door sliding collision (`WASD` / Arrow keys on PC, **Virtual Analog Joystick** on mobile/touch or via the Top-Left `Gamepad2` toggle). The tile grid is only visible in the Map Editor.
 - **`[E]` / Interact Button:** Chests, Shops, Savepoints, Event Triggers, Locked Doors, and Portals display a floating `[E]` prompt when nearby on PC and activate the **Interact** button on mobile.
 - **Savepoint Nodes & `.vsp` Saves:** Step on or interact with a Savepoint node to download a **`.vsp`** (VoyageScript Progress) save file of your full adventure state (map, party stats/gear/inventory, variables, defeated enemies, opened chests/doors), and resume anytime from the File Manager or Play Mode.
 - **Directional Facing & 90° Sight Cones:** Both `YOU` and roaming/guardian enemies display facing arrows (`▲ ▼ ◀ ▶`). Patrolling enemies only aggro when you enter their forward 90° sight cone (within configurable range & unobstructed Line of Sight).
+- **Directional Encounter Outcomes:**
+  - **Backstab (`player_behind`):** Configurable **d20 Backstab Roll** (`>= 12` Hero Ambush with First Strike + 3 Shield, `2–11` normal combat, `1` Enemy Advantage) or Coin Flip mode.
+  - **Front Clash:** Level-difference Coin Flip (`50 + (heroLevel - enemyLevel) * 12`%).
+  - **Ambushed from Behind (`enemy_behind`):** Immediate Enemy Advantage (all enemies act first).
+  - **Guardians:** Prompt with **Engage & Fight!** or **I'm not ready (Step Back)**.
+- **Sanity (SP) & Mana:** Separate **Sanity (`SP`)** and **Mana** resources with independent skill costs (`spCost`, `manaCost`), HUD bars, and formula identifiers (`SP`, `maxSP`, `Mana`, `maxMana`).
+- **Random Target Skills:** `Random Enemy` and `Random Ally` skill targets with a **Confirm / Cancel** bar before rolling the target.
+- **Skip Turn & Stacks:** `skip_turn` EffectBlock stuns targets for N turns, with optional stack variable spending (`local` or `global`).
 
-## Expanding the Oxlint configuration
+### 2. Scenario Studio & Scripting Engine
+- **Map Editor:** Multi-area maps, terrain brushes, **Spawn Zones** (with safe `minPlayerDist` buffer), **Merchant Shop Nodes**, **Conditional Locked Doors** (`has_item`, `enemy_defeated`, `event_resolved`, `global_var`), **Event Triggers**, and **World Portal Graph**.
+- **Visual & Python-Style Script Builder:** Write scripts using drag/block UI, Python-like text (`dmg()`, `heal()`, `heal_sp()`, `heal_mana()`, `skip_turn()`, `shield()`, `buff()`, `flip_coins()`, `if/elif/else`, `for _ in range(n):`), or the **Visual Node Graph**, with autocomplete and dry-run testing.
+- **Variables & Adjustable Rules:** Python-dict local/global variables, XP/HP/Damage level-scaling formulas, directional ambush & sight-cone rules, and Global Combat/Turn Start/End lifecycle hooks.
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+---
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+## Development
+
+```bash
+npm install
+npm run dev      # Start Vite dev server
+npm run lint     # Run oxlint
+npm run build    # TypeScript check + production build
+npm test         # Run Vitest suite
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+---
+
+## Changelog
+
+### v2.8.0-dev7 (2026-12-04)
+- Updated `apiDocs.ts` and `README.md` with full documentation for all latest features and changelog history.
+
+### v2.8.0-dev6 (2026-12-04)
+- Unified `Sanity` -> `SP` across formulas, scripts, and campaigns (`50 + SP * 2`), while displaying `Sanity` on the player HUD & battle bars.
+- Added a dedicated **Mana** resource & API: `maxMana`, `currentMana`, skill `manaCost`, `heal_mana(amount, scope)` EffectBlock, and `Mana` / `maxMana` formula identifiers.
+
+### v2.8.0-dev5 (2026-12-04)
+- Removed hardcoded per-turn SP regeneration in favor of a customizable `heal_sp` EffectBlock in Turn Start Scripts (configured in `globalTurnStart` for Astral Labyrinth).
+- Added `skip_turn` EffectBlock with optional `Spend Stack` variable & cost so skills can skip a target's upcoming turn(s) by spending stacks.
+
+### v2.8.0-dev4 (2026-12-04)
+- Added `Random Enemy` and `Random Ally` skill targeting in Entity Creator & Combat with a **Confirm / Cancel** prompt before rolling the random target.
+
+### v2.8.0-dev3 (2026-12-04)
+- Fixed post-combat `requestAnimationFrame` loop termination bug so movement & roaming enemies resume reliably after Victory or Escape.
+
+### v2.8.0-dev2 (2026-12-04)
+- Fixed post-combat movement lock when Victory banner is displayed and guarded `activeCombatPlacementId` during the 1-frame victory transition.
+
+### v2.8.0-dev1 (2026-12-04)
+- Replaced grid-stepped Play Mode movement with 60fps smooth continuous 2D movement and wall/water/door sliding collision (grid is Editor-only).
+- Added `[E]` interactable prompts on PC and a **Virtual Analog Joystick + Interact Button** on mobile/touch devices.
+- Moved Party Stats to Top-Left and Notifications/Bag to Top-Right (both collapsible).
+- Added d20 Backstab rolls and full Editor customizability in Adjustable Scenario Rules.
+
+### v2.8.0 (2026-12-04)
+- Added directional facing (`▲ ▼ ◀ ▶`), forward 90° enemy sight cones, and directional encounter outcomes.
+
+### v2.7.0 (2026-12-04)
+- Added Wandering & Line-of-Sight chasing enemies, safe Spawn Zones (`minPlayerDist`), Merchant Shop Nodes, scripted loot/shop items, and **Chronicles of the Astral Labyrinth**.
+
+### v2.6.0 (2026-12-04)
+- Replaced legacy D&D stats with Level + XP scaling formulas, enemy loot drops, equippable Weapons (`+Atk`) and Armor (`+AC`), and Guardian retreat (`I'm not ready`).
+
+### v2.5.0 (2026-12-04)
+- Added Conditional Locked Doors, Python-dict variables (`target.Burn["dmg"]`), and the 10-area **Chronicles of Aethelgard** campaign.

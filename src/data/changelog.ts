@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.8.1';
+export const APP_VERSION = 'v2.9.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -6,30 +6,65 @@ export interface ChangelogEntry {
   type: 'major' | 'mini' | 'fix';
   title: string;
   highlights: string[];
+  downloadZip?: string;
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: 'v2.8.1',
+    version: 'v2.9.0',
+    date: '2026-12-04',
+    type: 'major',
+    title: 'VoyageScript 2.9.0 — Custom Grounds, Audio/BGM, Media Pool, SP/Mana, .vss & .vsp',
+    highlights: [
+      'Rebranded to **VoyageScript** with native **`.vss`** scenario export/import (backward-compatible `.json`/`.zip`) and **Savepoint** nodes (`💾`) for **`.vsp`** save/load.',
+      'Added **Custom Ground Creator**, **Media & Audio Pool** with built-in **16×16 / 32×32 Pixel Texture Painter**, and **Web Audio Starter SFX & BGM Engine** (`play_sound()`).',
+      'Unified **Sanity (`SP`)** & **Mana** resources, `skip_turn()` with optional stack spending, `random_enemy` / `random_ally` targeting with confirmation, smooth 60fps exploration + mobile virtual joystick + landscape Play Mode enforcement, and compact **EffectBuilder** block dropdown.',
+    ],
+  },
+  {
+    version: 'v2.8.0-dev9',
     date: '2026-12-04',
     type: 'mini',
     title: 'VoyageScript Rebrand, .vss Scenario Format & Savepoint .vsp Saves',
+    downloadZip: './downloads/voyagescript-v2.8.0-dev9.zip',
     highlights: [
       'Rebranded the entire application, UI headers, HTML title, package metadata, and starter campaigns to **VoyageScript** (with automatic `localStorage` migration from legacy keys).',
-      'Native **`.vss`** (VoyageScript Scenario) export/import format, with backward-compatible `.json` and `.zip` file picker support.',
+      'Native **`.vss`** (VoyageScript Scenario) export/import format (preserving custom ground types & media pool), with backward-compatible `.json` and `.zip` file picker support.',
       'Added **Savepoint** map nodes (`💾`) in Map Editor and Play Mode to download **`.vsp`** (VoyageScript Progress) save files, plus **Load Save (`.vsp`)** in both File Manager and Play Mode.',
     ],
   },
   {
-    version: 'v2.8.0',
+    version: 'v2.8.0-dev8',
     date: '2026-12-04',
     type: 'mini',
-    title: 'Directional Facing, Enemy Sight Cones & Directional Encounter Advantage',
+    title: 'Custom Ground Types, Pixel Texture Painter, Media Pool & Audio Engine',
+    downloadZip: './downloads/dnd-scenario-studio-v2.8.0-dev8.zip',
     highlights: [
-      'Both the Player ("YOU") and every roaming/guardian Enemy now track and display directional facing arrows (▲ ▼ ◀ ▶) on the Play Mode map.',
-      'Patrolling enemies only detect you when you enter their forward 90° Sight Cone (within 7 tiles and unobstructed by walls/water/closed doors). Once alerted, they chase until you break line of sight.',
-      'Striking an enemy from behind triggers an 85% Heads Backstab Coin Flip for Hero Ambush (All Heroes First + 3 Shield).',
-      'Face-to-face clashes use a Level-Difference Coin Flip (50% + 12% per level advantage, clamped 15–90%) where Heads = Hero Ambush and Tails = Enemy Advantage (All Enemies First). Being caught from behind by an enemy grants immediate Enemy Advantage.',
+      'Added **Custom Ground Creator** in Map Editor: create unlimited ground types with `passable`, `passableCondition` (e.g. item required), `blocksSight`, `speedMultiplier`, `damageOnTouch`, `touchCooldownSec`, `onTouchSoundId`, and full `onTouch` EffectBuilder scripts.',
+      'Added **Media & Audio Pool** tab with a built-in **16×16 / 32×32 Pixel Art Texture Painter** (brush, fill bucket, eraser, palette) and Image/Audio file upload.',
+      'Added **Web Audio Starter Sounds & Music** (`sfx_hit`, `sfx_magic`, `sfx_heal`, `sfx_coin`, `sfx_dice`, `sfx_chest`, `sfx_door`, `sfx_trap`, `sfx_victory`, `sfx_ambush`, `bgm_dungeon`, `bgm_battle`, `bgm_town`), Map & Battle BGM selectors, `play_sound()` Script Block, and a HUD Mute toggle.',
+    ],
+  },
+  {
+    version: 'v2.8.0-dev7',
+    date: '2026-12-04',
+    type: 'mini',
+    title: 'Updated Scripting API Docs & README with Full Changelog',
+    highlights: [
+      'Updated in-app Scripting API Docs (`apiDocs.ts`) for `heal_sp`, `heal_mana`, `skip_turn`, `SP`/`Mana` formula identifiers, and 2D Exploration / Sight Cones.',
+      'Rewrote `README.md` with full feature documentation, dev setup, preview links, and complete version changelog.',
+    ],
+  },
+  {
+    version: 'v2.8.0-dev6',
+    date: '2026-12-04',
+    type: 'mini',
+    title: 'Sanity (SP) Unification, Dedicated Mana API, Turn-Start Heal SP & Skip Turn',
+    highlights: [
+      'Unified `Sanity` -> `SP` across formulas, scripts, and campaigns (`50 + SP * 2`), while displaying `Sanity` on the player HUD & battle bars.',
+      'Added a dedicated **Mana** resource & API: `maxMana`, `currentMana`, skill `manaCost`, `heal_mana(amount, scope)` EffectBlock, and `Mana` / `maxMana` formula identifiers.',
+      'Removed hardcoded per-turn SP regeneration in favor of `heal_sp` in Turn Start Scripts, and added `skip_turn` with optional stack spending.',
+      'Added "Random Enemy" and "Random Ally" skill targeting with Confirm / Cancel, 60fps 2D movement, [E] interactables, and Mobile Joystick.',
     ],
   },
   {

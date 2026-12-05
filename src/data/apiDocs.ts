@@ -237,10 +237,10 @@ export const API_DOCS: ApiEntry[] = [
     summary: 'Flips N coins where each coin’s Heads % is computed from a formula (clamped 0–100%), running if_heads or if_tails per flip.',
     params: [
       { name: 'coins', type: 'number', description: 'Number of coins to flip (1–10)' },
-      { name: 'headsChanceFormula', type: 'string', description: 'Formula for Heads % (e.g. "50 + Sanity * 2")' },
+      { name: 'headsChanceFormula', type: 'string', description: 'Formula for Heads % (e.g. "50 + SP * 2")' },
     ],
     examples: [
-      'flip_coins(2, "50 + Sanity * 2"):\n  if_heads:\n    dmg(6..10, target)\n  if_tails:\n    log("Tails!")',
+      'flip_coins(2, "50 + SP * 2"):\n  if_heads:\n    dmg(6..10, target)\n  if_tails:\n    log("Tails!")',
     ],
   },
   {
@@ -266,11 +266,43 @@ export const API_DOCS: ApiEntry[] = [
     id: 'unit_props',
     name: 'Unit & Variable Properties',
     category: 'Properties & Scopes',
-    signature: 'actor.hp | target.hp | target.ac | target.shield | Var["key"] | global.Var.value',
-    summary: 'Readable properties inside conditions and math formulas.',
+    signature: 'actor.hp | actor.sp | actor.mana | target.hp | target.ac | target.shield | Var["key"] | global.Var.value',
+    summary: 'Readable properties inside conditions and math formulas. SP (Sanity) and Mana are also available as standalone identifiers (SP, maxSP, Mana, maxMana).',
     examples: [
       'if target.hp < 50%:\n  dmg(10 * Burn["dmg"], target)',
       'if global.Doom.value >= 3:\n  dmg(global.Doom.value * 2, all_enemy)',
+      'flip_coins(1, "50 + SP * 2"):\n  if_heads:\n    dmg(Mana * 2, target)',
+    ],
+  },
+  {
+    id: 'heal_sp_mana',
+    name: 'Restore Sanity (SP) & Mana',
+    category: 'Combat & Actions',
+    signature: 'heal_sp(amount, scope) | heal_mana(amount, scope)',
+    summary: 'Restores Sanity (SP) or Mana up to the target unit\'s maxSp / maxMana. Great for Turn Start Scripts or restorative skills/items.',
+    params: [
+      { name: 'amount', type: 'number | range | formula', description: 'e.g. 15, 10..20, or "level * 3"' },
+      { name: 'scope', type: 'TargetScope', description: 'target, self, all_enemy, or all_ally' },
+    ],
+    examples: [
+      '# Global Turn Start SP regen:\nheal_sp(15, self)',
+      '# Arcane Meditation skill:\nheal_mana(20, self)',
+    ],
+  },
+  {
+    id: 'skip_turn',
+    name: 'Skip Turn (with Optional Stack Cost)',
+    category: 'Combat & Actions',
+    signature: 'skip_turn(turns, scope[, "local"|"global", "VarName", cost])',
+    summary: 'Stuns target(s) so their upcoming turn(s) are skipped. Optionally requires and consumes X stacks of a variable from the caster.',
+    params: [
+      { name: 'turns', type: 'number', description: 'Number of turns to skip (1+)' },
+      { name: 'scope', type: 'TargetScope', description: 'target, self, all_enemy, or all_ally' },
+      { name: 'stackScope / stackVar / stackCost', type: 'optional', description: 'Variable scope, name, and stack cost required on caster' },
+    ],
+    examples: [
+      'skip_turn(1, target)',
+      'skip_turn(1, target, "local", "Focus", 2)',
     ],
   },
   {
@@ -289,9 +321,9 @@ export const API_DOCS: ApiEntry[] = [
     category: 'Map & Grid',
     signature: 'kind: "door" + doorCondition (has_item | enemy_defeated | event_resolved | global_var)',
     summary:
-      'Placed in Map Editor via Locked Door (🔒). Blocks movement until its unlock condition is satisfied, toggling open (🔓) automatically or consuming a key item on bump.',
+      'Placed in Map Editor via Locked Door (🔒). Blocks movement until its unlock condition is satisfied, toggling open (🔓) automatically or unlocked via [E] / Interact when holding a key.',
     params: [
-      { name: 'has_item', type: 'itemName, minQty, consumeKey', description: 'Unlocks when party holds the key/item (optionally consumes it on entry)' },
+      { name: 'has_item', type: 'itemName, minQty, consumeKey', description: 'Unlocks when party holds the key/item (optionally consumes it on interact)' },
       { name: 'enemy_defeated', type: 'placementId', description: 'Unlocks when the linked Enemy Node is defeated' },
       { name: 'event_resolved', type: 'placementId', description: 'Unlocks when the linked Event Trigger is resolved' },
       { name: 'global_var', type: 'varName, field?, op, value', description: 'Unlocks when a global variable or dict key satisfies the comparison' },
@@ -313,6 +345,42 @@ export const API_DOCS: ApiEntry[] = [
       '0 actions + no enemies -> Narrative briefing popup with Continue button',
       '0 actions + enemyIds -> Narrative ambush popup that starts combat on Continue',
       'With actions -> Player picks Direct, d20 Check, or Coin Toss choices',
+    ],
+  },
+  {
+    id: 'play_mode_2d',
+    name: '2D Exploration, Sight Cones & Directional Encounters',
+    category: 'Map & Grid',
+    signature: 'WASD/Arrows + [E] Interact | Mobile Joystick + Interact | 90° Sight Cones',
+    summary:
+      'Play Mode runs at 60fps with smooth 2D movement (no grid stepping), [E] / Interact button for Chests, Shops, Events, Doors, and Portals, directional enemy sight cones, d20 Backstab rolls, and customizable rules in Variables & Rules.',
+    examples: [
+      'Backstab (player_behind): d20 >= backstabSuccessMin -> Hero Ambush; <= backstabFumbleMax -> Enemy Advantage; else normal combat',
+      'Front Clash: Level-difference coin flip; Enemy from behind: immediate Enemy Advantage',
+    ],
+  },
+  {
+    id: 'play_sound_api',
+    name: 'Audio & Sounds API (play_sound)',
+    category: 'Combat & Actions',
+    signature: 'play_sound("soundId_or_name"[, volume])',
+    summary:
+      'Plays a built-in starter SFX (sfx_hit, sfx_magic, sfx_heal, sfx_coin, sfx_dice, sfx_chest, sfx_door, sfx_trap, sfx_victory, sfx_ambush) or any uploaded audio clip in your Media Pool.',
+    examples: [
+      'play_sound("sfx_magic")',
+      'play_sound("Dragon Roar", 0.8)',
+    ],
+  },
+  {
+    id: 'custom_ground_api',
+    name: 'Custom Ground Types & Media Pool',
+    category: 'Map & Grid',
+    signature: 'customTerrains[] + mediaPool[] (passable, passableCondition, speedMultiplier, damageOnTouch, onTouchBlocks)',
+    summary:
+      'Create unlimited custom ground tiles in Map Editor with uploaded or pixel-drawn textures from Media Pool, conditional passability (e.g. requires Fire Boots), movement speed multipliers, touch damage/cooldown, sound, and full onTouch scripts.',
+    examples: [
+      'Mud: speedMultiplier = 0.55, onTouchSoundId = "sfx_trap"',
+      'Sacred Spring: passable = true, touchCooldownSec = 2, onTouchBlocks = [heal(5, self), heal_mana(5, self)]',
     ],
   },
 ];

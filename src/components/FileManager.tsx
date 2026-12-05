@@ -77,6 +77,17 @@ export const FileManager: React.FC<FileManagerProps> = ({
             <button type="button" className="btn btn-sm" onClick={onOpenDocs} title="Scripting Documentation">
               <BookOpen size={13} color="var(--cyan)" /> Docs
             </button>
+            {APP_VERSION.includes('-dev') && (
+              <a
+                href={`./downloads/voyagescript-${APP_VERSION}.zip`}
+                download
+                className="btn btn-sm btn-primary"
+                style={{ textDecoration: 'none' }}
+                title="Download full project source ZIP for this dev version"
+              >
+                <Download size={13} /> Project ZIP ({APP_VERSION})
+              </a>
+            )}
           </div>
           <h1 style={{ margin: '0 0 6px 0', fontSize: 'clamp(1.25rem, 4vw, 1.55rem)' }}>Your VoyageScript Scenarios</h1>
           <div style={{ fontSize: '0.88rem', color: 'var(--muted)' }}>

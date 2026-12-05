@@ -326,7 +326,7 @@ export const NodeGraphModal: React.FC<NodeGraphModalProps> = ({
       scope: 'target',
       conditionText: 'has_item "Key" >= 1',
       coins: 1,
-      headsChanceFormula: '50 + Sanity * 2',
+      headsChanceFormula: '50 + SP * 2',
       itemOp: 'give',
       itemName: 'Crimson Vial',
       quantity: 1,
@@ -688,7 +688,7 @@ export const NodeGraphModal: React.FC<NodeGraphModalProps> = ({
                   <input
                     value={node.headsChanceFormula ?? '50'}
                     onChange={(e) => updateNode(node.id, { headsChanceFormula: e.target.value })}
-                    placeholder="50 + Sanity * 2"
+                    placeholder="50 + SP * 2"
                   />
                 </>
               )}

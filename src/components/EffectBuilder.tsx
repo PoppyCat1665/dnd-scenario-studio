@@ -158,6 +158,8 @@ function analyzeScriptContext(text: string, pos: number): ScriptCursorContext {
 const BASE_PY_SUGGESTIONS: AutocompleteItem[] = [
   { label: 'dmg(amount, scope)', insert: 'dmg()', detail: 'Deal fixed, range, or formula damage', cursorBack: 1 },
   { label: 'heal(amount, scope)', insert: 'heal()', detail: 'Heal HP (number, range, or formula)', cursorBack: 1 },
+  { label: 'heal_sp(amount, scope)', insert: 'heal_sp()', detail: 'Restore SP / Mana (number, range, or formula)', cursorBack: 1 },
+  { label: 'skip_turn(turns, scope)', insert: 'skip_turn(1, target)', detail: 'Skip target next turn(s), optional stack cost', cursorBack: 1 },
   { label: 'shield(amount, scope)', insert: 'shield()', detail: 'Grant shield (number, range, or formula)', cursorBack: 1 },
   { label: 'if <condition>:', insert: 'if :\n  ', detail: 'Conditional branch', cursorBack: 4 },
   { label: 'elif <condition>:', insert: 'elif :\n  ', detail: 'Else-if branch', cursorBack: 4 },
@@ -180,6 +182,7 @@ const BASE_PY_SUGGESTIONS: AutocompleteItem[] = [
   { label: 'deal_var("local"|"global", "var", "key", scope)', insert: 'deal_var()', detail: 'Deal damage equal to variable/dict key', cursorBack: 1 },
   { label: 'flip_coins(n, "chance"):', insert: 'flip_coins(2, "50 + Sanity * 2"):\n  if_heads:\n    dmg(5..8, target)\n  if_tails:\n    log("Tails!")', detail: 'Weighted multi-coin flip' },
   { label: 'for _ in range(2):', insert: 'for _ in range(2):\n  ', detail: 'Repeat N times' },
+  { label: 'play_sound("sfx_hit")', insert: 'play_sound("sfx_hit")', detail: 'Play starter SFX or Media Pool audio', cursorBack: 2 },
   { label: 'log("...")', insert: 'log("")', detail: 'Log narrative message', cursorBack: 2 },
   ...SCOPE_SUGGESTIONS,
   { label: 'actor.hp', insert: 'actor.hp', detail: 'Actor current HP' },
@@ -192,6 +195,12 @@ function makeDefaultBlock(type: EffectBlock['type']): EffectBlock {
       return { id: nextBlockId('dmg'), type: 'damage', min: 6, max: 10, scope: 'target' };
     case 'heal':
       return { id: nextBlockId('heal'), type: 'heal', min: 5, max: 9, scope: 'self' };
+    case 'heal_sp':
+      return { id: nextBlockId('hsp'), type: 'heal_sp', min: 15, max: 15, scope: 'self' };
+    case 'heal_mana':
+      return { id: nextBlockId('mna'), type: 'heal_mana', min: 10, max: 10, scope: 'self' };
+    case 'skip_turn':
+      return { id: nextBlockId('skp'), type: 'skip_turn', turns: 1, scope: 'target', stackScope: 'local', stackVar: '', stackCost: 0 };
     case 'shield':
       return { id: nextBlockId('shd'), type: 'shield', min: 4, max: 7, scope: 'self' };
     case 'buff':
@@ -231,10 +240,12 @@ function makeDefaultBlock(type: EffectBlock['type']): EffectBlock {
         id: nextBlockId('coin'),
         type: 'coin_flip',
         coins: 1,
-        headsChanceFormula: '50 + Sanity * 2',
+        headsChanceFormula: '50 + SP * 2',
         onHeads: [{ id: nextBlockId('dmg'), type: 'damage', min: 8, max: 12, scope: 'target' }],
         onTails: [{ id: nextBlockId('log'), type: 'log', message: 'Tails!' }],
       };
+    case 'play_sound':
+      return { id: nextBlockId('snd'), type: 'play_sound', soundId: 'sfx_hit', volume: 1 };
     case 'log':
       return { id: nextBlockId('log'), type: 'log', message: 'Special effect triggered!' };
     case 'dict_mod':
@@ -305,7 +316,7 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                 {block.type}
               </span>
 
-              {(block.type === 'damage' || block.type === 'heal' || block.type === 'shield') && (
+              {(block.type === 'damage' || block.type === 'heal' || block.type === 'heal_sp' || block.type === 'heal_mana' || block.type === 'shield') && (
                 <>
                   <button
                     type="button"
@@ -360,6 +371,51 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                 </>
               )}
 
+              {block.type === 'skip_turn' && (
+                <>
+                  <label style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>Turns</label>
+                  <input
+                    type="number"
+                    min={1}
+                    style={{ width: 54 }}
+                    value={block.turns}
+                    onChange={(e) => updateAt(idx, { ...block, turns: Math.max(1, Number(e.target.value)) })}
+                  />
+                  <select
+                    value={block.scope}
+                    onChange={(e) => updateAt(idx, { ...block, scope: e.target.value as TargetScope })}
+                  >
+                    <option value="target">on target</option>
+                    <option value="all_enemies">on all enemies</option>
+                    <option value="all_allies">on all allies</option>
+                    <option value="self">on self</option>
+                  </select>
+                  <span style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>Spend Stack:</span>
+                  <select
+                    value={block.stackScope ?? 'local'}
+                    onChange={(e) => updateAt(idx, { ...block, stackScope: e.target.value as 'local' | 'global' })}
+                  >
+                    <option value="local">local</option>
+                    <option value="global">global</option>
+                  </select>
+                  <input
+                    type="text"
+                    style={{ width: 84 }}
+                    value={block.stackVar ?? ''}
+                    onChange={(e) => updateAt(idx, { ...block, stackVar: e.target.value })}
+                    placeholder="Var (optional)"
+                  />
+                  <label style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>Cost</label>
+                  <input
+                    type="number"
+                    min={0}
+                    style={{ width: 54 }}
+                    value={block.stackCost ?? 0}
+                    onChange={(e) => updateAt(idx, { ...block, stackCost: Math.max(0, Number(e.target.value)) })}
+                  />
+                </>
+              )}
+
               {block.type === 'buff' && (
                 <>
                   <select
@@ -394,6 +450,33 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                     <option value="all_allies">all allies</option>
                     <option value="all_enemies">all enemies</option>
                   </select>
+                </>
+              )}
+
+              {block.type === 'play_sound' && (
+                <>
+                  <select
+                    value={block.soundId}
+                    onChange={(e) => updateAt(idx, { ...block, soundId: e.target.value })}
+                  >
+                    <option value="sfx_hit">Sword Hit (Starter)</option>
+                    <option value="sfx_magic">Magic Cast (Starter)</option>
+                    <option value="sfx_heal">Heal Chime (Starter)</option>
+                    <option value="sfx_coin">Coin Flip (Starter)</option>
+                    <option value="sfx_dice">Dice Roll (Starter)</option>
+                    <option value="sfx_chest">Chest Open (Starter)</option>
+                    <option value="sfx_door">Door Unlock (Starter)</option>
+                    <option value="sfx_trap">Trap / Hurt (Starter)</option>
+                    <option value="sfx_victory">Victory Fanfare (Starter)</option>
+                    <option value="sfx_ambush">Ambush Alert (Starter)</option>
+                  </select>
+                  <input
+                    type="text"
+                    style={{ width: 140 }}
+                    value={block.soundId}
+                    onChange={(e) => updateAt(idx, { ...block, soundId: e.target.value })}
+                    placeholder="or Media Pool sound name/ID"
+                  />
                 </>
               )}
 
@@ -650,7 +733,7 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                     style={{ width: 145, fontFamily: 'ui-monospace, Consolas, monospace' }}
                     value={block.headsChanceFormula}
                     onChange={(e) => updateAt(idx, { ...block, headsChanceFormula: e.target.value })}
-                    placeholder="50 + Sanity * 2"
+                    placeholder="50 + SP * 2"
                   />
                 </>
               )}
@@ -845,7 +928,12 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
               <option value="heal">Heal HP</option>
               <option value="shield">Shield</option>
               <option value="buff">Buff / Debuff</option>
+              <option value="skip_turn">Skip Turn (Stun)</option>
               <option value="var_damage">Variable Damage (var dmg)</option>
+            </optgroup>
+            <optgroup label="Resources &amp; Items">
+              <option value="heal_sp">Heal SP</option>
+              <option value="heal_mana">Heal Mana</option>
               <option value="item_mod">Item (give / take)</option>
             </optgroup>
             <optgroup label="Control Flow &amp; Luck">
@@ -853,9 +941,10 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
               <option value="repeat">Repeat (Loop)</option>
               <option value="coin_flip">Coin Flip (%)</option>
             </optgroup>
-            <optgroup label="Variables &amp; Log">
+            <optgroup label="Variables, Audio &amp; Log">
               <option value="var_mod">Variable (var)</option>
               <option value="dict_mod">Dict &#123;key: val&#125;</option>
+              <option value="play_sound">Play Sound / SFX</option>
               <option value="log">Log Message</option>
             </optgroup>
           </select>
@@ -1183,7 +1272,7 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
         if (arg === 1) {
           return [
             { label: '"50"', insert: '"50"', detail: '50% Heads chance' },
-            { label: '"50 + Sanity * 2"', insert: '"50 + Sanity * 2"', detail: 'Sanity-scaled Heads chance' },
+            { label: '"50 + SP * 2"', insert: '"50 + SP * 2"', detail: 'Sanity-scaled Heads chance' },
             { label: '"75"', insert: '"75"', detail: '75% Heads chance' },
           ];
         }

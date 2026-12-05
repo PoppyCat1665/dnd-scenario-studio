@@ -1,15 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
   Bell,
   BookmarkCheck,
   Briefcase,
+  ChevronDown,
+  ChevronUp,
   Coins,
   Compass,
   Flame,
+  Gamepad2,
+  Hand,
   Heart,
   LogOut,
   RotateCcw,
@@ -17,10 +17,13 @@ import {
   Swords,
   Trophy,
   Upload,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import type {
   AwardedItem,
   CombatantState,
+  CustomTerrainDef,
   LootItem,
   MapPlacement,
   Scenario,
@@ -32,11 +35,12 @@ import type {
   VariableState,
   VoyageScriptSave,
 } from '../types/scenario';
-import { executeEffectBlocks } from '../engine/scriptRunner';
+import { evaluateCondition, executeEffectBlocks } from '../engine/scriptRunner';
 import { summarizeOutcomeRange } from '../engine/scriptCodec';
 import { randomInt, rollDice, tossCoin } from '../engine/dice';
 import { evaluateFormula } from '../engine/formula';
 import { openChest } from '../engine/loot';
+import { audioEngine } from '../engine/audioEngine';
 import { exportSaveVsp, importSaveVsp } from '../engine/scenarioIO';
 
 interface PlayAdventureProps {
@@ -117,6 +121,8 @@ function buildHeroCombatants(scenario: Scenario): CombatantState[] {
       maxSp: ch.maxSp ?? 100,
       currentSp: ch.maxSp ?? 100,
       spRegen: ch.spRegen ?? 15,
+      maxMana: ch.maxMana ?? 50,
+      currentMana: ch.maxMana ?? 50,
       shield: 0,
       ac: ch.ac,
       initiative: rollDice(20, 1, lvl).total,
@@ -209,7 +215,13 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     | { kind: 'item'; awarded: AwardedItem; targetSide: 'enemy' | 'ally' }
     | null
   >(null);
-  const [showDpad, setShowDpad] = useState(false);
+  const [pendingConfirmSkill, setPendingConfirmSkill] = useState<Skill | null>(null);
+  const [showTouchControls, setShowTouchControls] = useState(() =>
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window)
+  );
+  const [statsCollapsed, setStatsCollapsed] = useState(false);
+  const [notifCollapsed, setNotifCollapsed] = useState(false);
   const [hoveredCombatantId, setHoveredCombatantId] = useState<string | null>(null);
   const [battleAnim, setBattleAnim] = useState<{
     attackerId: string;
@@ -292,6 +304,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     }>
   >([]);
   const [playerFacing, setPlayerFacing] = useState<FacingDir>(initialSave?.playerFacing ?? 'E');
+  const liveEnemiesRef = useRef(liveEnemies);
   const [rollOverlay, setRollOverlay] = useState<{
     kind: 'dice' | 'coin';
     title: string;
@@ -307,6 +320,35 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     const heroPlc = activeMap?.placements.find((p) => p.kind === 'hero');
     return heroPlc ? { x: heroPlc.x, y: heroPlc.y } : { x: 1, y: 2 };
   });
+  const partyPosRef = useRef(partyPos);
+  const playerFacingRef = useRef(playerFacing);
+  const keysHeldRef = useRef<Record<string, boolean>>({});
+  const joystickVecRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [joystickKnob, setJoystickKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const lastTrapTileRef = useRef<string | null>(null);
+  const lastTerrainTouchRef = useRef<{ key: string; at: number } | null>(null);
+  const enemyWanderRef = useRef<Record<string, { dx: number; dy: number; timer: number }>>({});
+  const encounterCooldownRef = useRef<number>(0);
+  const [muted, setMuted] = useState(() => audioEngine.isMuted());
+
+  const playScriptSounds = (triggers?: Array<{ soundId: string; volume?: number }>) => {
+    if (!triggers || triggers.length === 0) return;
+    for (const s of triggers) {
+      audioEngine.playSound(s.soundId, scenario.mediaPool ?? [], s.volume ?? 1);
+    }
+  };
+
+  useEffect(() => {
+    liveEnemiesRef.current = liveEnemies;
+  }, [liveEnemies]);
+
+  useEffect(() => {
+    partyPosRef.current = partyPos;
+  }, [partyPos]);
+
+  useEffect(() => {
+    playerFacingRef.current = playerFacing;
+  }, [playerFacing]);
 
   const startCombatWithEnemyIds = (
     enemyIds: string[],
@@ -335,6 +377,8 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
           maxSp: tmpl.maxSp ?? 100,
           currentSp: tmpl.maxSp ?? 100,
           spRegen: tmpl.spRegen ?? 15,
+          maxMana: tmpl.maxMana ?? 50,
+          currentMana: tmpl.maxMana ?? 50,
           shield: 0,
           ac: tmpl.ac,
           initiative: rollDice(20, 1, tmpl.initiativeBonus).total,
@@ -412,6 +456,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     setTurnIndex(0);
     setActiveCombatPlacementId(null);
     setActiveShop(null);
+    setActiveSavepoint(null);
 
     const map = activeMap;
     if (!map) {
@@ -509,7 +554,17 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   const isDefeat = livingHeroes.length === 0;
 
   useEffect(() => {
+    const bgmId = inCombat ? (scenario.rules?.battleBgmId ?? 'bgm_battle') : activeMap?.bgmId;
+    audioEngine.startBgm(bgmId, scenario.mediaPool ?? []);
+  }, [inCombat, activeMap?.bgmId, scenario.rules?.battleBgmId, scenario.mediaPool]);
+
+  useEffect(() => {
+    return () => audioEngine.stopBgm();
+  }, []);
+
+  useEffect(() => {
     if (isVictory && activeCombatPlacementId) {
+      audioEngine.playSound('sfx_victory', scenario.mediaPool ?? []);
       setDefeatedPlacementIds((prev) =>
         prev.includes(activeCombatPlacementId) ? prev : [...prev, activeCombatPlacementId]
       );
@@ -632,25 +687,25 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       hookLogs.push(...endRes.logs);
     }
 
-    // Find next living combatant
+    // Find next living combatant (skipping any whose skipTurns > 0)
     let nextIdx = turnIndex;
-    for (let step = 1; step <= curCombatants.length; step++) {
+    for (let step = 1; step <= curCombatants.length * 2; step++) {
       const cand = (turnIndex + step) % curCombatants.length;
-      if (curCombatants[cand].currentHp > 0) {
-        nextIdx = cand;
-        break;
+      const candUnit = curCombatants[cand];
+      if (!candUnit || candUnit.currentHp <= 0) continue;
+      if ((candUnit.skipTurns ?? 0) > 0) {
+        curCombatants = curCombatants.map((c, i) =>
+          i === cand ? { ...c, skipTurns: Math.max(0, (c.skipTurns ?? 1) - 1) } : c
+        );
+        hookLogs.push(`⏭️ ${candUnit.name}'s turn was skipped!`);
+        continue;
       }
+      nextIdx = cand;
+      break;
     }
 
     const nextActor = curCombatants[nextIdx];
     if (nextActor && nextActor.currentHp > 0) {
-      // Regenerate SP / Mana at the start of nextActor's turn
-      const regen = nextActor.spRegen ?? 15;
-      const maxSp = nextActor.maxSp ?? 100;
-      curCombatants = curCombatants.map((c, i) =>
-        i === nextIdx ? { ...c, currentSp: Math.min(maxSp, (c.currentSp ?? maxSp) + regen) } : c
-      );
-
       const startBlocks = [
         ...(nextActor.onTurnStart ?? []),
         ...(scenario.globalTurnStart ?? []),
@@ -795,7 +850,9 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       s.blocks.some((b) => b.type === 'heal')
     );
     const affordableSkills = activeActor.skills.filter(
-      (s) => (activeActor.currentSp ?? 100) >= (s.spCost ?? 0)
+      (s) =>
+        (activeActor.currentSp ?? 100) >= (s.spCost ?? 0) &&
+        (activeActor.currentMana ?? 50) >= (s.manaCost ?? 0)
     );
     const pool = affordableSkills.length > 0 ? affordableSkills : activeActor.skills;
     const chosenSkill =
@@ -803,10 +860,18 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         ? healSkill
         : pool[Math.floor(Math.random() * pool.length)];
 
-    const target = aliveHeroes[Math.floor(Math.random() * aliveHeroes.length)];
+    const aliveEnemies = combatants.filter((c) => c.kind === 'enemy' && c.currentHp > 0);
+    const target =
+      chosenSkill.target === 'single_ally' || chosenSkill.target === 'random_ally'
+        ? aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)] ?? activeActor
+        : chosenSkill.target === 'self'
+        ? activeActor
+        : aliveHeroes[Math.floor(Math.random() * aliveHeroes.length)];
     const atkType: SkillAttackType =
       chosenSkill.attackType ??
-      (chosenSkill.target === 'single_enemy' || chosenSkill.target === 'all_enemies' ? 'melee' : 'support');
+      (chosenSkill.target === 'single_enemy' || chosenSkill.target === 'random_enemy' || chosenSkill.target === 'all_enemies'
+        ? 'melee'
+        : 'support');
 
     setBanner(`${activeActor.name} is choosing an action...`);
     setEnemyAiPreview({
@@ -876,25 +941,46 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   const executeHeroSkillOnTarget = (skill: Skill, explicitTargetId?: string) => {
     if (!activeActor || activeActor.kind !== 'character' || battleAnim) return;
     const cost = skill.spCost ?? 0;
+    const mCost = skill.manaCost ?? 0;
     const curSp = activeActor.currentSp ?? 100;
+    const curMana = activeActor.currentMana ?? 50;
     if (curSp < cost) {
-      setBanner(`Not enough SP for ${skill.name}! (Need ${cost} SP)`);
+      setBanner(`Not enough Sanity (SP) for ${skill.name}! (Need ${cost} SP)`);
+      return;
+    }
+    if (curMana < mCost) {
+      setBanner(`Not enough Mana for ${skill.name}! (Need ${mCost} Mana)`);
       return;
     }
 
     setPendingTargetAction(null);
+    setPendingConfirmSkill(null);
     const target =
       (explicitTargetId ? combatants.find((c) => c.instanceId === explicitTargetId) : undefined) ??
-      combatants.find((c) => c.instanceId === selectedTargetId && c.currentHp > 0) ??
-      livingEnemies[0];
+      (skill.target === 'random_enemy'
+        ? livingEnemies[Math.floor(Math.random() * livingEnemies.length)]
+        : skill.target === 'random_ally'
+        ? livingHeroes[Math.floor(Math.random() * livingHeroes.length)]
+        : skill.target === 'self'
+        ? activeActor
+        : combatants.find((c) => c.instanceId === selectedTargetId && c.currentHp > 0) ?? livingEnemies[0]);
 
     const atkType: SkillAttackType =
       skill.attackType ??
-      (skill.target === 'single_enemy' || skill.target === 'all_enemies' ? 'melee' : 'support');
+      (skill.target === 'single_enemy' || skill.target === 'random_enemy' || skill.target === 'all_enemies'
+        ? 'melee'
+        : 'support');
 
     playSkillAnimation(activeActor.instanceId, target?.instanceId, atkType, () => {
+      audioEngine.playSound(atkType === 'magic' || atkType === 'support' ? 'sfx_magic' : 'sfx_hit', scenario.mediaPool ?? []);
       const withSpSpent = combatants.map((c) =>
-        c.instanceId === activeActor.instanceId ? { ...c, currentSp: Math.max(0, (c.currentSp ?? 100) - cost) } : c
+        c.instanceId === activeActor.instanceId
+          ? {
+              ...c,
+              currentSp: Math.max(0, (c.currentSp ?? 100) - cost),
+              currentMana: Math.max(0, (c.currentMana ?? 50) - mCost),
+            }
+          : c
       );
       const res = executeEffectBlocks(
         skill.blocks,
@@ -905,6 +991,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         globalVars,
         inventory
       );
+      playScriptSounds(res.soundTriggers);
       spawnPopupsFromDiff(combatants, res.updatedCombatants);
       if (res.goldDelta !== 0) onAwardLoot(res.goldDelta, []);
       const summary = res.logs[0] ?? 'Executed.';
@@ -921,19 +1008,33 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   const handleHeroSkill = (skill: Skill) => {
     if (!activeActor || activeActor.kind !== 'character' || battleAnim) return;
     const cost = skill.spCost ?? 0;
+    const mCost = skill.manaCost ?? 0;
     const curSp = activeActor.currentSp ?? 100;
+    const curMana = activeActor.currentMana ?? 50;
     if (curSp < cost) {
-      setBanner(`Not enough SP for ${skill.name}! (Need ${cost} SP)`);
+      setBanner(`Not enough Sanity (SP) for ${skill.name}! (Need ${cost} SP)`);
+      return;
+    }
+    if (curMana < mCost) {
+      setBanner(`Not enough Mana for ${skill.name}! (Need ${mCost} Mana)`);
       return;
     }
     if (skill.target === 'single_enemy') {
+      setPendingConfirmSkill(null);
       setPendingTargetAction({ kind: 'skill', skill, targetSide: 'enemy' });
       setBanner(`Select an Enemy target for "${skill.name}"...`);
       return;
     }
     if (skill.target === 'single_ally') {
+      setPendingConfirmSkill(null);
       setPendingTargetAction({ kind: 'skill', skill, targetSide: 'ally' });
       setBanner(`Select an Ally target for "${skill.name}"...`);
+      return;
+    }
+    if (skill.target === 'random_enemy' || skill.target === 'random_ally') {
+      setPendingTargetAction(null);
+      setPendingConfirmSkill(skill);
+      setBanner(`Confirm "${skill.name}" (picks a random ${skill.target === 'random_enemy' ? 'Enemy' : 'Ally'})...`);
       return;
     }
     executeHeroSkillOnTarget(skill);
@@ -1123,23 +1224,265 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     }
   };
 
-  const movePartyBy = (dx: number, dy: number) => {
-    setPlayerFacing(dirFromDelta(dx, dy, playerFacing));
-    const map = activeMap;
-    if (!map) return;
-    const nx = partyPos.x + dx;
-    const ny = partyPos.y + dy;
-    if (nx < 0 || nx >= map.width || ny < 0 || ny >= map.height) return;
-
-    const tile = map.tiles[ny * map.width + nx];
-    if (tile === 'wall' || tile === 'water') {
-      setBanner(`Blocked by ${tile}.`);
+  const resolveDirectionalEncounter = (
+    placement: MapPlacement,
+    enemyName: string,
+    enemyIds: string[],
+    isAmbushable: boolean,
+    prevPos: { x: number; y: number },
+    encDir: 'player_behind' | 'enemy_behind' | 'front'
+  ) => {
+    if (inCombat || isDefeat || rollOverlay || ambushPrompt) return;
+    const rules = scenario.rules;
+    if (!isAmbushable) {
+      // Guardian: show Engage & Fight / I'm not ready (Step Back)
+      setAmbushPrompt({
+        placement,
+        enemyName,
+        enemyIds,
+        isAmbushable: false,
+        prevPos,
+        encounterDirection: encDir,
+      });
       return;
     }
 
-    const doorToken = map.placements.find((p) => p.x === nx && p.y === ny && p.kind === 'door');
-    if (doorToken && !isDoorOpen(doorToken)) {
-      const cond = doorToken.doorCondition;
+    if (rules?.directionalAmbushEnabled === false) {
+      const leadHero = livingHeroes[0] ?? heroes[0];
+      const spMax = leadHero?.maxSp ?? 100;
+      const spCur = leadHero?.currentSp ?? spMax;
+      const spPct = spMax > 0 ? (spCur / spMax) * 100 : 100;
+      const spCoinPct = Math.max(15, Math.min(90, Math.round(25 + spPct * 0.6)));
+      const flip = tossCoin(Math.random, spCoinPct);
+      const ok = flip === 'Heads';
+      triggerAnimatedCheck(
+        'coin',
+        `Encounter: ${enemyName}`,
+        flip.toUpperCase(),
+        ok ? `HEADS (${spCoinPct}%)! Hero Ambush — All Heroes First + 3 Shield!` : `TAILS! Normal randomized combat!`,
+        ok,
+        () => startCombatWithEnemyIds(enemyIds, enemyName, ok ? 'hero' : 'none', placement.id)
+      );
+      return;
+    }
+
+    if (encDir === 'enemy_behind') {
+      setBanner(`${enemyName} struck from behind! Enemy Advantage — all enemies act first!`);
+      startCombatWithEnemyIds(enemyIds, `${enemyName} (Ambushed from Behind!)`, 'enemy', placement.id);
+      return;
+    }
+
+    if (encDir === 'player_behind') {
+      const mode = rules?.backstabCheckMode ?? 'd20';
+      if (mode === 'd20') {
+        const successMin = rules?.backstabSuccessMin ?? 12;
+        const fumbleMax = rules?.backstabFumbleMax ?? 1;
+        const roll = rollDice(20, 1, 0);
+        const adv: 'hero' | 'enemy' | 'none' =
+          roll.total >= successMin ? 'hero' : roll.total <= fumbleMax ? 'enemy' : 'none';
+        const ok = adv === 'hero';
+        const subtitle =
+          adv === 'hero'
+            ? `Rolled ${roll.total} (>= ${successMin})! Hero Ambush — All Heroes First + 3 Shield!`
+            : adv === 'enemy'
+            ? `Rolled ${roll.total} (<= ${fumbleMax})! Fumbled — Enemy Advantage!`
+            : `Rolled ${roll.total} — Normal randomized combat!`;
+        triggerAnimatedCheck(
+          'dice',
+          `Backstab ${enemyName}! (d20)`,
+          String(roll.total),
+          subtitle,
+          ok,
+          () => startCombatWithEnemyIds(enemyIds, enemyName, adv, placement.id)
+        );
+      } else {
+        const pct = rules?.backstabCoinHeadsPct ?? 85;
+        const flip = tossCoin(Math.random, pct);
+        const ok = flip === 'Heads';
+        triggerAnimatedCheck(
+          'coin',
+          `Backstab ${enemyName}!`,
+          flip.toUpperCase(),
+          ok ? `HEADS (${pct}%)! Hero Ambush — All Heroes Act First + 3 Shield!` : 'TAILS! Normal randomized combat!',
+          ok,
+          () => startCombatWithEnemyIds(enemyIds, enemyName, ok ? 'hero' : 'none', placement.id)
+        );
+      }
+      return;
+    }
+
+    // Face-to-face / side clash -> Level-Difference Coin Flip
+    const leadHero = livingHeroes[0] ?? heroes[0];
+    const heroLevel = leadHero?.level ?? 1;
+    const enemyTemplates = enemyIds.map((id) => scenario.enemies.find((e) => e.id === id)).filter(Boolean);
+    const enemyLevel =
+      enemyTemplates.length > 0
+        ? Math.round(enemyTemplates.reduce((s, e) => s + (e?.level ?? 1), 0) / enemyTemplates.length)
+        : 1;
+    const levelClashPct = Math.max(15, Math.min(90, 50 + (heroLevel - enemyLevel) * 12));
+    const flip = tossCoin(Math.random, levelClashPct);
+    const ok = flip === 'Heads';
+    triggerAnimatedCheck(
+      'coin',
+      `Clash with ${enemyName} (Lv.${enemyLevel} vs Lv.${heroLevel})`,
+      flip.toUpperCase(),
+      ok
+        ? `HEADS (${levelClashPct}%)! Hero Ambush — All Heroes Act First + 3 Shield!`
+        : `TAILS (${levelClashPct}%)! Enemy Advantage — All Enemies Act First!`,
+      ok,
+      () => startCombatWithEnemyIds(enemyIds, enemyName, ok ? 'hero' : 'enemy', placement.id)
+    );
+  };
+
+  const isCustomTerrainPassable = (ct: CustomTerrainDef): boolean => {
+    if (ct.passable) return true;
+    if (!ct.passableCondition) return false;
+    const dummyActor = livingHeroes[0] ?? heroes[0];
+    if (!dummyActor) return false;
+    const dummyLogs: string[] = [];
+    return evaluateCondition(ct.passableCondition, dummyActor, undefined, globalVars, inventory, dummyLogs, Math.random);
+  };
+
+  const canStandAt = (px: number, py: number, map: NonNullable<typeof activeMap>, radius = 0.33): boolean => {
+    const cx = px + 0.5;
+    const cy = py + 0.5;
+    const minTx = Math.floor(cx - radius);
+    const maxTx = Math.floor(cx + radius);
+    const minTy = Math.floor(cy - radius);
+    const maxTy = Math.floor(cy + radius);
+    for (let ty = minTy; ty <= maxTy; ty++) {
+      for (let tx = minTx; tx <= maxTx; tx++) {
+        if (tx < 0 || tx >= map.width || ty < 0 || ty >= map.height) return false;
+        const tile = map.tiles[ty * map.width + tx];
+        if (tile === 'wall' || tile === 'water') return false;
+        const ct = (scenario.customTerrains ?? []).find((c) => c.id === tile);
+        if (ct && !isCustomTerrainPassable(ct)) return false;
+        const door = map.placements.find((p) => p.x === tx && p.y === ty && p.kind === 'door');
+        if (door && !isDoorOpen(door)) return false;
+      }
+    }
+    return true;
+  };
+
+  const triggerCustomTerrainTouch = (ct: CustomTerrainDef) => {
+    if (ct.onTouchSoundId) {
+      audioEngine.playSound(ct.onTouchSoundId, scenario.mediaPool ?? []);
+    }
+    if ((ct.damageOnTouch ?? 0) > 0) {
+      const dmg = ct.damageOnTouch ?? 0;
+      const hitFirst = (list: CombatantState[]) => {
+        let applied = false;
+        return list.map((c) => {
+          if (!applied && c.kind === 'character' && c.currentHp > 0) {
+            applied = true;
+            return { ...c, currentHp: Math.max(0, c.currentHp - dmg) };
+          }
+          return c;
+        });
+      };
+      setHeroes(hitFirst);
+      if (combatants.length > 0) setCombatants(hitFirst);
+      setBanner(`${ct.name} dealt ${dmg} damage!`);
+    }
+    if (ct.onTouchBlocks && ct.onTouchBlocks.length > 0) {
+      const actor = livingHeroes[0] ?? heroes[0];
+      if (actor) {
+        const res = executeEffectBlocks(
+          ct.onTouchBlocks,
+          actor.instanceId,
+          actor.instanceId,
+          heroes,
+          Math.random,
+          globalVars,
+          inventory
+        );
+        playScriptSounds(res.soundTriggers);
+        setHeroes(res.updatedCombatants);
+        setGlobalVars(res.updatedGlobalVars);
+        if (res.goldDelta !== 0) onAwardLoot(res.goldDelta, []);
+        if (res.logs.length > 0) setBanner(`${ct.name}: ${res.logs[0]}`);
+      }
+    }
+  };
+
+  const triggerTrapAtTile = (tx: number, ty: number) => {
+    const roll = rollDice(20, 1, 0, 'normal', 12);
+    if (roll.success) {
+      setBanner(`Trap at (${tx},${ty}) — Luck Roll ${roll.total} (DC 12) dodged it!`);
+      onLog({
+        category: 'dice_luck',
+        title: `Trap Dodge (d20 vs DC 12)`,
+        details: [`Rolled ${roll.total} -> DODGED!`],
+      });
+    } else {
+      const dmg = randomInt(3, 5);
+      setBanner(`Trap hit at (${tx},${ty})! Luck Roll ${roll.total} failed — Party takes ${dmg} damage.`);
+      const hitFirst = (list: CombatantState[]) => {
+        let applied = false;
+        return list.map((c) => {
+          if (!applied && c.kind === 'character' && c.currentHp > 0) {
+            applied = true;
+            return { ...c, currentHp: Math.max(0, c.currentHp - dmg) };
+          }
+          return c;
+        });
+      };
+      setHeroes(hitFirst);
+      if (combatants.length > 0) setCombatants(hitFirst);
+      onLog({
+        category: 'dice_luck',
+        title: `Trap Triggered!`,
+        details: [`Rolled ${roll.total} vs DC 12 -> FAIL, took ${dmg} damage.`],
+      });
+    }
+  };
+
+  const getNearbyInteractable = (
+    px: number,
+    py: number,
+    map: typeof activeMap
+  ): { placement: MapPlacement; actionLabel: string } | null => {
+    if (!map) return null;
+    let best: { placement: MapPlacement; actionLabel: string; dist: number } | null = null;
+    for (const p of map.placements) {
+      if (p.kind === 'chest' && !openedChestIds.includes(p.refId)) {
+        const d = Math.hypot(p.x - px, p.y - py);
+        if (d <= 1.25 && (!best || d < best.dist)) best = { placement: p, actionLabel: 'Open Chest', dist: d };
+      } else if (p.kind === 'shop') {
+        const d = Math.hypot(p.x - px, p.y - py);
+        if (d <= 1.25 && (!best || d < best.dist)) best = { placement: p, actionLabel: p.label || 'Shop', dist: d };
+      } else if (p.kind === 'savepoint') {
+        const d = Math.hypot(p.x - px, p.y - py);
+        if (d <= 1.25 && (!best || d < best.dist)) best = { placement: p, actionLabel: p.label || 'Save (.vsp)', dist: d };
+      } else if (p.kind === 'event' && !resolvedEventIds.includes(p.id)) {
+        const d = Math.hypot(p.x - px, p.y - py);
+        if (d <= 1.25 && (!best || d < best.dist)) best = { placement: p, actionLabel: p.label || 'Inspect', dist: d };
+      } else if (p.kind === 'portal') {
+        const d = Math.hypot(p.x - px, p.y - py);
+        if (d <= 1.15 && (!best || d < best.dist)) best = { placement: p, actionLabel: p.label || 'Enter Portal', dist: d };
+      } else if (p.kind === 'door' && !isDoorOpen(p)) {
+        const d = Math.hypot(p.x - px, p.y - py);
+        if (d <= 1.35 && (!best || d < best.dist)) best = { placement: p, actionLabel: 'Unlock Door', dist: d };
+      }
+    }
+    return best ? { placement: best.placement, actionLabel: best.actionLabel } : null;
+  };
+
+  const nearbyInteractable = getNearbyInteractable(partyPos.x, partyPos.y, activeMap);
+
+  const interactWith = (p: MapPlacement) => {
+    if (p.kind === 'chest' && !openedChestIds.includes(p.refId)) {
+      openSpecificChest(p.refId, false);
+    } else if (p.kind === 'shop') {
+      setActiveShop(p);
+    } else if (p.kind === 'savepoint') {
+      setActiveSavepoint(p);
+    } else if (p.kind === 'event' && !resolvedEventIds.includes(p.id)) {
+      setActiveEvent(p);
+    } else if (p.kind === 'portal') {
+      switchMapArea(p.refId, p.targetX, p.targetY);
+    } else if (p.kind === 'door' && !isDoorOpen(p)) {
+      const cond = p.doorCondition;
       if (cond?.kind === 'has_item') {
         const needed = cond.minQty ?? 1;
         const matching = inventory.filter((e) => e.item.name.toLowerCase() === cond.itemName.toLowerCase());
@@ -1149,92 +1492,22 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
             const first = inventory.find((e) => e.item.name.toLowerCase() === cond.itemName.toLowerCase());
             if (first) onConsumeItem(first.item.id);
           }
-          setUnlockedDoorIds((prev) => [...prev, doorToken.id]);
-          setBanner(`Unlocked ${doorToken.label ?? 'Door'} using ${cond.itemName}!`);
+          setUnlockedDoorIds((prev) => [...prev, p.id]);
+          setBanner(`Unlocked ${p.label ?? 'Door'} using ${cond.itemName}!`);
         } else {
-          setBanner(`${doorToken.label ?? 'Door'} is locked! Requires ${needed}x ${cond.itemName}.`);
-          return;
+          setBanner(`${p.label ?? 'Door'} is locked! Requires ${needed}x ${cond.itemName}.`);
         }
       } else if (cond?.kind === 'enemy_defeated') {
-        setBanner(`${doorToken.label ?? 'Door'} is sealed until its guardian is defeated!`);
-        return;
+        setBanner(`${p.label ?? 'Door'} is sealed until its guardian is defeated!`);
       } else if (cond?.kind === 'event_resolved') {
-        setBanner(`${doorToken.label ?? 'Door'} is sealed until a nearby event is resolved!`);
-        return;
+        setBanner(`${p.label ?? 'Door'} is sealed until a nearby event is resolved!`);
       } else if (cond?.kind === 'global_var') {
         setBanner(
-          `${doorToken.label ?? 'Door'} requires ${cond.varName}${cond.field ? `["${cond.field}"]` : ''} ${cond.op} ${cond.value}.`
+          `${p.label ?? 'Door'} requires ${cond.varName}${cond.field ? `["${cond.field}"]` : ''} ${cond.op} ${cond.value}.`
         );
-        return;
-      }
-    }
-
-    setPartyPos({ x: nx, y: ny });
-
-    if (tile === 'trap') {
-      const roll = rollDice(20, 1, 0, 'normal', 12);
-      if (roll.success) {
-        setBanner(`Trap at (${nx},${ny}) — Luck Roll ${roll.total} (DC 12) dodged it!`);
-        onLog({
-          category: 'dice_luck',
-          title: `Trap Dodge (d20 vs DC 12)`,
-          details: [`Rolled ${roll.total} -> DODGED!`],
-        });
       } else {
-        const dmg = randomInt(3, 5);
-        setBanner(`Trap hit at (${nx},${ny})! Luck Roll ${roll.total} failed — Party takes ${dmg} damage.`);
-        const hitFirst = (list: CombatantState[]) => {
-          let applied = false;
-          return list.map((c) => {
-            if (!applied && c.kind === 'character' && c.currentHp > 0) {
-              applied = true;
-              return { ...c, currentHp: Math.max(0, c.currentHp - dmg) };
-            }
-            return c;
-          });
-        };
-        setHeroes(hitFirst);
-        if (combatants.length > 0) setCombatants(hitFirst);
-        onLog({
-          category: 'dice_luck',
-          title: `Trap Triggered!`,
-          details: [`Rolled ${roll.total} vs DC 12 -> FAIL, took ${dmg} damage.`],
-        });
-      }
-    }
-
-    const token = map.placements.find((p) => p.x === nx && p.y === ny);
-    if (token && token.kind === 'chest' && !openedChestIds.includes(token.refId)) {
-      openSpecificChest(token.refId, false);
-    } else if (token && token.kind === 'portal') {
-      switchMapArea(token.refId, token.targetX, token.targetY);
-    } else if (token && token.kind === 'shop') {
-      setActiveShop(token);
-    } else if (token && token.kind === 'savepoint') {
-      setActiveSavepoint(token);
-    } else if (token && token.kind === 'event' && !resolvedEventIds.includes(token.id)) {
-      setActiveEvent(token);
-    } else {
-      const liveFoe = liveEnemies.find((e) => e.x === nx && e.y === ny && !defeatedPlacementIds.includes(e.id));
-      if (liveFoe) {
-        const encDir: 'player_behind' | 'front' = isBackstab(dx, dy, liveFoe.facing) ? 'player_behind' : 'front';
-        setAmbushPrompt({
-          placement: {
-            id: liveFoe.id,
-            kind: 'enemy',
-            refId: liveFoe.enemyIds[0] ?? '',
-            enemyIds: liveFoe.enemyIds,
-            ambushable: liveFoe.ambushable,
-            x: liveFoe.x,
-            y: liveFoe.y,
-            label: liveFoe.label,
-          },
-          enemyName: liveFoe.label,
-          enemyIds: liveFoe.enemyIds,
-          isAmbushable: liveFoe.ambushable,
-          prevPos: { x: partyPos.x, y: partyPos.y },
-          encounterDirection: encDir,
-        });
+        setUnlockedDoorIds((prev) => [...prev, p.id]);
+        setBanner(`Opened ${p.label ?? 'Door'}!`);
       }
     }
   };
@@ -1251,10 +1524,13 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     const sy = y0 < y1 ? 1 : -1;
     let err = dx - dy;
 
-    while (cx !== x1 || cy !== y1) {
+    let steps = 0;
+    while ((cx !== x1 || cy !== y1) && steps++ < 100) {
       if (!(cx === x0 && cy === y0)) {
         const tile = map.tiles[cy * map.width + cx];
         if (tile === 'wall' || tile === 'water') return false;
+        const ct = (scenario.customTerrains ?? []).find((c) => c.id === tile);
+        if (ct?.blocksSight) return false;
         const door = map.placements.find((p) => p.x === cx && p.y === cy && p.kind === 'door');
         if (door && !isDoorOpen(door)) return false;
       }
@@ -1271,124 +1547,278 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     return true;
   };
 
-  // Real-time 700ms enemy wander & LOS chase tick
+  const isMapPaused =
+    inCombat ||
+    isDefeat ||
+    Boolean(activeEvent || activeShop || activeSavepoint || ambushPrompt || rollOverlay || bagOpen);
+  const resolveEncounterRef = useRef(resolveDirectionalEncounter);
   useEffect(() => {
-    if (inCombat || activeEvent || activeShop || activeSavepoint || ambushPrompt || rollOverlay || bagOpen || isDefeat) return;
+    resolveEncounterRef.current = resolveDirectionalEncounter;
+  });
+  useEffect(() => {
+    if (isMapPaused) {
+      keysHeldRef.current = {};
+    } else {
+      encounterCooldownRef.current = performance.now() + 1200;
+    }
+  }, [isMapPaused]);
+
+  // 60fps smooth 2D movement, enemy patrol/sight-cone/chase, and contact encounter loop
+  useEffect(() => {
+    if (isMapPaused) return;
     const map = activeMap;
     if (!map) return;
 
-    const timer = setInterval(() => {
-      setLiveEnemies((prev) => {
-        let caughtBy: (typeof prev)[number] | null = null;
-        const next = prev.map((foe) => {
-          if (defeatedPlacementIds.includes(foe.id) || foe.roamMode !== 'wander_chase') {
-            return foe;
+    let rafId = 0;
+    let lastTime = performance.now();
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      // 1. Player continuous movement (keyboard + mobile joystick)
+      const keys = keysHeldRef.current;
+      let vx = joystickVecRef.current.x;
+      let vy = joystickVecRef.current.y;
+      if (keys['w'] || keys['W'] || keys['ArrowUp']) vy -= 1;
+      if (keys['s'] || keys['S'] || keys['ArrowDown']) vy += 1;
+      if (keys['a'] || keys['A'] || keys['ArrowLeft']) vx -= 1;
+      if (keys['d'] || keys['D'] || keys['ArrowRight']) vx += 1;
+
+      const mag = Math.hypot(vx, vy);
+      let px = partyPosRef.current.x;
+      let py = partyPosRef.current.y;
+      let curPlayerFacing = playerFacingRef.current;
+      let playerMoved = false;
+
+      if (mag > 0.08) {
+        const nxDir = vx / Math.max(1, mag);
+        const nyDir = vy / Math.max(1, mag);
+        const curTile = map.tiles[Math.floor(py + 0.5) * map.width + Math.floor(px + 0.5)];
+        const curCt = (scenario.customTerrains ?? []).find((c) => c.id === curTile);
+        const speed = 4.8 * (curCt?.speedMultiplier ?? 1); // tiles per second
+        const stepX = nxDir * speed * dt;
+        const stepY = nyDir * speed * dt;
+
+        if (canStandAt(px + stepX, py, map)) {
+          px += stepX;
+          playerMoved = true;
+        }
+        if (canStandAt(px, py + stepY, map)) {
+          py += stepY;
+          playerMoved = true;
+        }
+        curPlayerFacing = dirFromDelta(nxDir, nyDir, curPlayerFacing);
+        if (curPlayerFacing !== playerFacingRef.current) {
+          playerFacingRef.current = curPlayerFacing;
+          setPlayerFacing(curPlayerFacing);
+        }
+        if (playerMoved) {
+          partyPosRef.current = { x: px, y: py };
+          setPartyPos({ x: px, y: py });
+
+          // Trap & custom terrain touch checks
+          const tileX = Math.floor(px + 0.5);
+          const tileY = Math.floor(py + 0.5);
+          const tileKey = `${tileX}_${tileY}`;
+          const tile = map.tiles[tileY * map.width + tileX];
+          if (tile === 'trap') {
+            if (lastTrapTileRef.current !== tileKey) {
+              lastTrapTileRef.current = tileKey;
+              audioEngine.playSound('sfx_trap', scenario.mediaPool ?? []);
+              triggerTrapAtTile(tileX, tileY);
+            }
+          } else {
+            lastTrapTileRef.current = null;
           }
-          const dist = Math.abs(partyPos.x - foe.x) + Math.abs(partyPos.y - foe.y);
-          const hasLOS = dist <= 7 && hasLineOfSight(foe.x, foe.y, partyPos.x, partyPos.y);
-          const seesPlayer = hasLOS && (foe.chasing || isInSightCone(foe.x, foe.y, foe.facing, partyPos.x, partyPos.y));
 
-          const canStep = (tx: number, ty: number) => {
-            if (tx < 0 || tx >= map.width || ty < 0 || ty >= map.height) return false;
-            const tile = map.tiles[ty * map.width + tx];
-            if (tile === 'wall' || tile === 'water') return false;
-            const door = map.placements.find((p) => p.x === tx && p.y === ty && p.kind === 'door');
-            if (door && !isDoorOpen(door)) return false;
-            return true;
-          };
+          const ct = (scenario.customTerrains ?? []).find((c) => c.id === tile);
+          if (ct && ((ct.damageOnTouch ?? 0) > 0 || (ct.onTouchBlocks?.length ?? 0) > 0 || ct.onTouchSoundId)) {
+            const cdMs = (ct.touchCooldownSec ?? 0) * 1000;
+            const prevTouch = lastTerrainTouchRef.current;
+            const shouldTrigger =
+              !prevTouch ||
+              prevTouch.key !== tileKey ||
+              (cdMs > 0 && now - prevTouch.at >= cdMs);
+            if (shouldTrigger) {
+              lastTerrainTouchRef.current = { key: tileKey, at: now };
+              triggerCustomTerrainTouch(ct);
+            }
+          } else {
+            lastTerrainTouchRef.current = null;
+          }
+        }
+      }
 
-          const dirs = [
-            { dx: 1, dy: 0 },
-            { dx: -1, dy: 0 },
-            { dx: 0, dy: 1 },
-            { dx: 0, dy: -1 },
-          ];
+      // 2. Smooth 60fps enemy patrol / sight-cone / chase
+      const sightRange = scenario.rules?.enemySightRange ?? 7;
+      const useCone =
+        (scenario.rules?.directionalAmbushEnabled ?? true) && (scenario.rules?.enemySightConeEnabled ?? true);
+      const prevEnemies = liveEnemiesRef.current;
+      let caughtBy: {
+        foe: (typeof prevEnemies)[number];
+        encDir: 'player_behind' | 'enemy_behind' | 'front';
+      } | null = null;
+      let enemiesChanged = false;
+
+      const nextEnemies = prevEnemies.map((foe) => {
+        if (defeatedPlacementIds.includes(foe.id) || foe.id === activeCombatPlacementId) return foe;
+        let fx = foe.x;
+        let fy = foe.y;
+        let chasing = foe.chasing;
+        let facing = foe.facing;
+
+        if (foe.roamMode === 'wander_chase') {
+          const dist = Math.hypot(px - fx, py - fy);
+          const hasLOS =
+            dist <= sightRange &&
+            hasLineOfSight(Math.floor(fx + 0.5), Math.floor(fy + 0.5), Math.floor(px + 0.5), Math.floor(py + 0.5));
+          const seesPlayer = hasLOS && (!useCone || foe.chasing || isInSightCone(fx, fy, foe.facing, px, py));
 
           if (seesPlayer) {
-            const options = dirs
-              .map((d) => ({ x: foe.x + d.dx, y: foe.y + d.dy }))
-              .filter((c) => canStep(c.x, c.y))
-              .sort(
-                (a, b) =>
-                  Math.abs(a.x - partyPos.x) +
-                  Math.abs(a.y - partyPos.y) -
-                  (Math.abs(b.x - partyPos.x) + Math.abs(b.y - partyPos.y))
-              );
-            const best = options[0];
-            if (best) {
-              const newFacing = dirFromDelta(best.x - foe.x, best.y - foe.y, foe.facing);
-              if (best.x === partyPos.x && best.y === partyPos.y && !caughtBy) {
-                caughtBy = { ...foe, x: best.x, y: best.y, chasing: true, facing: newFacing };
-              }
-              return { ...foe, x: best.x, y: best.y, chasing: true, facing: newFacing };
+            chasing = true;
+            const dLen = Math.hypot(px - fx, py - fy) || 1;
+            const exDir = (px - fx) / dLen;
+            const eyDir = (py - fy) / dLen;
+            const chaseSpeed = 2.9;
+            if (canStandAt(fx + exDir * chaseSpeed * dt, fy, map, 0.3)) {
+              fx += exDir * chaseSpeed * dt;
             }
-            return { ...foe, chasing: true, facing: dirFromDelta(partyPos.x - foe.x, partyPos.y - foe.y, foe.facing) };
+            if (canStandAt(fx, fy + eyDir * chaseSpeed * dt, map, 0.3)) {
+              fy += eyDir * chaseSpeed * dt;
+            }
+            facing = dirFromDelta(exDir, eyDir, facing);
           } else {
-            // Lost aggro -> wander randomly 50% of ticks
-            if (Math.random() < 0.5) return { ...foe, chasing: false };
-            const valid = dirs
-              .map((d) => ({ x: foe.x + d.dx, y: foe.y + d.dy }))
-              .filter((c) => canStep(c.x, c.y) && !(c.x === partyPos.x && c.y === partyPos.y));
-            if (valid.length === 0) return { ...foe, chasing: false };
-            const pick = valid[Math.floor(Math.random() * valid.length)];
-            const newFacing = dirFromDelta(pick.x - foe.x, pick.y - foe.y, foe.facing);
-            return { ...foe, x: pick.x, y: pick.y, chasing: false, facing: newFacing };
+            chasing = false;
+            let w = enemyWanderRef.current[foe.id];
+            if (!w || w.timer <= 0) {
+              const angle = Math.random() * Math.PI * 2;
+              const pause = Math.random() < 0.3;
+              w = {
+                dx: pause ? 0 : Math.cos(angle),
+                dy: pause ? 0 : Math.sin(angle),
+                timer: 1.0 + Math.random() * 1.4,
+              };
+              enemyWanderRef.current[foe.id] = w;
+            }
+            w.timer -= dt;
+            if (w.dx !== 0 || w.dy !== 0) {
+              const wanderSpeed = 1.65;
+              let moved = false;
+              if (canStandAt(fx + w.dx * wanderSpeed * dt, fy, map, 0.3)) {
+                fx += w.dx * wanderSpeed * dt;
+                moved = true;
+              } else {
+                w.dx = -w.dx;
+              }
+              if (canStandAt(fx, fy + w.dy * wanderSpeed * dt, map, 0.3)) {
+                fy += w.dy * wanderSpeed * dt;
+                moved = true;
+              } else {
+                w.dy = -w.dy;
+              }
+              if (moved) facing = dirFromDelta(w.dx, w.dy, facing);
+            }
           }
-        });
-
-        if (caughtBy) {
-          const foe = caughtBy as (typeof prev)[number];
-          const [fvx, fvy] = FACING_VEC[foe.facing];
-          const encDir: 'enemy_behind' | 'front' = isBackstab(fvx, fvy, playerFacing) ? 'enemy_behind' : 'front';
-          setAmbushPrompt({
-            placement: {
-              id: foe.id,
-              kind: 'enemy',
-              refId: foe.enemyIds[0] ?? '',
-              enemyIds: foe.enemyIds,
-              ambushable: foe.ambushable,
-              x: foe.x,
-              y: foe.y,
-              label: foe.label,
-            },
-            enemyName: foe.label,
-            enemyIds: foe.enemyIds,
-            isAmbushable: foe.ambushable,
-            prevPos: { x: partyPos.x, y: partyPos.y },
-            encounterDirection: encDir,
-          });
         }
-        return next;
+
+        if (fx !== foe.x || fy !== foe.y || chasing !== foe.chasing || facing !== foe.facing) {
+          enemiesChanged = true;
+        }
+
+        // Contact collision check
+        if (!caughtBy && now > encounterCooldownRef.current) {
+          const contactDist = Math.hypot(px - fx, py - fy);
+          if (contactDist < 0.68) {
+            const relDx = fx - px;
+            const relDy = fy - py;
+            let encDir: 'player_behind' | 'enemy_behind' | 'front' = 'front';
+            if (playerMoved && isBackstab(relDx, relDy, facing)) {
+              encDir = 'player_behind';
+            } else if (chasing && isBackstab(-relDx, -relDy, curPlayerFacing)) {
+              encDir = 'enemy_behind';
+            }
+            caughtBy = { foe: { ...foe, x: fx, y: fy, chasing, facing }, encDir };
+          }
+        }
+
+        return { ...foe, x: fx, y: fy, chasing, facing };
       });
-    }, 700);
 
-    return () => clearInterval(timer);
+      if (enemiesChanged) {
+        liveEnemiesRef.current = nextEnemies;
+        setLiveEnemies(nextEnemies);
+      }
+
+      if (caughtBy) {
+        const { foe, encDir } = caughtBy as {
+          foe: (typeof prevEnemies)[number];
+          encDir: 'player_behind' | 'enemy_behind' | 'front';
+        };
+        encounterCooldownRef.current = now + 900;
+        // Compute safe step-back position away from Guardian
+        const awayLen = Math.hypot(px - foe.x, py - foe.y) || 1;
+        const backX = foe.x + ((px - foe.x) / awayLen) * 0.98;
+        const backY = foe.y + ((py - foe.y) / awayLen) * 0.98;
+        const prevSafe = canStandAt(backX, backY, map) ? { x: backX, y: backY } : { x: px, y: py };
+
+        resolveEncounterRef.current(
+          {
+            id: foe.id,
+            kind: 'enemy',
+            refId: foe.enemyIds[0] ?? '',
+            enemyIds: foe.enemyIds,
+            ambushable: foe.ambushable,
+            x: Math.round(foe.x),
+            y: Math.round(foe.y),
+            label: foe.label,
+          },
+          foe.label,
+          foe.enemyIds,
+          foe.ambushable,
+          prevSafe,
+          encDir
+        );
+      }
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inCombat, activeEvent, activeShop, activeSavepoint, ambushPrompt, rollOverlay, bagOpen, isDefeat, activeMap, partyPos, playerFacing, defeatedPlacementIds]);
+  }, [isMapPaused, activeMap, defeatedPlacementIds]);
 
-  // WASD / Arrow Key movement
+  // Keyboard held movement (WASD / Arrows) & [E] Interact
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (activeEvent || activeShop || activeSavepoint || rollOverlay || ambushPrompt || inCombat) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
-      if (e.key === 'w' || e.key === 'W' || e.key === 'ArrowUp') {
+      if (['w', 'W', 'a', 'A', 's', 'S', 'd', 'D', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
         e.preventDefault();
-        movePartyBy(0, -1);
-      } else if (e.key === 's' || e.key === 'S' || e.key === 'ArrowDown') {
+        keysHeldRef.current[e.key] = true;
+      } else if (e.key === 'e' || e.key === 'E') {
         e.preventDefault();
-        movePartyBy(0, 1);
-      } else if (e.key === 'a' || e.key === 'A' || e.key === 'ArrowLeft') {
-        e.preventDefault();
-        movePartyBy(-1, 0);
-      } else if (e.key === 'd' || e.key === 'D' || e.key === 'ArrowRight') {
-        e.preventDefault();
-        movePartyBy(1, 0);
+        const near = getNearbyInteractable(partyPosRef.current.x, partyPosRef.current.y, activeMap);
+        if (near) interactWith(near.placement);
       }
     };
+    const onKeyUp = (e: KeyboardEvent) => {
+      keysHeldRef.current[e.key] = false;
+    };
+    const onBlur = () => {
+      keysHeldRef.current = {};
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
   });
 
   const handleMapTileClick = (x: number, y: number) => {
@@ -1590,6 +2020,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
 
   useEffect(() => {
     setHoveredCombatantId(null);
+    setPendingConfirmSkill(null);
   }, [inCombat, turnIndex, activeEvent, pendingTargetAction]);
 
   useEffect(() => {
@@ -1640,7 +2071,6 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
               width: mapPixelW,
               height: mapPixelH,
               transform: `translate3d(${camX}px, ${camY}px, 0)`,
-              transition: 'transform 0.16s ease-out',
             }}
           >
             {/* Visible Terrain Tiles (seamless, no grid lines) */}
@@ -1649,20 +2079,25 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
               return Array.from({ length: Math.max(0, maxVisX - minVisX + 1) }, (__, rx) => {
                 const x = minVisX + rx;
                 const tile = activeMap.tiles[y * activeMap.width + x] ?? 'grass';
-                const bg =
-                  tile === 'wall'
-                    ? 'linear-gradient(145deg, #1f2937, #0f172a)'
-                    : tile === 'water'
-                    ? 'linear-gradient(145deg, #1d4ed8, #1e3a8a)'
-                    : tile === 'lava'
-                    ? 'linear-gradient(145deg, #dc2626, #991b1b)'
-                    : tile === 'grass'
-                    ? '#1b4332'
-                    : tile === 'stone'
-                    ? '#2b3445'
-                    : tile === 'door'
-                    ? '#78350f'
-                    : '#3b2d54';
+                const ct = (scenario.customTerrains ?? []).find((c) => c.id === tile);
+                const tex = ct?.textureId ? (scenario.mediaPool ?? []).find((m) => m.id === ct.textureId) : undefined;
+                const bg = tex
+                  ? `url(${tex.dataUrl}) center/cover`
+                  : ct
+                  ? ct.color
+                  : tile === 'wall'
+                  ? 'linear-gradient(145deg, #1f2937, #0f172a)'
+                  : tile === 'water'
+                  ? 'linear-gradient(145deg, #1d4ed8, #1e3a8a)'
+                  : tile === 'lava'
+                  ? 'linear-gradient(145deg, #dc2626, #991b1b)'
+                  : tile === 'grass'
+                  ? '#1b4332'
+                  : tile === 'stone'
+                  ? '#2b3445'
+                  : tile === 'door'
+                  ? '#78350f'
+                  : '#3b2d54';
                 return (
                   <div
                     key={`${x}_${y}`}
@@ -1674,6 +2109,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                       width: TILE_PX,
                       height: TILE_PX,
                       background: bg,
+                      imageRendering: 'pixelated',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
@@ -1806,7 +2242,6 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                       fontSize: '0.68rem',
                       fontWeight: 800,
                       border: foe.roamMode === 'stationary' ? '2px solid #fbbf24' : '2px solid rgba(255,255,255,0.65)',
-                      transition: 'left 0.25s ease, top 0.25s ease',
                     }}
                   >
                     <span style={arrowStyle}>{FACING_ARROW[foe.facing]}</span>
@@ -1814,6 +2249,35 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                   </div>
                 );
               })}
+
+            {/* Floating [E] Interact Prompt on Map */}
+            {nearbyInteractable && (
+              <div
+                onClick={() => interactWith(nearbyInteractable.placement)}
+                style={{
+                  position: 'absolute',
+                  left: (nearbyInteractable.placement.x + 0.5) * TILE_PX,
+                  top: nearbyInteractable.placement.y * TILE_PX - 10,
+                  transform: 'translate(-50%, -100%)',
+                  zIndex: 15,
+                  padding: '3px 9px',
+                  borderRadius: 999,
+                  background: 'rgba(13, 17, 23, 0.94)',
+                  border: '1px solid var(--gold)',
+                  color: '#fef08a',
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  whiteSpace: 'nowrap',
+                  boxShadow: '0 4px 12px rgba(0,0,0,0.65)',
+                  cursor: 'pointer',
+                }}
+              >
+                <span style={{ color: '#fff', background: 'rgba(250, 204, 21, 0.25)', padding: '1px 5px', borderRadius: 4, marginRight: 5 }}>
+                  E
+                </span>
+                {nearbyInteractable.actionLabel}
+              </div>
+            )}
 
             {/* Player Token ("You") */}
             <div
@@ -1833,7 +2297,6 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                 color: '#fff',
                 fontSize: '0.75rem',
                 fontWeight: 900,
-                transition: 'left 0.14s ease, top 0.14s ease',
                 pointerEvents: 'none',
               }}
             >
@@ -1860,99 +2323,208 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
             </div>
           </div>
 
-          {/* TOP-LEFT OVERLAY: Area Name & Exit */}
+          {/* TOP-LEFT OVERLAY: Area Header + Compact Collapsible Party Stats */}
           <div
             style={{
               position: 'absolute',
-              top: 14,
-              left: 14,
+              top: 12,
+              left: 12,
               zIndex: 20,
               display: 'flex',
-              alignItems: 'center',
+              flexDirection: 'column',
               gap: 8,
-              padding: '8px 12px',
-              borderRadius: 10,
-              background: 'rgba(13, 17, 23, 0.85)',
-              backdropFilter: 'blur(8px)',
-              border: '1px solid var(--border)',
-              boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+              maxWidth: 'min(330px, calc(100vw - 24px))',
             }}
           >
-            <Compass size={16} color="var(--gold)" />
-            <strong style={{ fontSize: '0.98rem', color: '#f8fafc' }}>{activeMap.name}</strong>
-            {maps.length > 1 && (
-              <select
-                value={activeMap.id}
-                onChange={(e) => switchMapArea(e.target.value)}
-                style={{ fontSize: '0.76rem', padding: '2px 6px' }}
-              >
-                {maps.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            <input
-              ref={vspInputRef}
-              type="file"
-              accept=".vsp"
-              style={{ display: 'none' }}
-              onChange={async (e) => {
-                const f = e.target.files?.[0];
-                if (f) {
-                  try {
-                    const save = await importSaveVsp(f);
-                    setCurrentMapId(save.currentMapId);
-                    setPartyPos(save.playerPos);
-                    setPlayerFacing(save.playerFacing ?? 'E');
-                    setHeroes(save.heroes);
-                    setGlobalVars(save.globalVars ?? {});
-                    setOpenedChestIds(save.openedChestIds ?? []);
-                    setResolvedEventIds(save.resolvedEventIds ?? []);
-                    setDefeatedPlacementIds(save.defeatedPlacementIds ?? []);
-                    setUnlockedDoorIds(save.unlockedDoorIds ?? []);
-                    setEquippedGear(save.equippedGear ?? {});
-                    onRestoreState?.(save.partyGold ?? 0, save.inventory ?? []);
-                    setBanner(`Loaded save from ${new Date(save.savedAt).toLocaleString()}!`);
-                    onLog({
-                      category: 'system',
-                      title: 'Loaded .vsp Save',
-                      details: [`Restored "${save.scenarioName}" at (${save.playerPos.x}, ${save.playerPos.y})`],
-                    });
-                  } catch (err) {
-                    setBanner(`Failed to load .vsp: ${(err as Error).message}`);
-                  }
-                }
-                e.target.value = '';
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 6,
+                padding: '7px 10px',
+                borderRadius: 10,
+                background: 'rgba(13, 17, 23, 0.85)',
+                backdropFilter: 'blur(8px)',
+                border: '1px solid var(--border)',
+                boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
               }}
-            />
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => vspInputRef.current?.click()}
-              title="Load .vsp Save File"
             >
-              <Upload size={13} color="var(--emerald)" />
-            </button>
-            <button type="button" className="btn btn-sm" onClick={restartAdventure} title="Restart Adventure">
-              <RotateCcw size={13} />
-            </button>
-            {onExitToStudio && (
-              <button type="button" className="btn btn-sm" onClick={onExitToStudio} title="Exit to Studio">
-                <LogOut size={13} /> Studio
+              <Compass size={15} color="var(--gold)" />
+              <strong style={{ fontSize: '0.9rem', color: '#f8fafc' }}>{activeMap.name}</strong>
+              {maps.length > 1 && (
+                <select
+                  value={activeMap.id}
+                  onChange={(e) => switchMapArea(e.target.value)}
+                  style={{ fontSize: '0.74rem', padding: '2px 5px' }}
+                >
+                  {maps.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <input
+                ref={vspInputRef}
+                type="file"
+                accept=".vsp"
+                style={{ display: 'none' }}
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (f) {
+                    try {
+                      const save = await importSaveVsp(f);
+                      setCurrentMapId(save.currentMapId);
+                      setPartyPos(save.playerPos);
+                      partyPosRef.current = save.playerPos;
+                      setPlayerFacing(save.playerFacing ?? 'E');
+                      setHeroes(save.heroes);
+                      setGlobalVars(save.globalVars ?? {});
+                      setOpenedChestIds(save.openedChestIds ?? []);
+                      setResolvedEventIds(save.resolvedEventIds ?? []);
+                      setDefeatedPlacementIds(save.defeatedPlacementIds ?? []);
+                      setUnlockedDoorIds(save.unlockedDoorIds ?? []);
+                      setEquippedGear(save.equippedGear ?? {});
+                      onRestoreState?.(save.partyGold ?? 0, save.inventory ?? []);
+                      setBanner(`Loaded save from ${new Date(save.savedAt).toLocaleString()}!`);
+                      onLog({
+                        category: 'system',
+                        title: 'Loaded .vsp Save',
+                        details: [`Restored "${save.scenarioName}" at (${save.playerPos.x}, ${save.playerPos.y})`],
+                      });
+                    } catch (err) {
+                      setBanner(`Failed to load .vsp: ${(err as Error).message}`);
+                    }
+                  }
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => vspInputRef.current?.click()}
+                title="Load .vsp Save File"
+              >
+                <Upload size={13} color="var(--emerald)" />
               </button>
-            )}
+              <button type="button" className="btn btn-sm" onClick={restartAdventure} title="Restart Adventure">
+                <RotateCcw size={13} />
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${showTouchControls ? 'btn-primary' : ''}`}
+                onClick={() => setShowTouchControls((v) => !v)}
+                title="Toggle Mobile Joystick & Interact Controls"
+              >
+                <Gamepad2 size={13} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  const next = !muted;
+                  audioEngine.setMuted(next);
+                  setMuted(next);
+                }}
+                title={muted ? 'Unmute Audio' : 'Mute Audio'}
+              >
+                {muted ? <VolumeX size={13} color="var(--crimson)" /> : <Volume2 size={13} color="var(--emerald)" />}
+              </button>
+              {onExitToStudio && (
+                <button type="button" className="btn btn-sm" onClick={onExitToStudio} title="Exit to Studio">
+                  <LogOut size={13} /> Studio
+                </button>
+              )}
+            </div>
+
+            {/* Compact Collapsible Party Stats (Top-Left) */}
+            <div
+              style={{
+                padding: '8px 10px',
+                borderRadius: 10,
+                background: 'rgba(13, 17, 23, 0.88)',
+                backdropFilter: 'blur(8px)',
+                border: '1px solid rgba(250, 204, 21, 0.4)',
+                boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
+            >
+              <div
+                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', gap: 8 }}
+                onClick={() => setStatsCollapsed((v) => !v)}
+              >
+                <strong style={{ fontSize: '0.78rem', color: 'var(--gold)' }}>Party Stats</strong>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                  {Object.entries(globalVars).map(([name, v]) => (
+                    <span key={name} className="badge badge-purple" style={{ fontSize: '0.65rem' }}>
+                      <Flame size={9} /> {name}: {formatVarStateSummary(v)}
+                    </span>
+                  ))}
+                  {statsCollapsed ? <ChevronDown size={14} color="var(--muted)" /> : <ChevronUp size={14} color="var(--muted)" />}
+                </div>
+              </div>
+              {!statsCollapsed &&
+                displayHeroes.map((h) => {
+                  const hpPct = h.maxHp > 0 ? Math.max(0, Math.min(100, (h.currentHp / h.maxHp) * 100)) : 0;
+                  const spMax = h.maxSp ?? 100;
+                  const spCur = h.currentSp ?? spMax;
+                  const spPct = spMax > 0 ? Math.max(0, Math.min(100, (spCur / spMax) * 100)) : 0;
+                  const manaMax = h.maxMana ?? 50;
+                  const manaCur = h.currentMana ?? manaMax;
+                  const manaPct = manaMax > 0 ? Math.max(0, Math.min(100, (manaCur / manaMax) * 100)) : 0;
+                  const gear = equippedGear[h.sourceId];
+                  const xpNeeded = evalLevelFormula(
+                    scenario.rules?.xpToNextLevelFormula ?? 'level * 100',
+                    h.level ?? 1,
+                    (h.level ?? 1) * 100
+                  );
+                  return (
+                    <div key={h.instanceId} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.74rem' }}>
+                        <strong>
+                          {h.name} <span style={{ color: 'var(--gold)', fontWeight: 600 }}>Lv.{h.level ?? 1}</span>
+                        </strong>
+                        <span>
+                          <Heart size={10} color="var(--emerald)" style={{ verticalAlign: 'middle' }} /> {h.currentHp}/{h.maxHp}
+                          {h.shield > 0 ? ` (+${h.shield})` : ''} • Sanity {spCur}/{spMax} • Mana {manaCur}/{manaMax}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.64rem', color: 'var(--muted)' }}>
+                        <span>XP {h.xp ?? 0}/{xpNeeded} • AC {h.ac} • Atk +{h.atkBonus ?? 0}</span>
+                        {(gear?.weapon || gear?.armor) && (
+                          <span style={{ color: '#fde68a' }}>
+                            {gear.weapon ? `⚔ ${gear.weapon.name}` : ''}
+                            {gear.weapon && gear.armor ? ' • ' : ''}
+                            {gear.armor ? `🛡 ${gear.armor.name}` : ''}
+                          </span>
+                        )}
+                      </div>
+                      <div className="hp-bar-bg" style={{ height: 5 }}>
+                        <div className="hp-bar-fill" style={{ width: `${hpPct}%` }} />
+                      </div>
+                      <div className="hp-bar-bg" style={{ height: 3 }}>
+                        <div className="hp-bar-fill" style={{ width: `${spPct}%`, background: '#38bdf8' }} />
+                      </div>
+                      <div className="hp-bar-bg" style={{ height: 3 }}>
+                        <div className="hp-bar-fill" style={{ width: `${manaPct}%`, background: '#a855f7' }} />
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
           </div>
 
-          {/* TOP-RIGHT OVERLAY: Notifications + Bag / Items */}
+          {/* TOP-RIGHT OVERLAY: Collapsible Notifications + Bag / Items */}
           <div
             style={{
               position: 'absolute',
-              top: 14,
-              right: 14,
+              top: 12,
+              right: 12,
               zIndex: 20,
-              width: 'min(330px, calc(100vw - 28px))',
+              width: 'min(320px, calc(100vw - 24px))',
               display: 'flex',
               flexDirection: 'column',
               gap: 8,
@@ -1960,7 +2532,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
           >
             <div
               style={{
-                padding: '10px 12px',
+                padding: '8px 10px',
                 borderRadius: 10,
                 background: 'rgba(24, 18, 38, 0.88)',
                 backdropFilter: 'blur(8px)',
@@ -1968,12 +2540,16 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                 boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 6,
+                gap: 5,
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', fontWeight: 700, color: '#e9d5ff' }}>
-                  <Bell size={13} /> Notifications
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                <span
+                  onClick={() => setNotifCollapsed((v) => !v)}
+                  style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.78rem', fontWeight: 700, color: '#e9d5ff', cursor: 'pointer' }}
+                >
+                  <Bell size={13} /> Log
+                  {notifCollapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
                 </span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span className="badge badge-gold"><Coins size={12} /> {partyGold}g</span>
@@ -1986,23 +2562,27 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                   </button>
                 </div>
               </div>
-              <div style={{ fontSize: '0.78rem', color: '#f3e8ff' }}>
-                {banner ?? 'Explore with WASD / Arrow Keys.'}
-              </div>
-              {logs.slice(0, 2).map((entry) => (
-                <div
-                  key={entry.id}
-                  style={{
-                    fontSize: '0.72rem',
-                    color: '#cbd5e1',
-                    borderTop: '1px solid rgba(255,255,255,0.08)',
-                    paddingTop: 4,
-                  }}
-                >
-                  <strong style={{ color: '#e9d5ff' }}>{entry.title}</strong>
-                  {entry.details[0] ? ` — ${entry.details[0]}` : ''}
-                </div>
-              ))}
+              {!notifCollapsed && (
+                <>
+                  <div style={{ fontSize: '0.76rem', color: '#f3e8ff' }}>
+                    {banner ?? 'Move with WASD / Arrows • Press [E] near chests, doors & portals.'}
+                  </div>
+                  {logs.slice(0, 2).map((entry) => (
+                    <div
+                      key={entry.id}
+                      style={{
+                        fontSize: '0.7rem',
+                        color: '#cbd5e1',
+                        borderTop: '1px solid rgba(255,255,255,0.08)',
+                        paddingTop: 4,
+                      }}
+                    >
+                      <strong style={{ color: '#e9d5ff' }}>{entry.title}</strong>
+                      {entry.details[0] ? ` — ${entry.details[0]}` : ''}
+                    </div>
+                  ))}
+                </>
+              )}
             </div>
 
             {bagOpen && (
@@ -2140,124 +2720,119 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
             )}
           </div>
 
-          {/* BOTTOM-LEFT OVERLAY: Party Stats */}
-          <div
-            style={{
-              position: 'absolute',
-              bottom: 14,
-              left: 14,
-              zIndex: 20,
-              minWidth: 230,
-              maxWidth: 320,
-              padding: '10px 12px',
-              borderRadius: 10,
-              background: 'rgba(13, 17, 23, 0.88)',
-              backdropFilter: 'blur(8px)',
-              border: '1px solid rgba(250, 204, 21, 0.45)',
-              boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <strong style={{ fontSize: '0.8rem', color: 'var(--gold)' }}>Party Stats</strong>
-              {Object.entries(globalVars).length > 0 && (
-                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                  {Object.entries(globalVars).map(([name, v]) => (
-                    <span key={name} className="badge badge-purple" style={{ fontSize: '0.68rem' }}>
-                      <Flame size={10} /> {name}: {formatVarStateSummary(v)}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-            {displayHeroes.map((h) => {
-              const hpPct = h.maxHp > 0 ? Math.max(0, Math.min(100, (h.currentHp / h.maxHp) * 100)) : 0;
-              const spMax = h.maxSp ?? 100;
-              const spCur = h.currentSp ?? spMax;
-              const spPct = spMax > 0 ? Math.max(0, Math.min(100, (spCur / spMax) * 100)) : 0;
-              const gear = equippedGear[h.sourceId];
-              const xpNeeded = evalLevelFormula(
-                scenario.rules?.xpToNextLevelFormula ?? 'level * 100',
-                h.level ?? 1,
-                (h.level ?? 1) * 100
-              );
-              return (
-                <div key={h.instanceId} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem' }}>
-                    <strong>
-                      {h.name}{' '}
-                      <span style={{ color: 'var(--gold)', fontWeight: 600 }}>Lv.{h.level ?? 1}</span>
-                    </strong>
-                    <span>
-                      <Heart size={11} color="var(--emerald)" style={{ verticalAlign: 'middle' }} /> {h.currentHp}/{h.maxHp}
-                      {h.shield > 0 ? ` (+${h.shield})` : ''} • {spCur}/{spMax} SP
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.66rem', color: 'var(--muted)' }}>
-                    <span>XP {h.xp ?? 0}/{xpNeeded} • AC {h.ac} • Atk +{h.atkBonus ?? 0}</span>
-                    {(gear?.weapon || gear?.armor) && (
-                      <span style={{ color: '#fde68a' }}>
-                        {gear.weapon ? `⚔ ${gear.weapon.name}` : ''}
-                        {gear.weapon && gear.armor ? ' • ' : ''}
-                        {gear.armor ? `🛡 ${gear.armor.name}` : ''}
-                      </span>
-                    )}
-                  </div>
-                  <div className="hp-bar-bg" style={{ height: 6 }}>
-                    <div className="hp-bar-fill" style={{ width: `${hpPct}%` }} />
-                  </div>
-                  <div className="hp-bar-bg" style={{ height: 4 }}>
-                    <div className="hp-bar-fill" style={{ width: `${spPct}%`, background: '#38bdf8' }} />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* BOTTOM-RIGHT: Optional D-Pad Toggle */}
-          <div
-            style={{
-              position: 'absolute',
-              bottom: 14,
-              right: 14,
-              zIndex: 20,
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'flex-end',
-              gap: 6,
-            }}
-          >
-            {showDpad && (
+          {/* MOBILE TOUCH CONTROLS: Virtual Analog Joystick (Bottom-Left) & Interact Button (Bottom-Right) */}
+          {showTouchControls && (
+            <>
               <div
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const cx = rect.left + rect.width / 2;
+                  const cy = rect.top + rect.height / 2;
+                  const maxR = rect.width * 0.36;
+                  const dx = e.clientX - cx;
+                  const dy = e.clientY - cy;
+                  const dist = Math.hypot(dx, dy);
+                  const clamp = dist > maxR ? maxR / dist : 1;
+                  const kx = dx * clamp;
+                  const ky = dy * clamp;
+                  joystickVecRef.current = { x: kx / maxR, y: ky / maxR };
+                  setJoystickKnob({ x: kx, y: ky });
+                }}
+                onPointerMove={(e) => {
+                  if (e.buttons === 0 && e.pointerType === 'mouse') return;
+                  if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const cx = rect.left + rect.width / 2;
+                  const cy = rect.top + rect.height / 2;
+                  const maxR = rect.width * 0.36;
+                  const dx = e.clientX - cx;
+                  const dy = e.clientY - cy;
+                  const dist = Math.hypot(dx, dy);
+                  const clamp = dist > maxR ? maxR / dist : 1;
+                  const kx = dx * clamp;
+                  const ky = dy * clamp;
+                  joystickVecRef.current = { x: kx / maxR, y: ky / maxR };
+                  setJoystickKnob({ x: kx, y: ky });
+                }}
+                onPointerUp={() => {
+                  joystickVecRef.current = { x: 0, y: 0 };
+                  setJoystickKnob({ x: 0, y: 0 });
+                }}
+                onPointerCancel={() => {
+                  joystickVecRef.current = { x: 0, y: 0 };
+                  setJoystickKnob({ x: 0, y: 0 });
+                }}
                 style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(3, 36px)',
-                  gap: 4,
-                  padding: 8,
-                  borderRadius: 10,
-                  background: 'rgba(13, 17, 23, 0.88)',
-                  border: '1px solid var(--border)',
+                  position: 'absolute',
+                  bottom: 22,
+                  left: 22,
+                  zIndex: 25,
+                  width: 118,
+                  height: 118,
+                  borderRadius: '50%',
+                  background: 'rgba(13, 17, 23, 0.55)',
+                  backdropFilter: 'blur(6px)',
+                  border: '2px solid rgba(56, 189, 248, 0.45)',
+                  boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  touchAction: 'none',
                 }}
               >
-                <div />
-                <button type="button" className="btn btn-sm" onClick={() => movePartyBy(0, -1)}><ArrowUp size={14} /></button>
-                <div />
-                <button type="button" className="btn btn-sm" onClick={() => movePartyBy(-1, 0)}><ArrowLeft size={14} /></button>
-                <button type="button" className="btn btn-sm" onClick={() => movePartyBy(0, 1)}><ArrowDown size={14} /></button>
-                <button type="button" className="btn btn-sm" onClick={() => movePartyBy(1, 0)}><ArrowRight size={14} /></button>
+                <div
+                  style={{
+                    width: 46,
+                    height: 46,
+                    borderRadius: '50%',
+                    background: 'radial-gradient(circle, rgba(56, 189, 248, 0.9), rgba(2, 132, 199, 0.85))',
+                    border: '2px solid #e0f2fe',
+                    boxShadow: '0 4px 12px rgba(56, 189, 248, 0.5)',
+                    transform: `translate3d(${joystickKnob.x}px, ${joystickKnob.y}px, 0)`,
+                    pointerEvents: 'none',
+                  }}
+                />
               </div>
-            )}
-            <button
-              type="button"
-              className="btn btn-sm"
-              style={{ background: 'rgba(13, 17, 23, 0.88)' }}
-              onClick={() => setShowDpad((v) => !v)}
-            >
-              {showDpad ? 'Hide D-Pad' : 'D-Pad'}
-            </button>
-          </div>
+
+              <button
+                type="button"
+                disabled={!nearbyInteractable}
+                onClick={() => {
+                  if (nearbyInteractable) interactWith(nearbyInteractable.placement);
+                }}
+                style={{
+                  position: 'absolute',
+                  bottom: 32,
+                  right: 26,
+                  zIndex: 25,
+                  width: 82,
+                  height: 82,
+                  borderRadius: '50%',
+                  background: nearbyInteractable
+                    ? 'radial-gradient(circle, #facc15, #ca8a04)'
+                    : 'rgba(13, 17, 23, 0.65)',
+                  border: nearbyInteractable ? '2px solid #fef08a' : '2px solid rgba(148, 163, 184, 0.35)',
+                  boxShadow: nearbyInteractable
+                    ? '0 0 22px rgba(250, 204, 21, 0.65)'
+                    : '0 8px 24px rgba(0,0,0,0.45)',
+                  color: nearbyInteractable ? '#0f172a' : '#94a3b8',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 3,
+                  fontSize: '0.68rem',
+                  fontWeight: 800,
+                  cursor: nearbyInteractable ? 'pointer' : 'default',
+                  touchAction: 'manipulation',
+                }}
+              >
+                <Hand size={22} />
+                <span>{nearbyInteractable ? nearbyInteractable.actionLabel.split(' ')[0] : 'Interact'}</span>
+              </button>
+            </>
+          )}
         </>
       )}
 
@@ -2322,6 +2897,9 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                 const spMax = h.maxSp ?? 100;
                 const spCur = h.currentSp ?? spMax;
                 const spPct = spMax > 0 ? Math.max(0, Math.min(100, (spCur / spMax) * 100)) : 0;
+                const manaMax = h.maxMana ?? 50;
+                const manaCur = h.currentMana ?? manaMax;
+                const manaPct = manaMax > 0 ? Math.max(0, Math.min(100, (manaCur / manaMax) * 100)) : 0;
                 const isLunging =
                   battleAnim?.attackerId === h.instanceId &&
                   battleAnim.kind === 'melee' &&
@@ -2368,10 +2946,16 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                         <div className="hp-bar-fill" style={{ width: `${hpPct}%` }} />
                       </div>
                       <div style={{ fontSize: '0.7rem', color: '#7dd3fc' }}>
-                        SP {spCur}/{spMax}
+                        Sanity {spCur}/{spMax}
                       </div>
-                      <div className="hp-bar-bg" style={{ height: 5 }}>
+                      <div className="hp-bar-bg" style={{ height: 5, marginBottom: 3 }}>
                         <div className="hp-bar-fill" style={{ width: `${spPct}%`, background: '#38bdf8' }} />
+                      </div>
+                      <div style={{ fontSize: '0.7rem', color: '#d8b4fe' }}>
+                        Mana {manaCur}/{manaMax}
+                      </div>
+                      <div className="hp-bar-bg" style={{ height: 4 }}>
+                        <div className="hp-bar-fill" style={{ width: `${manaPct}%`, background: '#a855f7' }} />
                       </div>
                     </div>
 
@@ -2677,7 +3261,42 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                     </button>
                   </div>
 
-                  {pendingTargetAction ? (
+                  {pendingConfirmSkill ? (
+                    <div
+                      style={{
+                        padding: '12px 16px',
+                        borderRadius: 8,
+                        background: 'rgba(250, 204, 21, 0.12)',
+                        border: '1px solid var(--gold)',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 12,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <strong style={{ color: 'var(--gold)', fontSize: '0.9rem' }}>
+                        Confirm "{pendingConfirmSkill.name}"? (Targets a random{' '}
+                        {pendingConfirmSkill.target === 'random_enemy' ? 'Enemy' : 'Ally'})
+                      </strong>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          onClick={() => executeHeroSkillOnTarget(pendingConfirmSkill)}
+                        >
+                          Confirm
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger"
+                          onClick={() => setPendingConfirmSkill(null)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : pendingTargetAction ? (
                     <div
                       style={{
                         padding: '14px 16px',
@@ -2708,10 +3327,15 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 8 }}>
                       {activeActor.skills.map((skill) => {
                         const cost = skill.spCost ?? 0;
-                        const canAfford = (activeActor.currentSp ?? 100) >= cost;
+                        const mCost = skill.manaCost ?? 0;
+                        const canAfford =
+                          (activeActor.currentSp ?? 100) >= cost &&
+                          (activeActor.currentMana ?? 50) >= mCost;
                         const atkType =
                           skill.attackType ??
-                          (skill.target === 'single_enemy' || skill.target === 'all_enemies' ? 'melee' : 'support');
+                          (skill.target === 'single_enemy' || skill.target === 'random_enemy' || skill.target === 'all_enemies'
+                            ? 'melee'
+                            : 'support');
                         return (
                           <button
                             key={skill.id}
@@ -2737,6 +3361,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                               <div style={{ display: 'flex', gap: 4 }}>
                                 <span className="badge badge-purple" style={{ fontSize: '0.65rem' }}>{atkType}</span>
                                 {cost > 0 && <span className="badge badge-cyan" style={{ fontSize: '0.65rem' }}>{cost} SP</span>}
+                                {mCost > 0 && <span className="badge badge-purple" style={{ fontSize: '0.65rem' }}>{mCost} Mana</span>}
                               </div>
                             </div>
                             <div style={{ fontSize: '0.72rem', color: 'var(--gold)' }}>{summarizeOutcomeRange(skill.blocks)}</div>

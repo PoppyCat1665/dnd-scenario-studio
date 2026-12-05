@@ -99,13 +99,19 @@ function resolveIdentifier(name: string, ctx: FormulaContext): number {
 
   if (parts.length === 1) {
     const k = parts[0];
-    if (k.toLowerCase() === 'hp') return target.currentHp;
-    if (k.toLowerCase() === 'maxhp') return target.maxHp;
-    if (k.toLowerCase() === 'level') return ctx.actor.level ?? 1;
+    const kl = k.toLowerCase();
+    if (kl === 'hp') return target.currentHp;
+    if (kl === 'maxhp') return target.maxHp;
+    if (kl === 'sp') return ctx.actor.currentSp ?? ctx.actor.maxSp ?? 100;
+    if (kl === 'maxsp') return ctx.actor.maxSp ?? 100;
+    if (kl === 'mana') return ctx.actor.currentMana ?? ctx.actor.maxMana ?? 50;
+    if (kl === 'maxmana') return ctx.actor.maxMana ?? 50;
+    if (kl === 'level') return ctx.actor.level ?? 1;
     // Check target localVars, then actor localVars, then globalVars
     if (target.localVars && k in target.localVars) return lookupVar(target.localVars, k);
     if (ctx.actor.localVars && k in ctx.actor.localVars) return lookupVar(ctx.actor.localVars, k);
     if (k in ctx.globalVars) return lookupVar(ctx.globalVars, k);
+    if (kl === 'sanity') return ctx.actor.currentSp ?? ctx.actor.maxSp ?? 100;
     return 0;
   }
 
@@ -116,12 +122,17 @@ function resolveIdentifier(name: string, ctx: FormulaContext): number {
   if (head === 'actor' || head === 'target') {
     const unit = head === 'actor' ? ctx.actor : target;
     const key = parts[1];
-    if (key.toLowerCase() === 'hp') return unit.currentHp;
-    if (key.toLowerCase() === 'maxhp') return unit.maxHp;
-    if (key.toLowerCase() === 'ac') return unit.ac;
-    if (key.toLowerCase() === 'shield') return unit.shield;
-    if (key.toLowerCase() === 'level') return unit.level ?? 1;
-    if (key.toLowerCase() === 'atk') return unit.atkBonus ?? 0;
+    const kl = key.toLowerCase();
+    if (kl === 'hp') return unit.currentHp;
+    if (kl === 'maxhp') return unit.maxHp;
+    if (kl === 'sp' || kl === 'sanity') return unit.currentSp ?? unit.maxSp ?? 100;
+    if (kl === 'maxsp') return unit.maxSp ?? 100;
+    if (kl === 'mana') return unit.currentMana ?? unit.maxMana ?? 50;
+    if (kl === 'maxmana') return unit.maxMana ?? 50;
+    if (kl === 'ac') return unit.ac;
+    if (kl === 'shield') return unit.shield;
+    if (kl === 'level') return unit.level ?? 1;
+    if (kl === 'atk') return unit.atkBonus ?? 0;
     return lookupVar(unit.localVars, key, parts[2]);
   }
 

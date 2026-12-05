@@ -54,13 +54,14 @@ export const VERIDIAN_CAMPAIGN: Scenario = {
 Deep beneath the Starfall Mountains lies the **Astral Labyrinth**—a sprawling subterranean maze of obsidian walls, hidden merchant enclaves, and patrolling horrors.
 
 ## Key Mechanics Featured
-- **Wander & Line-of-Sight Chase:** Roaming enemies patrol the corridors. If they spot you within 7 tiles, they chase you (😡)—duck behind **walls** or **closed doors** to break their Line of Sight!
+- **Directional Facing & 90° Sight Cones:** Roaming enemies patrol the corridors with directional arrows (\`▲ ▼ ◀ ▶\`). They only spot you inside their forward 90° sight cone (within 7 tiles)—duck behind **walls**, **closed doors**, or **sneak behind them**!
+- **Backstab (d20) & Directional Advantage:** Strike from behind for a **d20 Backstab Roll** (12–20 = **Hero Ambush**, 2–11 = **Normal Combat**, 1 = **Enemy Advantage**). Face-to-face clashes use a **Level-Difference Coin Flip**; getting caught from behind grants immediate **Enemy Advantage**!
 - **Safe Spawn Zones:** Enemy Spawn Zones populate rooms dynamically while keeping a safe buffer away from your starting position.
-- **Guardians vs Normal Foes:** Guardians block gates and let you choose **"I'm not ready (Step Back)"**; normal enemies use **SP-scaled Coin Flips** to Ambush (All Heroes First) or Escape!
+- **Guardians vs Normal Foes:** Guardians block gates and let you choose **"I'm not ready (Step Back)"**; normal enemies resolve encounters immediately on contact!
 - **Merchant Shops & Scripted Items:** Spend Gold from defeated enemies at Shops to buy **Weapons (+Atk)**, **Armor (+AC)**, and **Scripted Consumables**.`,
 
   rules: {
-    coinHeadsFormula: '50 + Sanity * 2',
+    coinHeadsFormula: '50 + SP * 2',
     turnOrderMode: 'initiative',
     trapDc: 13,
     trapDamageFormula: '4 + Doom',
@@ -70,17 +71,25 @@ Deep beneath the Starfall Mountains lies the **Astral Labyrinth**—a sprawling 
     xpToNextLevelFormula: 'level * 100',
     hpPerLevelFormula: '10',
     dmgPerLevelFormula: 'level * 2',
+    directionalAmbushEnabled: true,
+    enemySightConeEnabled: true,
+    enemySightRange: 7,
+    backstabCheckMode: 'd20',
+    backstabSuccessMin: 12,
+    backstabFumbleMax: 1,
+    backstabCoinHeadsPct: 85,
   },
 
   variables: [
     { id: 'v_burn', name: 'Burn', scope: 'local', mode: 'dict', initialDict: { dmg: 0, turns: 0 }, description: 'Fire DoT dictionary.' },
     { id: 'v_bleed', name: 'Bleed', scope: 'local', mode: 'dict', initialDict: { dmg: 0, turns: 0 }, description: 'Bleed DoT dictionary.' },
-    { id: 'v_sanity', name: 'Sanity', scope: 'local', mode: 'single', initialValue: 6, description: 'Boosts Coin Toss Heads %.' },
     { id: 'v_doom', name: 'Doom', scope: 'global', mode: 'single', initialValue: 0, description: 'Global labyrinth threat.' },
     { id: 'v_quest', name: 'Quest', scope: 'global', mode: 'dict', initialDict: { stage: 0, seals: 0 }, description: 'Global quest progress.' },
   ],
 
-  globalTurnStart: [],
+  globalTurnStart: [
+    { id: 'vl_turn_start_sp', type: 'heal_sp', min: 15, max: 15, scope: 'self' },
+  ],
   globalTurnEnd: [
     {
       id: 'vl_hk_burn',

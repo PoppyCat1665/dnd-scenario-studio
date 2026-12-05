@@ -147,6 +147,31 @@ export function blocksToScript(blocks: EffectBlock[], indent = 0): string {
             : `${pad}heal(${b.min}..${b.max}, ${formatScope(b.scope)})`
         );
         break;
+      case 'heal_sp':
+        lines.push(
+          b.formula
+            ? `${pad}heal_sp(${b.formula}, ${formatScope(b.scope)})`
+            : b.min === b.max
+            ? `${pad}heal_sp(${b.min}, ${formatScope(b.scope)})`
+            : `${pad}heal_sp(${b.min}..${b.max}, ${formatScope(b.scope)})`
+        );
+        break;
+      case 'heal_mana':
+        lines.push(
+          b.formula
+            ? `${pad}heal_mana(${b.formula}, ${formatScope(b.scope)})`
+            : b.min === b.max
+            ? `${pad}heal_mana(${b.min}, ${formatScope(b.scope)})`
+            : `${pad}heal_mana(${b.min}..${b.max}, ${formatScope(b.scope)})`
+        );
+        break;
+      case 'skip_turn':
+        lines.push(
+          b.stackVar && (b.stackCost ?? 0) > 0
+            ? `${pad}skip_turn(${b.turns}, ${formatScope(b.scope)}, "${b.stackScope ?? 'local'}", "${b.stackVar}", ${b.stackCost})`
+            : `${pad}skip_turn(${b.turns}, ${formatScope(b.scope)})`
+        );
+        break;
       case 'shield':
         lines.push(
           b.formula
@@ -212,6 +237,9 @@ export function blocksToScript(blocks: EffectBlock[], indent = 0): string {
           lines.push(`${pad}  if_tails:`);
           lines.push(blocksToScript(b.onTails, indent + 2));
         }
+        break;
+      case 'play_sound':
+        lines.push(`${pad}play_sound("${b.soundId.replace(/"/g, '\\"')}")`);
         break;
       case 'log':
         lines.push(`${pad}log("${b.message.replace(/"/g, '\\"')}")`);
@@ -383,12 +411,12 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       continue;
     }
 
-    // Unified dmg(expr, scope) / deal(expr, scope) / heal(expr, scope) / shield(expr, scope)
-    m = trimmed.match(/^(dmg|deal|heal|shield)\(\s*(.+?)\s*,\s*([^,)]+)\s*\)$/i);
+    // Unified dmg(expr, scope) / deal(expr, scope) / heal(expr, scope) / heal_sp(expr, scope) / heal_mana(expr, scope) / shield(expr, scope)
+    m = trimmed.match(/^(dmg|deal|heal_sp|heal_mana|heal|shield)\(\s*(.+?)\s*,\s*([^,)]+)\s*\)$/i);
     if (m) {
       const fn = m[1].toLowerCase();
-      const blockType: 'damage' | 'heal' | 'shield' =
-        fn === 'heal' ? 'heal' : fn === 'shield' ? 'shield' : 'damage';
+      const blockType: 'damage' | 'heal' | 'heal_sp' | 'heal_mana' | 'shield' =
+        fn === 'heal_sp' ? 'heal_sp' : fn === 'heal_mana' ? 'heal_mana' : fn === 'heal' ? 'heal' : fn === 'shield' ? 'shield' : 'damage';
       const rawExpr = m[2].trim().replace(/^["']|["']$/g, '');
       const scope = parseScope(m[3]);
       if (!scope) {
@@ -412,6 +440,32 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
         }
         top.blocks.push({ id: nextBlockId(blockType.slice(0, 3)), type: blockType, min: 0, max: 0, formula: rawExpr, scope });
       }
+      continue;
+    }
+
+    // skip_turn(turns, scope) or skip_turn(turns, scope, "local"|"global", "VarName", cost)
+    m = trimmed.match(
+      /^skip_turn\(\s*(\d+)\s*,\s*([^,)]+)(?:\s*,\s*["'](local|global)["']\s*,\s*["']([A-Za-z0-9_]+)["']\s*,\s*(\d+))?\s*\)$/i
+    );
+    if (m) {
+      const scope = parseScope(m[2]);
+      if (!scope) {
+        errors.push(`Line ${lineNum}: Unknown target "${m[2]}".`);
+        continue;
+      }
+      top.blocks.push({
+        id: nextBlockId('skp'),
+        type: 'skip_turn',
+        turns: Math.max(1, Number(m[1])),
+        scope,
+        ...(m[4]
+          ? {
+              stackScope: m[3].toLowerCase() as 'local' | 'global',
+              stackVar: m[4],
+              stackCost: Math.max(1, Number(m[5])),
+            }
+          : {}),
+      });
       continue;
     }
 
@@ -590,6 +644,18 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       continue;
     }
 
+    // play_sound("id")
+    m = trimmed.match(/^play_sound\(\s*["'](.*?)["'](?:\s*,\s*([0-9.]+))?\s*\)$/i);
+    if (m) {
+      top.blocks.push({
+        id: nextBlockId('snd'),
+        type: 'play_sound',
+        soundId: m[1].replace(/\\"/g, '"'),
+        ...(m[2] ? { volume: Number(m[2]) } : {}),
+      });
+      continue;
+    }
+
     // log("...")
     m = trimmed.match(/^log\(\s*["'](.*)["']\s*\)$/i);
     if (m) {
@@ -637,7 +703,7 @@ export function summarizeOutcomeRange(blocks: EffectBlock[]): string {
           shieldMin += b.min * mult;
           shieldMax += b.max * mult;
         }
-      } else if (b.type === 'dict_mod' || b.type === 'var_mod' || b.type === 'var_damage' || b.type === 'item_mod') {
+      } else if (b.type === 'heal_sp' || b.type === 'heal_mana' || b.type === 'skip_turn' || b.type === 'dict_mod' || b.type === 'var_mod' || b.type === 'var_damage' || b.type === 'item_mod') {
         hasStacks = true;
       } else if (b.type === 'coin_flip') {
         hasConditional = true;

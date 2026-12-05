@@ -197,13 +197,23 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                   />
                 </div>
                 <div>
-                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Max SP / Mana</label>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Max Sanity (SP)</label>
                   <input
                     type="number"
                     min={0}
                     style={{ width: '100%' }}
                     value={activeChar.maxSp ?? 100}
                     onChange={(e) => updateChar({ ...activeChar, maxSp: Math.max(0, Number(e.target.value)) })}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Max Mana</label>
+                  <input
+                    type="number"
+                    min={0}
+                    style={{ width: '100%' }}
+                    value={activeChar.maxMana ?? 50}
+                    onChange={(e) => updateChar({ ...activeChar, maxMana: Math.max(0, Number(e.target.value)) })}
                   />
                 </div>
                 <div>
@@ -391,13 +401,23 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                   />
                 </div>
                 <div>
-                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Max SP / Mana</label>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Max Sanity (SP)</label>
                   <input
                     type="number"
                     min={0}
                     style={{ width: '100%' }}
                     value={activeEnemy.maxSp ?? 100}
                     onChange={(e) => updateEnemy({ ...activeEnemy, maxSp: Math.max(0, Number(e.target.value)) })}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Max Mana</label>
+                  <input
+                    type="number"
+                    min={0}
+                    style={{ width: '100%' }}
+                    value={activeEnemy.maxMana ?? 50}
+                    onChange={(e) => updateEnemy({ ...activeEnemy, maxMana: Math.max(0, Number(e.target.value)) })}
                   />
                 </div>
                 <div>
@@ -650,13 +670,15 @@ const SkillListEditor: React.FC<{
                 onChange={(e) => updateSkill(idx, { ...skill, target: e.target.value as Skill['target'] })}
               >
                 <option value="single_enemy">Single Enemy</option>
+                <option value="random_enemy">Random Enemy</option>
                 <option value="all_enemies">All Enemies</option>
                 <option value="self">Self</option>
                 <option value="single_ally">Single Ally</option>
+                <option value="random_ally">Random Ally</option>
                 <option value="all_allies">All Allies</option>
               </select>
               <select
-                value={skill.attackType ?? (skill.target === 'single_enemy' || skill.target === 'all_enemies' ? 'melee' : 'support')}
+                value={skill.attackType ?? (skill.target === 'single_enemy' || skill.target === 'random_enemy' || skill.target === 'all_enemies' ? 'melee' : 'support')}
                 onChange={(e) => updateSkill(idx, { ...skill, attackType: e.target.value as SkillAttackType })}
                 title="Battle animation type"
               >
@@ -670,9 +692,19 @@ const SkillListEditor: React.FC<{
                 <input
                   type="number"
                   min={0}
-                  style={{ width: 64 }}
+                  style={{ width: 60 }}
                   value={skill.spCost ?? 0}
                   onChange={(e) => updateSkill(idx, { ...skill, spCost: Math.max(0, Number(e.target.value)) })}
+                />
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.78rem', color: 'var(--muted)' }}>
+                Mana:
+                <input
+                  type="number"
+                  min={0}
+                  style={{ width: 60 }}
+                  value={skill.manaCost ?? 0}
+                  onChange={(e) => updateSkill(idx, { ...skill, manaCost: Math.max(0, Number(e.target.value)) })}
                 />
               </label>
               <input

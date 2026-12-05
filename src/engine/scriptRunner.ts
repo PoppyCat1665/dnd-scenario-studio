@@ -16,6 +16,7 @@ export interface ScriptExecutionResult {
   updatedInventory: AwardedItem[];
   goldDelta: number;
   logs: string[];
+  soundTriggers?: Array<{ soundId: string; volume?: number }>;
 }
 
 function getVarEntry(
@@ -69,7 +70,7 @@ function resolveTargets(
   }
 }
 
-function evaluateCondition(
+export function evaluateCondition(
   cond: ConditionExpr,
   actor: CombatantState,
   primaryTarget: CombatantState | undefined,
@@ -157,6 +158,7 @@ export function executeEffectBlocks(
   let inventory: AwardedItem[] = initialInventory.map((e) => ({ ...e }));
   let goldDelta = 0;
   const logs: string[] = [];
+  const soundTriggers: Array<{ soundId: string; volume?: number }> = [];
 
   const getActor = () => stateMap.get(actorInstanceId)!;
   const getTarget = () => (primaryTargetId ? stateMap.get(primaryTargetId) : undefined);
@@ -224,6 +226,60 @@ export function executeEffectBlocks(
                 block.formula ? `formula ${block.formula} = ${amount}` : `rolled ${amount}, range ${block.min}–${block.max}`
               }) -> ${t.currentHp}/${t.maxHp} HP`
             );
+          }
+          break;
+        }
+        case 'heal_sp': {
+          const targets = resolveTargets(block.scope, actor, target, allList);
+          for (const t of targets) {
+            const amount = block.formula
+              ? Math.max(0, evaluateFormula(block.formula, { actor, target: t, globalVars }).value)
+              : randomInt(block.min, block.max, rng);
+            const maxSp = t.maxSp ?? 100;
+            const before = t.currentSp ?? maxSp;
+            const after = Math.min(maxSp, before + amount);
+            t.currentSp = after;
+            logs.push(`${t.name} restores ${after - before} SP (Sanity) -> ${after}/${maxSp} SP`);
+          }
+          break;
+        }
+        case 'heal_mana': {
+          const targets = resolveTargets(block.scope, actor, target, allList);
+          for (const t of targets) {
+            const amount = block.formula
+              ? Math.max(0, evaluateFormula(block.formula, { actor, target: t, globalVars }).value)
+              : randomInt(block.min, block.max, rng);
+            const maxMana = t.maxMana ?? 50;
+            const before = t.currentMana ?? maxMana;
+            const after = Math.min(maxMana, before + amount);
+            t.currentMana = after;
+            logs.push(`${t.name} restores ${after - before} Mana -> ${after}/${maxMana} Mana`);
+          }
+          break;
+        }
+        case 'skip_turn': {
+          const cost = block.stackCost ?? 0;
+          if (block.stackVar && cost > 0) {
+            const source = (block.stackScope ?? 'local') === 'global' ? globalVars : (actor.localVars ??= {});
+            const entry = getVarEntry(source, block.stackVar);
+            const curVal = readVarField(entry, 'value');
+            if (curVal < cost) {
+              logs.push(
+                `${actor.name} needs ${cost} ${block.stackVar} stacks (has ${curVal}) — Skip Turn failed!`
+              );
+              break;
+            }
+            if (entry.mode === 'single') {
+              entry.value = Math.max(0, entry.value - cost);
+            } else {
+              entry.dict.value = Math.max(0, (entry.dict.value ?? 0) - cost);
+            }
+            logs.push(`${actor.name} spent ${cost} ${block.stackVar} stacks!`);
+          }
+          const targets = resolveTargets(block.scope, actor, target, allList);
+          for (const t of targets) {
+            t.skipTurns = (t.skipTurns ?? 0) + Math.max(1, block.turns);
+            logs.push(`⏭️ ${t.name} will skip ${block.turns} turn(s)!`);
           }
           break;
         }
@@ -383,6 +439,11 @@ export function executeEffectBlocks(
           }
           break;
         }
+        case 'play_sound': {
+          soundTriggers.push({ soundId: block.soundId, volume: block.volume });
+          logs.push(`🔊 Played sound: ${block.soundId}`);
+          break;
+        }
         case 'log': {
           logs.push(block.message);
           break;
@@ -424,5 +485,6 @@ export function executeEffectBlocks(
     updatedInventory: inventory,
     goldDelta,
     logs,
+    soundTriggers,
   };
 }

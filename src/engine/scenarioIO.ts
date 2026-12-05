@@ -41,6 +41,14 @@ export async function scenarioToZipBlob(scenario: Scenario): Promise<Blob> {
     root.file('map.json', JSON.stringify(scenario.map, null, 2));
   }
 
+  if (scenario.customTerrains && scenario.customTerrains.length > 0) {
+    root.file('customTerrains.json', JSON.stringify(scenario.customTerrains, null, 2));
+  }
+
+  if (scenario.mediaPool && scenario.mediaPool.length > 0) {
+    root.file('mediaPool.json', JSON.stringify(scenario.mediaPool, null, 2));
+  }
+
   if (scenario.variables && scenario.variables.length > 0) {
     root.file('variables.json', JSON.stringify(scenario.variables, null, 2));
   }
@@ -107,6 +115,8 @@ function parseScenarioEntries(entries: RawFileEntry[], fallbackName = 'Imported 
   let scenes: Scenario['scenes'] = undefined;
   let map: Scenario['map'] = undefined;
   let maps: Scenario['maps'] = undefined;
+  let customTerrains: Scenario['customTerrains'] = undefined;
+  let mediaPool: Scenario['mediaPool'] = undefined;
   let variables: Scenario['variables'] = undefined;
   let rules: Scenario['rules'] = undefined;
   let globalTurnStart: Scenario['globalTurnStart'] = undefined;
@@ -124,6 +134,8 @@ function parseScenarioEntries(entries: RawFileEntry[], fallbackName = 'Imported 
       parts[0] === 'scenes.json' ||
       parts[0] === 'map.json' ||
       parts[0] === 'maps.json' ||
+      parts[0] === 'customTerrains.json' ||
+      parts[0] === 'mediaPool.json' ||
       parts[0] === 'variables.json' ||
       parts[0] === 'rules.json' ||
       parts[0] === 'hooks.json' ||
@@ -144,6 +156,10 @@ function parseScenarioEntries(entries: RawFileEntry[], fallbackName = 'Imported 
       maps = JSON.parse(entry.text);
     } else if (joined === 'map.json') {
       map = JSON.parse(entry.text);
+    } else if (joined === 'customTerrains.json') {
+      customTerrains = JSON.parse(entry.text);
+    } else if (joined === 'mediaPool.json') {
+      mediaPool = JSON.parse(entry.text);
     } else if (joined === 'variables.json') {
       variables = JSON.parse(entry.text);
     } else if (joined === 'rules.json') {
@@ -172,6 +188,8 @@ function parseScenarioEntries(entries: RawFileEntry[], fallbackName = 'Imported 
     scenes,
     map,
     maps,
+    customTerrains,
+    mediaPool,
     variables,
     rules,
     globalTurnStart,
