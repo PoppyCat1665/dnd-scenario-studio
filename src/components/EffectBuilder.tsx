@@ -6,6 +6,7 @@ import {
   BookOpen,
   Code2,
   GitBranch,
+  GripVertical,
   Play,
   Plus,
   Trash2,
@@ -288,6 +289,9 @@ interface BlockListEditorProps {
 }
 
 const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, depth = 0 }) => {
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+
   const updateAt = (index: number, updated: EffectBlock) => {
     const next = [...blocks];
     next[index] = updated;
@@ -306,12 +310,64 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
     onChange(next);
   };
 
+  const reorder = (fromIdx: number, toIdx: number) => {
+    if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= blocks.length || toIdx >= blocks.length) return;
+    const next = [...blocks];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    onChange(next);
+  };
+
   return (
     <div style={{ marginLeft: depth > 0 ? 14 : 0 }}>
       {blocks.map((block, idx) => (
-        <div key={block.id} className={`block-item ${block.type}`}>
+        <div
+          key={block.id}
+          className={`block-item ${block.type}`}
+          draggable
+          onDragStart={(e) => {
+            e.stopPropagation();
+            setDragIdx(idx);
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', String(idx));
+          }}
+          onDragOver={(e) => {
+            if (dragIdx === null) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (dragOverIdx !== idx) setDragOverIdx(idx);
+          }}
+          onDrop={(e) => {
+            if (dragIdx === null) return;
+            e.preventDefault();
+            e.stopPropagation();
+            reorder(dragIdx, idx);
+            setDragIdx(null);
+            setDragOverIdx(null);
+          }}
+          onDragEnd={() => {
+            setDragIdx(null);
+            setDragOverIdx(null);
+          }}
+          style={{
+            opacity: dragIdx === idx ? 0.55 : 1,
+            outline: dragOverIdx === idx && dragIdx !== idx ? '2px dashed var(--gold)' : undefined,
+          }}
+        >
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, justifyContent: 'space-between' }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+              <span
+                title="Drag to reorder"
+                style={{
+                  cursor: 'grab',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  color: 'var(--muted)',
+                  padding: '2px 0',
+                }}
+              >
+                <GripVertical size={15} />
+              </span>
               <span className="badge badge-purple" style={{ textTransform: 'uppercase' }}>
                 {block.type}
               </span>

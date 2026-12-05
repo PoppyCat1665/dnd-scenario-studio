@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.9.1-dev1';
+export const APP_VERSION = 'v2.9.1-dev2';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.9.1-dev2',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'Skill Coin/Dice Animations Above Battle Bar & 6-Dot Drag Reordering',
+    highlights: [
+      'Added live **Coin Flip & Dice Roll animations** above the bottom battle action bar whenever a Hero or Enemy skill triggers `coin_flip`, `coin_toss`, or `dice_gte`, revealing the Heads/Tails or dice result before impact.',
+      'Added **6-dot drag handles (`GripVertical`)** with drag-and-drop reordering to `EffectBuilder` script blocks (including nested blocks), `EntityCreator` skill cards, and `MapEditor` enemy skill sequence steps.',
+      'Fixed dictionary key input losing focus after typing one character in `VariablesEditor` by using a stable row key and `onBlur` empty-key fallback.',
+    ],
+  },
   {
     version: 'v2.9.1-dev1',
     date: '2026-12-05',

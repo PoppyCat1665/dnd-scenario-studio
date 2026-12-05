@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BookmarkCheck, Compass, DoorOpen, Eraser, GitBranch, Lock, Map as MapIcon, MessageSquareWarning, Music, Package, Plus, Shield, ShoppingBag, Skull, Swords, Trash2 } from 'lucide-react';
+import { BookmarkCheck, Compass, DoorOpen, Eraser, GitBranch, GripVertical, Lock, Map as MapIcon, MessageSquareWarning, Music, Package, Plus, Shield, ShoppingBag, Skull, Swords, Trash2 } from 'lucide-react';
 import type {
   Character,
   Chest,
@@ -78,6 +78,8 @@ export const MapEditor: React.FC<MapEditorProps> = ({
   const [selectedShopId, setSelectedShopId] = useState<string | null>(null);
   const [selectedSpawnId, setSelectedSpawnId] = useState<string | null>(null);
   const [selectedSavepointId, setSelectedSavepointId] = useState<string | null>(null);
+  const [dragSeqStep, setDragSeqStep] = useState<{ slotIdx: number; stepIdx: number } | null>(null);
+  const [dragOverSeqStep, setDragOverSeqStep] = useState<{ slotIdx: number; stepIdx: number } | null>(null);
   const [scriptShopItemId, setScriptShopItemId] = useState<string | null>(null);
   const [portalGraphOpen, setPortalGraphOpen] = useState(false);
   const [tilePx, setTilePx] = useState<number>(36);
@@ -975,6 +977,39 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                           {seq.map((step, stepIdx) => (
                             <div
                               key={step.id}
+                              draggable
+                              onDragStart={(e) => {
+                                e.stopPropagation();
+                                setDragSeqStep({ slotIdx: idx, stepIdx });
+                                e.dataTransfer.effectAllowed = 'move';
+                                e.dataTransfer.setData('text/plain', String(stepIdx));
+                              }}
+                              onDragOver={(e) => {
+                                if (!dragSeqStep || dragSeqStep.slotIdx !== idx) return;
+                                e.preventDefault();
+                                e.stopPropagation();
+                                if (dragOverSeqStep?.slotIdx !== idx || dragOverSeqStep?.stepIdx !== stepIdx) {
+                                  setDragOverSeqStep({ slotIdx: idx, stepIdx });
+                                }
+                              }}
+                              onDrop={(e) => {
+                                if (!dragSeqStep || dragSeqStep.slotIdx !== idx) return;
+                                e.preventDefault();
+                                e.stopPropagation();
+                                const fromIdx = dragSeqStep.stepIdx;
+                                if (fromIdx !== stepIdx) {
+                                  const copy = [...seq];
+                                  const [moved] = copy.splice(fromIdx, 1);
+                                  copy.splice(stepIdx, 0, moved);
+                                  updateSlotSeq(copy);
+                                }
+                                setDragSeqStep(null);
+                                setDragOverSeqStep(null);
+                              }}
+                              onDragEnd={() => {
+                                setDragSeqStep(null);
+                                setDragOverSeqStep(null);
+                              }}
                               style={{
                                 display: 'flex',
                                 flexWrap: 'wrap',
@@ -984,8 +1019,21 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                                 borderRadius: 6,
                                 background: 'var(--surface)',
                                 border: '1px solid var(--border)',
+                                opacity: dragSeqStep?.slotIdx === idx && dragSeqStep.stepIdx === stepIdx ? 0.55 : 1,
+                                outline:
+                                  dragOverSeqStep?.slotIdx === idx &&
+                                  dragOverSeqStep.stepIdx === stepIdx &&
+                                  dragSeqStep?.stepIdx !== stepIdx
+                                    ? '2px dashed var(--gold)'
+                                    : undefined,
                               }}
                             >
+                              <span
+                                title="Drag to reorder step"
+                                style={{ cursor: 'grab', display: 'inline-flex', alignItems: 'center', color: 'var(--muted)' }}
+                              >
+                                <GripVertical size={14} />
+                              </span>
                               <span style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--gold)', minWidth: 24 }}>
                                 #{stepIdx + 1}
                               </span>

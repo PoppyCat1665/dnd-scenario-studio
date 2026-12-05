@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Package, Plus, Skull, Swords, Trash2, User } from 'lucide-react';
+import { GripVertical, Package, Plus, Skull, Swords, Trash2, User } from 'lucide-react';
 import type { Character, Enemy, ItemRarity, ItemType, LootItem, Skill, SkillAttackType } from '../types/scenario';
 import { EffectBuilder } from './EffectBuilder';
 import { nextBlockId } from '../engine/scriptCodec';
@@ -638,9 +638,20 @@ const SkillListEditor: React.FC<{
   itemNames?: string[];
   onChange: (skills: Skill[]) => void;
 }> = ({ title, skills, advancedMode = true, varNames = [], itemNames = [], onChange }) => {
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+
   const updateSkill = (idx: number, updated: Skill) => {
     const next = [...skills];
     next[idx] = updated;
+    onChange(next);
+  };
+
+  const reorderSkills = (fromIdx: number, toIdx: number) => {
+    if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= skills.length || toIdx >= skills.length) return;
+    const next = [...skills];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
     onChange(next);
   };
 
@@ -656,9 +667,48 @@ const SkillListEditor: React.FC<{
       </div>
 
       {skills.map((skill, idx) => (
-        <div key={skill.id} className="card" style={{ background: 'var(--surface-2)' }}>
+        <div
+          key={skill.id}
+          className="card"
+          draggable
+          onDragStart={(e) => {
+            e.stopPropagation();
+            setDragIdx(idx);
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', String(idx));
+          }}
+          onDragOver={(e) => {
+            if (dragIdx === null) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (dragOverIdx !== idx) setDragOverIdx(idx);
+          }}
+          onDrop={(e) => {
+            if (dragIdx === null) return;
+            e.preventDefault();
+            e.stopPropagation();
+            reorderSkills(dragIdx, idx);
+            setDragIdx(null);
+            setDragOverIdx(null);
+          }}
+          onDragEnd={() => {
+            setDragIdx(null);
+            setDragOverIdx(null);
+          }}
+          style={{
+            background: 'var(--surface-2)',
+            opacity: dragIdx === idx ? 0.55 : 1,
+            outline: dragOverIdx === idx && dragIdx !== idx ? '2px dashed var(--gold)' : undefined,
+          }}
+        >
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, flex: 1 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, flex: 1, alignItems: 'center' }}>
+              <span
+                title="Drag to reorder skill"
+                style={{ cursor: 'grab', display: 'inline-flex', alignItems: 'center', color: 'var(--muted)' }}
+              >
+                <GripVertical size={16} />
+              </span>
               <input
                 style={{ minWidth: 160, fontWeight: 600 }}
                 value={skill.name}

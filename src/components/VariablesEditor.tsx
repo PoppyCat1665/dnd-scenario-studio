@@ -336,7 +336,7 @@ export const VariablesEditor: React.FC<VariablesEditorProps> = ({
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginTop: 8 }}>
                   {dictEntries.map(([k, val], kIdx) => (
                     <div
-                      key={`${k}-${kIdx}`}
+                      key={kIdx}
                       style={{
                         display: 'inline-flex',
                         alignItems: 'center',
@@ -354,9 +354,18 @@ export const VariablesEditor: React.FC<VariablesEditorProps> = ({
                           const newKey = e.target.value.replace(/[^A-Za-z0-9_]/g, '');
                           const nextDict: Record<string, number> = {};
                           dictEntries.forEach(([ek, ev], ei) => {
-                            nextDict[ei === kIdx ? (newKey || `key${ei}`) : ek] = ev;
+                            nextDict[ei === kIdx ? newKey : ek] = ev;
                           });
                           updateVar(idx, { ...v, initialDict: nextDict });
+                        }}
+                        onBlur={() => {
+                          if (!k.trim()) {
+                            const nextDict: Record<string, number> = {};
+                            dictEntries.forEach(([ek, ev], ei) => {
+                              nextDict[ei === kIdx ? `key${ei}` : ek] = ev;
+                            });
+                            updateVar(idx, { ...v, initialDict: nextDict });
+                          }
                         }}
                         placeholder="key"
                       />

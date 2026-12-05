@@ -36,7 +36,7 @@ import type {
   VariableState,
   VoyageScriptSave,
 } from '../types/scenario';
-import { evaluateCondition, executeEffectBlocks } from '../engine/scriptRunner';
+import { evaluateCondition, executeEffectBlocks, type LuckEvent } from '../engine/scriptRunner';
 import { summarizeOutcomeRange } from '../engine/scriptCodec';
 import { randomInt, rollDice, tossCoin } from '../engine/dice';
 import { evaluateFormula } from '../engine/formula';
@@ -236,6 +236,12 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     step: 'start' | 'moving_skill' | 'clicking_skill' | 'moving_target' | 'clicking_target';
     cursorX: number;
     cursorY: number;
+  } | null>(null);
+  const [luckAnim, setLuckAnim] = useState<{
+    actorName: string;
+    skillName: string;
+    events: LuckEvent[];
+    phase: 'rolling' | 'settled';
   } | null>(null);
   const [floatingPopups, setFloatingPopups] = useState<
     Array<{ id: string; targetId: string; text: string; color: string }>
@@ -829,7 +835,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     }
   };
 
-  const isBusyAnimating = Boolean(battleAnim);
+  const isBusyAnimating = Boolean(battleAnim) || Boolean(luckAnim);
 
   // Auto-AI for Enemy Turns (Skill Sequence + Smart AI + Two-Step Cursor Animation)
   useEffect(() => {
@@ -1031,36 +1037,46 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       setEnemyAiPreview(null);
       const spCost = chosenSkill.spCost ?? 0;
       const manaCost = chosenSkill.manaCost ?? 0;
-      playSkillAnimation(activeActor.instanceId, target.instanceId, atkType, () => {
-        const withSpent = combatants.map((c) =>
-          c.instanceId === activeActor.instanceId
-            ? {
-                ...c,
-                currentSp: Math.max(0, (c.currentSp ?? 100) - spCost),
-                currentMana: Math.max(0, (c.currentMana ?? 50) - manaCost),
-                ...(nextSeqIndex !== undefined ? { skillSeqIndex: nextSeqIndex } : {}),
-              }
-            : c
-        );
-        const res = executeEffectBlocks(
-          chosenSkill.blocks,
-          activeActor.instanceId,
-          target.instanceId,
-          withSpent,
-          Math.random,
-          globalVars,
-          inventory
-        );
-        spawnPopupsFromDiff(combatants, res.updatedCombatants);
-        const summary = res.logs[0] ?? 'Executed.';
-        setBanner(`${activeActor.name} used "${chosenSkill.name}" → ${summary}`);
-        onLog({
-          category: 'auto_skill',
-          title: `[Enemy] ${activeActor.name} used "${chosenSkill.name}" (${target.name})`,
-          details: res.logs.length > 0 ? res.logs : ['Executed.'],
+      const withSpent = combatants.map((c) =>
+        c.instanceId === activeActor.instanceId
+          ? {
+              ...c,
+              currentSp: Math.max(0, (c.currentSp ?? 100) - spCost),
+              currentMana: Math.max(0, (c.currentMana ?? 50) - manaCost),
+              ...(nextSeqIndex !== undefined ? { skillSeqIndex: nextSeqIndex } : {}),
+            }
+          : c
+      );
+      const res = executeEffectBlocks(
+        chosenSkill.blocks,
+        activeActor.instanceId,
+        target.instanceId,
+        withSpent,
+        Math.random,
+        globalVars,
+        inventory
+      );
+
+      const finishEnemySkill = () => {
+        playSkillAnimation(activeActor.instanceId, target.instanceId, atkType, () => {
+          playScriptSounds(res.soundTriggers);
+          spawnPopupsFromDiff(combatants, res.updatedCombatants);
+          const summary = res.logs[0] ?? 'Executed.';
+          setBanner(`${activeActor.name} used "${chosenSkill.name}" → ${summary}`);
+          onLog({
+            category: 'auto_skill',
+            title: `[Enemy] ${activeActor.name} used "${chosenSkill.name}" (${target.name})`,
+            details: res.logs.length > 0 ? res.logs : ['Executed.'],
+          });
+          runLifecycleAndAdvance(activeActor, res.updatedCombatants, res.updatedGlobalVars);
         });
-        runLifecycleAndAdvance(activeActor, res.updatedCombatants, res.updatedGlobalVars);
-      });
+      };
+
+      if (res.luckEvents && res.luckEvents.length > 0) {
+        playLuckAnimation(activeActor.name, chosenSkill.name, res.luckEvents, finishEnemySkill);
+      } else {
+        finishEnemySkill();
+      }
     }, 1450);
 
     return () => {
@@ -1073,8 +1089,28 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inCombat, turnIndex, activeActor?.instanceId, isBusyAnimating]);
 
+  const playLuckAnimation = (
+    actorName: string,
+    skillName: string,
+    events: LuckEvent[],
+    onDone: () => void
+  ) => {
+    const hasCoin = events.some((e) => e.kind === 'coin');
+    const hasDice = events.some((e) => e.kind === 'dice');
+    if (hasCoin) audioEngine.playSound('sfx_coin', scenario.mediaPool ?? []);
+    if (hasDice) audioEngine.playSound('sfx_dice', scenario.mediaPool ?? []);
+    setLuckAnim({ actorName, skillName, events, phase: 'rolling' });
+    setTimeout(() => {
+      setLuckAnim((prev) => (prev ? { ...prev, phase: 'settled' } : null));
+      setTimeout(() => {
+        setLuckAnim(null);
+        onDone();
+      }, 500);
+    }, 520);
+  };
+
   const executeHeroSkillOnTarget = (skill: Skill, explicitTargetId?: string) => {
-    if (!activeActor || activeActor.kind !== 'character' || battleAnim) return;
+    if (!activeActor || activeActor.kind !== 'character' || battleAnim || luckAnim) return;
     const cost = skill.spCost ?? 0;
     const mCost = skill.manaCost ?? 0;
     const curSp = activeActor.currentSp ?? 100;
@@ -1106,42 +1142,51 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         ? 'melee'
         : 'support');
 
-    playSkillAnimation(activeActor.instanceId, target?.instanceId, atkType, () => {
-      audioEngine.playSound(atkType === 'magic' || atkType === 'support' ? 'sfx_magic' : 'sfx_hit', scenario.mediaPool ?? []);
-      const withSpSpent = combatants.map((c) =>
-        c.instanceId === activeActor.instanceId
-          ? {
-              ...c,
-              currentSp: Math.max(0, (c.currentSp ?? 100) - cost),
-              currentMana: Math.max(0, (c.currentMana ?? 50) - mCost),
-            }
-          : c
-      );
-      const res = executeEffectBlocks(
-        skill.blocks,
-        activeActor.instanceId,
-        target?.instanceId,
-        withSpSpent,
-        Math.random,
-        globalVars,
-        inventory
-      );
-      playScriptSounds(res.soundTriggers);
-      spawnPopupsFromDiff(combatants, res.updatedCombatants);
-      if (res.goldDelta !== 0) onAwardLoot(res.goldDelta, []);
-      const summary = res.logs[0] ?? 'Executed.';
-      setBanner(`${activeActor.name} used "${skill.name}" → ${summary}`);
-      onLog({
-        category: 'auto_skill',
-        title: `${activeActor.name} used "${skill.name}"`,
-        details: res.logs.length > 0 ? res.logs : ['Executed.'],
+    const withSpSpent = combatants.map((c) =>
+      c.instanceId === activeActor.instanceId
+        ? {
+            ...c,
+            currentSp: Math.max(0, (c.currentSp ?? 100) - cost),
+            currentMana: Math.max(0, (c.currentMana ?? 50) - mCost),
+          }
+        : c
+    );
+    const res = executeEffectBlocks(
+      skill.blocks,
+      activeActor.instanceId,
+      target?.instanceId,
+      withSpSpent,
+      Math.random,
+      globalVars,
+      inventory
+    );
+
+    const finishHeroSkill = () => {
+      playSkillAnimation(activeActor.instanceId, target?.instanceId, atkType, () => {
+        audioEngine.playSound(atkType === 'magic' || atkType === 'support' ? 'sfx_magic' : 'sfx_hit', scenario.mediaPool ?? []);
+        playScriptSounds(res.soundTriggers);
+        spawnPopupsFromDiff(combatants, res.updatedCombatants);
+        if (res.goldDelta !== 0) onAwardLoot(res.goldDelta, []);
+        const summary = res.logs[0] ?? 'Executed.';
+        setBanner(`${activeActor.name} used "${skill.name}" → ${summary}`);
+        onLog({
+          category: 'auto_skill',
+          title: `${activeActor.name} used "${skill.name}"`,
+          details: res.logs.length > 0 ? res.logs : ['Executed.'],
+        });
+        runLifecycleAndAdvance(activeActor, res.updatedCombatants, res.updatedGlobalVars);
       });
-      runLifecycleAndAdvance(activeActor, res.updatedCombatants, res.updatedGlobalVars);
-    });
+    };
+
+    if (res.luckEvents && res.luckEvents.length > 0) {
+      playLuckAnimation(activeActor.name, skill.name, res.luckEvents, finishHeroSkill);
+    } else {
+      finishHeroSkill();
+    }
   };
 
   const handleHeroSkill = (skill: Skill) => {
-    if (!activeActor || activeActor.kind !== 'character' || battleAnim) return;
+    if (!activeActor || activeActor.kind !== 'character' || battleAnim || luckAnim) return;
     const cost = skill.spCost ?? 0;
     const mCost = skill.manaCost ?? 0;
     const curSp = activeActor.currentSp ?? 100;
@@ -3338,6 +3383,102 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                   hoveredCombatant.buffs.length === 0 && (
                     <div style={{ fontSize: '0.72rem', color: 'var(--muted)' }}>No active status effects.</div>
                   )}
+              </div>
+            )}
+            {luckAnim && (
+              <div
+                style={{
+                  position: 'absolute',
+                  bottom: 14,
+                  left: '50%',
+                  transform: 'translateX(-50%)',
+                  zIndex: 35,
+                  pointerEvents: 'none',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '10px 18px',
+                  borderRadius: 14,
+                  background: 'rgba(15, 23, 42, 0.92)',
+                  border: '1px solid rgba(250, 204, 21, 0.5)',
+                  boxShadow: '0 10px 28px rgba(0,0,0,0.75)',
+                }}
+              >
+                <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#e2e8f0' }}>
+                  {luckAnim.actorName} — <span style={{ color: 'var(--gold)' }}>{luckAnim.skillName}</span>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 12 }}>
+                  {luckAnim.events.map((ev, idx) =>
+                    ev.kind === 'coin' ? (
+                      <div key={idx} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+                        <div
+                          className={luckAnim.phase === 'rolling' ? 'anim-coin-spin' : ''}
+                          style={{
+                            width: 48,
+                            height: 48,
+                            borderRadius: '50%',
+                            background:
+                              luckAnim.phase === 'rolling'
+                                ? 'radial-gradient(circle, #fde047, #ca8a04)'
+                                : ev.result === 'Heads'
+                                ? 'radial-gradient(circle, #fde047, #eab308)'
+                                : 'radial-gradient(circle, #cbd5e1, #475569)',
+                            border: '3px solid #fef08a',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontWeight: 900,
+                            fontSize: '0.78rem',
+                            color: luckAnim.phase === 'rolling' || ev.result === 'Heads' ? '#422006' : '#f8fafc',
+                            boxShadow:
+                              luckAnim.phase === 'settled' && ev.result === 'Heads'
+                                ? '0 0 18px rgba(250, 204, 21, 0.85)'
+                                : '0 4px 12px rgba(0,0,0,0.5)',
+                          }}
+                        >
+                          {luckAnim.phase === 'rolling' ? '?' : ev.result === 'Heads' ? 'HEADS' : 'TAILS'}
+                        </div>
+                        <span style={{ fontSize: '0.68rem', color: '#94a3b8' }}>{ev.label}</span>
+                      </div>
+                    ) : (
+                      <div key={idx} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+                        <div
+                          className={luckAnim.phase === 'rolling' ? 'anim-dice-tumble' : ''}
+                          style={{
+                            width: 48,
+                            height: 48,
+                            borderRadius: 10,
+                            background:
+                              luckAnim.phase === 'rolling'
+                                ? 'linear-gradient(135deg, #6366f1, #4338ca)'
+                                : ev.pass
+                                ? 'linear-gradient(135deg, #10b981, #047857)'
+                                : 'linear-gradient(135deg, #ef4444, #991b1b)',
+                            border: '2px solid #e0e7ff',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontWeight: 900,
+                            fontSize: '1.05rem',
+                            color: '#fff',
+                            boxShadow:
+                              luckAnim.phase === 'settled'
+                                ? ev.pass
+                                  ? '0 0 18px rgba(16, 185, 129, 0.85)'
+                                  : '0 0 18px rgba(239, 68, 68, 0.8)'
+                                : '0 4px 12px rgba(0,0,0,0.5)',
+                          }}
+                        >
+                          {luckAnim.phase === 'rolling' ? `d${ev.sides}` : ev.roll}
+                        </div>
+                        <span style={{ fontSize: '0.68rem', color: '#94a3b8' }}>
+                          {ev.label} {luckAnim.phase === 'settled' ? (ev.pass ? '✓' : '✗') : ''}
+                        </span>
+                      </div>
+                    )
+                  )}
+                </div>
               </div>
             )}
           </div>

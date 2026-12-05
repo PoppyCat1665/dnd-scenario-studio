@@ -10,6 +10,10 @@ import type {
 import { randomInt, rollDice, tossCoin } from './dice';
 import { evaluateFormula } from './formula';
 
+export type LuckEvent =
+  | { kind: 'coin'; result: 'Heads' | 'Tails'; chancePct: number; label: string }
+  | { kind: 'dice'; sides: number; roll: number; threshold?: number; pass?: boolean; label: string };
+
 export interface ScriptExecutionResult {
   updatedCombatants: CombatantState[];
   updatedGlobalVars: Record<string, VariableState>;
@@ -17,6 +21,7 @@ export interface ScriptExecutionResult {
   goldDelta: number;
   logs: string[];
   soundTriggers?: Array<{ soundId: string; volume?: number }>;
+  luckEvents?: LuckEvent[];
 }
 
 function getVarEntry(
@@ -77,7 +82,8 @@ export function evaluateCondition(
   globalVars: Record<string, VariableState>,
   inventory: AwardedItem[],
   logs: string[],
-  rng: () => number
+  rng: () => number,
+  luckEvents?: LuckEvent[]
 ): boolean {
   switch (cond.kind) {
     case 'hp_below_pct': {
@@ -98,12 +104,21 @@ export function evaluateCondition(
       const flip = tossCoin(rng);
       const pass = flip === cond.expected;
       logs.push(`Fate Coin Toss: ${flip} (needed ${cond.expected}) -> ${pass ? 'TRUE' : 'FALSE'}`);
+      luckEvents?.push({ kind: 'coin', result: flip, chancePct: 50, label: `Fate Coin (${cond.expected})` });
       return pass;
     }
     case 'dice_gte': {
       const roll = rollDice(cond.sides, 1, 0, 'normal', cond.threshold, rng);
       const pass = roll.total >= cond.threshold;
       logs.push(`Luck Roll d${cond.sides}: ${roll.total} >= ${cond.threshold} -> ${pass ? 'TRUE' : 'FALSE'}`);
+      luckEvents?.push({
+        kind: 'dice',
+        sides: cond.sides,
+        roll: roll.total,
+        threshold: cond.threshold,
+        pass,
+        label: `d${cond.sides} ≥ ${cond.threshold}`,
+      });
       return pass;
     }
     case 'var_cmp': {
@@ -159,6 +174,7 @@ export function executeEffectBlocks(
   let goldDelta = 0;
   const logs: string[] = [];
   const soundTriggers: Array<{ soundId: string; volume?: number }> = [];
+  const luckEvents: LuckEvent[] = [];
 
   const getActor = () => stateMap.get(actorInstanceId)!;
   const getTarget = () => (primaryTargetId ? stateMap.get(primaryTargetId) : undefined);
@@ -400,6 +416,12 @@ export function executeEffectBlocks(
           for (let c = 0; c < block.coins; c++) {
             const res = tossCoin(rng, pct);
             logs.push(`Coin #${c + 1} (${pct}% Heads): ${res}`);
+            luckEvents.push({
+              kind: 'coin',
+              result: res,
+              chancePct: Math.round(pct),
+              label: block.coins > 1 ? `Coin #${c + 1} (${Math.round(pct)}%)` : `${Math.round(pct)}% Heads`,
+            });
             runBlocks(res === 'Heads' ? block.onHeads : block.onTails);
           }
           break;
@@ -455,13 +477,13 @@ export function executeEffectBlocks(
           break;
         }
         case 'if': {
-          const pass = evaluateCondition(block.condition, actor, target, globalVars, inventory, logs, rng);
+          const pass = evaluateCondition(block.condition, actor, target, globalVars, inventory, logs, rng, luckEvents);
           if (pass) {
             runBlocks(block.thenBlocks);
           } else {
             let matchedElif = false;
             for (const el of block.elifBranches ?? []) {
-              if (evaluateCondition(el.condition, actor, target, globalVars, inventory, logs, rng)) {
+              if (evaluateCondition(el.condition, actor, target, globalVars, inventory, logs, rng, luckEvents)) {
                 runBlocks(el.blocks);
                 matchedElif = true;
                 break;
@@ -486,5 +508,6 @@ export function executeEffectBlocks(
     goldDelta,
     logs,
     soundTriggers,
+    luckEvents,
   };
 }
