@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.8.0-dev18';
+export const APP_VERSION = 'v2.8.0-dev19';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.8.0-dev19',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'Coin Flip Block Picker & Dice Formulas (dmg(d20 * 10, target))',
+    highlights: [
+      'ON HEADS and ON TAILS inside Coin Flip blocks now let you add any effect type (Heal, Shield, Buff, Skip Turn, Var Mod, Item, Gold, Cure, Revive, Play Sound, If, Repeat, Log, etc.).',
+      'Action formulas (dmg, heal, shield, heal_sp, heal_mana, coin flip %) now support live dice rolls like dmg(d20 * 10, target) and heal(2d6 + 4, self), logging the rolled dice results.',
+    ],
+  },
   {
     version: 'v2.8.0-dev18',
     date: '2026-12-05',

@@ -69,6 +69,13 @@ describe('formula & live validation', () => {
     expect(parsedAll.errors).toEqual([]);
     const runAll = executeEffectBlocks(parsedAll.blocks, 'a1', 'e1', [actor, target]);
     expect(runAll.updatedCombatants.find((c) => c.instanceId === 'e1')!.currentHp).toBe(34); // 40 - (2 * 3)
+
+    const parsedDice = scriptToBlocks('dmg(d20 * 10, target)');
+    expect(parsedDice.errors).toEqual([]);
+    const runDice = executeEffectBlocks(parsedDice.blocks, 'a1', 'e1', [actor, target], () => 0.45);
+    // rng=0.45 -> d20 rolls floor(0.45*20)+1 = 10 -> 10*10 = 100 dmg -> e1 HP 0
+    expect(runDice.updatedCombatants.find((c) => c.instanceId === 'e1')!.currentHp).toBe(0);
+    expect(runDice.logs.some((l) => l.includes('d20=10'))).toBe(true);
   });
 
   it('supports if / elif / else, has_item, give/take item, and weighted coin_flip', () => {

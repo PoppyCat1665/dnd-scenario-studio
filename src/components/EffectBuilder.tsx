@@ -337,6 +337,45 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
     onChange(next);
   };
 
+  const NestedBlockAdder: React.FC<{ label: string; defaultType: EffectBlock['type']; onAdd: (b: EffectBlock) => void }> = ({
+    label,
+    defaultType,
+    onAdd,
+  }) => {
+    const [picked, setPicked] = useState<EffectBlock['type']>(defaultType);
+    return (
+      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginLeft: 10, marginBottom: 6 }}>
+        <select
+          value={picked}
+          onChange={(e) => setPicked(e.target.value as EffectBlock['type'])}
+          style={{ fontSize: '0.74rem', padding: '3px 6px' }}
+        >
+          <option value="damage">Damage</option>
+          <option value="heal">Heal HP</option>
+          <option value="heal_sp">Heal SP</option>
+          <option value="heal_mana">Heal Mana</option>
+          <option value="shield">Shield</option>
+          <option value="buff">Buff (AC/ATK)</option>
+          <option value="skip_turn">Skip Turn</option>
+          <option value="var_mod">Set/Add Var</option>
+          <option value="var_damage">Var Damage</option>
+          <option value="item_mod">Give/Take Item</option>
+          <option value="gold_mod">Give/Take Gold</option>
+          <option value="cure">Cure Status</option>
+          <option value="revive">Revive</option>
+          <option value="coin_flip">Coin Flip</option>
+          <option value="if">If / Else</option>
+          <option value="repeat">Repeat</option>
+          <option value="play_sound">Play Sound</option>
+          <option value="log">Log</option>
+        </select>
+        <button type="button" className="btn btn-sm" onClick={() => onAdd(makeDefaultBlock(picked))}>
+          <Plus size={12} /> {label}
+        </button>
+      </div>
+    );
+  };
+
   return (
     <div style={{ marginLeft: depth > 0 ? 10 : 0 }}>
       {blocks.map((block, idx) => (
@@ -817,14 +856,11 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                 depth={depth + 1}
                 targetVars={targetVars}
               />
-              <button
-                type="button"
-                className="btn btn-sm"
-                style={{ marginLeft: 10, marginBottom: 6 }}
-                onClick={() => updateAt(idx, { ...block, onHeads: [...block.onHeads, makeDefaultBlock('damage')] })}
-              >
-                <Plus size={12} /> Add Heads Effect
-              </button>
+              <NestedBlockAdder
+                label="Add Heads Effect"
+                defaultType="damage"
+                onAdd={(b) => updateAt(idx, { ...block, onHeads: [...block.onHeads, b] })}
+              />
               <div style={{ fontSize: '0.76rem', color: '#fdba74', marginBottom: 4 }}>ON TAILS:</div>
               <BlockListEditor
                 blocks={block.onTails}
@@ -832,14 +868,11 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                 depth={depth + 1}
                 targetVars={targetVars}
               />
-              <button
-                type="button"
-                className="btn btn-sm"
-                style={{ marginLeft: 10 }}
-                onClick={() => updateAt(idx, { ...block, onTails: [...block.onTails, makeDefaultBlock('log')] })}
-              >
-                <Plus size={12} /> Add Tails Effect
-              </button>
+              <NestedBlockAdder
+                label="Add Tails Effect"
+                defaultType="log"
+                onAdd={(b) => updateAt(idx, { ...block, onTails: [...block.onTails, b] })}
+              />
             </div>
           )}
 
@@ -1227,6 +1260,8 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
           return [
             { label: '5..8', insert: '5..8', detail: 'Random range (min..max)' },
             { label: '10', insert: '10', detail: 'Fixed amount' },
+            { label: 'd20 * 10', insert: 'd20 * 10', detail: 'Dice roll formula (e.g. d20 * 10, 2d6 + 4)' },
+            { label: '2d6 + 4', insert: '2d6 + 4', detail: 'Multi-dice roll + bonus' },
             { label: '10 * Burn["dmg"]', insert: '10 * Burn["dmg"]', detail: 'Formula expression' },
             ...varExprs,
           ];

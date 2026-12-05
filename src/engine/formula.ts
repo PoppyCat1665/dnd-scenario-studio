@@ -237,7 +237,7 @@ export function validateFormula(expr: string): string | null {
     skills: [],
     localVars: {},
   };
-  return evaluateFormula(expr, { actor: dummy, target: dummy, globalVars: {} }).error;
+  return evaluateDiceFormula(expr, { actor: dummy, target: dummy, globalVars: {} }).error;
 }
 
 export interface DiceRollTermResult {
@@ -255,8 +255,8 @@ export function evaluateDiceFormula(
   if (!trimmed) return { value: 0, rolls: [], error: 'Formula cannot be empty.' };
 
   const rolls: DiceRollTermResult[] = [];
-  const substituted = trimmed.replace(/\b(\d{1,2})d(\d{1,3})\b/gi, (match, countStr, sidesStr) => {
-    const count = Math.max(1, Math.min(20, parseInt(countStr, 10)));
+  const substituted = trimmed.replace(/\b(\d{1,2})?d(\d{1,3})\b/gi, (match, countStr, sidesStr) => {
+    const count = countStr ? Math.max(1, Math.min(20, parseInt(countStr, 10))) : 1;
     const sides = Math.max(2, parseInt(sidesStr, 10));
     const rolled = rollDice(sides, count, 0, 'normal', undefined, rng);
     rolls.push({

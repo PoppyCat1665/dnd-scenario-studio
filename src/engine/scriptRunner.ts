@@ -8,7 +8,7 @@ import type {
   VariableState,
 } from '../types/scenario';
 import { randomInt, rollDice, tossCoin } from './dice';
-import { evaluateFormula } from './formula';
+import { evaluateDiceFormula } from './formula';
 
 export interface ScriptExecutionResult {
   updatedCombatants: CombatantState[];
@@ -270,8 +270,9 @@ export function executeEffectBlocks(
           const bonusAtk = (actor.atkBonus ?? 0) + atkBuffSum;
           for (const t of targets) {
             if (block.formula) {
-              const res = evaluateFormula(block.formula, { actor, target: t, globalVars });
-              applyDamage(t, res.value + bonusAtk, `formula ${block.formula}${bonusAtk ? ` + ${bonusAtk} atk` : ''}`);
+              const res = evaluateDiceFormula(block.formula, { actor, target: t, globalVars }, rng);
+              const rollInfo = res.rolls.length > 0 ? ` [${res.rolls.map((r) => `${r.notation}=${r.total}`).join(', ')}]` : '';
+              applyDamage(t, res.value + bonusAtk, `formula ${block.formula}${rollInfo}${bonusAtk ? ` + ${bonusAtk} atk` : ''}`);
             } else {
               const raw = randomInt(block.min, block.max, rng);
               applyDamage(t, raw + bonusAtk, `range ${block.min}–${block.max}${bonusAtk ? ` + ${bonusAtk} atk` : ''}`);
@@ -294,14 +295,14 @@ export function executeEffectBlocks(
         case 'heal': {
           const targets = resolveTargets(block.scope, actor, target, allList, rng, savedTargets);
           for (const t of targets) {
-            const amount = block.formula
-              ? Math.max(0, evaluateFormula(block.formula, { actor, target: t, globalVars }).value)
-              : randomInt(block.min, block.max, rng);
+            const fRes = block.formula ? evaluateDiceFormula(block.formula, { actor, target: t, globalVars }, rng) : null;
+            const amount = fRes ? Math.max(0, fRes.value) : randomInt(block.min, block.max, rng);
             const before = t.currentHp;
             t.currentHp = Math.min(t.maxHp, t.currentHp + amount);
+            const rollInfo = fRes && fRes.rolls.length > 0 ? ` [${fRes.rolls.map((r) => `${r.notation}=${r.total}`).join(', ')}]` : '';
             logs.push(
               `${t.name} heals ${t.currentHp - before} HP (${
-                block.formula ? `formula ${block.formula} = ${amount}` : `rolled ${amount}, range ${block.min}–${block.max}`
+                block.formula ? `formula ${block.formula}${rollInfo} = ${amount}` : `rolled ${amount}, range ${block.min}–${block.max}`
               }) -> ${t.currentHp}/${t.maxHp} HP`
             );
           }
@@ -311,7 +312,7 @@ export function executeEffectBlocks(
           const targets = resolveTargets(block.scope, actor, target, allList, rng, savedTargets);
           for (const t of targets) {
             const amount = block.formula
-              ? Math.max(0, evaluateFormula(block.formula, { actor, target: t, globalVars }).value)
+              ? Math.max(0, evaluateDiceFormula(block.formula, { actor, target: t, globalVars }, rng).value)
               : randomInt(block.min, block.max, rng);
             const maxSp = t.maxSp ?? 100;
             const before = t.currentSp ?? maxSp;
@@ -325,7 +326,7 @@ export function executeEffectBlocks(
           const targets = resolveTargets(block.scope, actor, target, allList, rng, savedTargets);
           for (const t of targets) {
             const amount = block.formula
-              ? Math.max(0, evaluateFormula(block.formula, { actor, target: t, globalVars }).value)
+              ? Math.max(0, evaluateDiceFormula(block.formula, { actor, target: t, globalVars }, rng).value)
               : randomInt(block.min, block.max, rng);
             const maxMana = t.maxMana ?? 50;
             const before = t.currentMana ?? maxMana;
@@ -364,9 +365,8 @@ export function executeEffectBlocks(
         case 'shield': {
           const targets = resolveTargets(block.scope, actor, target, allList, rng, savedTargets);
           for (const t of targets) {
-            const amount = block.formula
-              ? Math.max(0, evaluateFormula(block.formula, { actor, target: t, globalVars }).value)
-              : randomInt(block.min, block.max, rng);
+            const fRes = block.formula ? evaluateDiceFormula(block.formula, { actor, target: t, globalVars }, rng) : null;
+            const amount = fRes ? Math.max(0, fRes.value) : randomInt(block.min, block.max, rng);
             t.shield += amount;
             logs.push(
               `${t.name} gains +${amount} shield (${
@@ -473,7 +473,7 @@ export function executeEffectBlocks(
           break;
         }
         case 'coin_flip': {
-          const chanceRes = evaluateFormula(block.headsChanceFormula, { actor, target, globalVars });
+          const chanceRes = evaluateDiceFormula(block.headsChanceFormula, { actor, target, globalVars }, rng);
           const pct = Math.max(0, Math.min(100, chanceRes.value));
           for (let c = 0; c < block.coins; c++) {
             const res = tossCoin(rng, pct);
