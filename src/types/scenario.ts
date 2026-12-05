@@ -1,4 +1,11 @@
-export type TargetScope = 'target' | 'self' | 'all_enemies' | 'all_allies';
+export type TargetScope =
+  | 'target'
+  | 'self'
+  | 'all_enemies'
+  | 'all_allies'
+  | 'lowest_hp_ally'
+  | 'lowest_sp_ally'
+  | 'lowest_mana_ally';
 
 export type StatKey = 'ac' | 'atk';
 

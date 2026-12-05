@@ -52,6 +52,9 @@ const SCOPE_SUGGESTIONS: AutocompleteItem[] = [
   { label: 'self', insert: 'self', detail: 'Scope: caster / actor' },
   { label: 'all_enemies', insert: 'all_enemies', detail: 'Scope: all living enemies' },
   { label: 'all_allies', insert: 'all_allies', detail: 'Scope: all living allies' },
+  { label: 'lowest_hp_ally', insert: 'lowest_hp_ally', detail: 'Scope: living ally with lowest HP%' },
+  { label: 'lowest_sp_ally', insert: 'lowest_sp_ally', detail: 'Scope: living ally with lowest SP%' },
+  { label: 'lowest_mana_ally', insert: 'lowest_mana_ally', detail: 'Scope: living ally with lowest Mana%' },
 ];
 
 const STAT_SUGGESTIONS: AutocompleteItem[] = [
@@ -423,6 +426,9 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                     <option value="self">to self</option>
                     <option value="all_enemies">to all enemies</option>
                     <option value="all_allies">to all allies</option>
+                    <option value="lowest_hp_ally">to lowest HP ally</option>
+                    <option value="lowest_sp_ally">to lowest SP ally</option>
+                    <option value="lowest_mana_ally">to lowest Mana ally</option>
                   </select>
                 </>
               )}
@@ -444,6 +450,9 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                     <option value="target">on target</option>
                     <option value="all_enemies">on all enemies</option>
                     <option value="all_allies">on all allies</option>
+                    <option value="lowest_hp_ally">on lowest HP ally</option>
+                    <option value="lowest_sp_ally">on lowest SP ally</option>
+                    <option value="lowest_mana_ally">on lowest Mana ally</option>
                     <option value="self">on self</option>
                   </select>
                   <span style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>Spend Stack:</span>
@@ -504,6 +513,9 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                     <option value="self">self</option>
                     <option value="target">target</option>
                     <option value="all_allies">all allies</option>
+                    <option value="lowest_hp_ally">lowest HP ally</option>
+                    <option value="lowest_sp_ally">lowest SP ally</option>
+                    <option value="lowest_mana_ally">lowest Mana ally</option>
                     <option value="all_enemies">all enemies</option>
                   </select>
                 </>
@@ -591,6 +603,9 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                       <option value="self">on self</option>
                       <option value="all_enemies">on all enemies</option>
                       <option value="all_allies">on all allies</option>
+                    <option value="lowest_hp_ally">on lowest HP ally</option>
+                    <option value="lowest_sp_ally">on lowest SP ally</option>
+                    <option value="lowest_mana_ally">on lowest Mana ally</option>
                     </select>
                   )}
                 </>
@@ -632,6 +647,9 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                       <option value="target">on target</option>
                       <option value="all_enemies">on all enemies</option>
                       <option value="all_allies">on all allies</option>
+                    <option value="lowest_hp_ally">on lowest HP ally</option>
+                    <option value="lowest_sp_ally">on lowest SP ally</option>
+                    <option value="lowest_mana_ally">on lowest Mana ally</option>
                     </select>
                   )}
                 </>
@@ -668,6 +686,9 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                     <option value="self">to self</option>
                     <option value="all_enemies">to all enemies</option>
                     <option value="all_allies">to all allies</option>
+                    <option value="lowest_hp_ally">to lowest HP ally</option>
+                    <option value="lowest_sp_ally">to lowest SP ally</option>
+                    <option value="lowest_mana_ally">to lowest Mana ally</option>
                   </select>
                 </>
               )}
@@ -747,6 +768,9 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                     <option value="self">to self</option>
                     <option value="all_enemies">to all enemies</option>
                     <option value="all_allies">to all allies</option>
+                    <option value="lowest_hp_ally">to lowest HP ally</option>
+                    <option value="lowest_sp_ally">to lowest SP ally</option>
+                    <option value="lowest_mana_ally">to lowest Mana ally</option>
                   </select>
                 </>
               )}
@@ -768,6 +792,9 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                     <option value="self">to self</option>
                     <option value="all_enemies">to all enemies</option>
                     <option value="all_allies">to all allies</option>
+                    <option value="lowest_hp_ally">to lowest HP ally</option>
+                    <option value="lowest_sp_ally">to lowest SP ally</option>
+                    <option value="lowest_mana_ally">to lowest Mana ally</option>
                   </select>
                 </>
               )}

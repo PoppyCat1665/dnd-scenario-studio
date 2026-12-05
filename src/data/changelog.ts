@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.9.0-dev3';
+export const APP_VERSION = 'v2.9.0-dev4';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.9.0-dev4',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'Lowest HP/SP/Mana Ally Scopes & dmgDealt Formula Variable',
+    highlights: [
+      'Added **`lowest_hp_ally`**, **`lowest_sp_ally`**, and **`lowest_mana_ally`** target scopes to `EffectBuilder`, `scriptCodec`, and `scriptRunner` so Heal, Heal SP, Heal Mana, Shield, and Buff blocks can automatically target the neediest living ally.',
+      'Added **`dmgDealt`** (cumulative damage dealt so far in the skill) and **`lastDmg`** (most recent hit damage) to formula evaluation (`formula.ts` + `scriptRunner.ts`), enabling effects like healing 20% of damage dealt (`dmgDealt * 0.2`) on coin flip or follow-up blocks.',
+    ],
+  },
   {
     version: 'v2.9.0-dev3',
     date: '2026-12-05',

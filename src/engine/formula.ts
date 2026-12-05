@@ -4,6 +4,8 @@ export interface FormulaContext {
   actor: CombatantState;
   target?: CombatantState;
   globalVars: Record<string, VariableState>;
+  dmgDealt?: number;
+  lastDmg?: number;
 }
 
 type Token =
@@ -107,6 +109,8 @@ function resolveIdentifier(name: string, ctx: FormulaContext): number {
     if (kl === 'mana') return ctx.actor.currentMana ?? ctx.actor.maxMana ?? 50;
     if (kl === 'maxmana') return ctx.actor.maxMana ?? 50;
     if (kl === 'level') return ctx.actor.level ?? 1;
+    if (kl === 'dmgdealt' || kl === 'damagedealt') return ctx.dmgDealt ?? 0;
+    if (kl === 'lastdmg' || kl === 'lastdamage') return ctx.lastDmg ?? 0;
     // Check target localVars, then actor localVars, then globalVars
     if (target.localVars && k in target.localVars) return lookupVar(target.localVars, k);
     if (ctx.actor.localVars && k in ctx.actor.localVars) return lookupVar(ctx.actor.localVars, k);

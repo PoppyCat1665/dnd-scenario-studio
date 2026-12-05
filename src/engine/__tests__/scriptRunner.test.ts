@@ -74,4 +74,44 @@ describe('scriptRunner', () => {
     // 3 shield absorbs 3 of 5 Burn["dmg"] -> 2 HP dmg (8 -> 6 HP)
     expect(updatedEnemy.currentHp).toBe(6);
   });
+
+  it('tracks dmgDealt for follow-up coin_flip heal_sp on lowest_sp_ally', () => {
+    const allyLowSp: CombatantState = {
+      ...actor,
+      instanceId: 'a2',
+      name: 'Lyra',
+      maxSp: 100,
+      currentSp: 20,
+      currentHp: 30,
+    };
+    const allyHighSp: CombatantState = {
+      ...actor,
+      instanceId: 'a1',
+      maxSp: 100,
+      currentSp: 90,
+      currentHp: 10,
+    };
+    const blocks: EffectBlock[] = [
+      { id: 'd1', type: 'damage', min: 25, max: 25, scope: 'target' },
+      {
+        id: 'cf1',
+        type: 'coin_flip',
+        coins: 1,
+        headsChanceFormula: '100',
+        onHeads: [
+          { id: 'hsp1', type: 'heal_sp', min: 0, max: 0, formula: 'dmgDealt * 0.2', scope: 'lowest_sp_ally' },
+          { id: 'hhp1', type: 'heal', min: 4, max: 4, scope: 'lowest_hp_ally' },
+        ],
+        onTails: [],
+      },
+    ];
+
+    const res = executeEffectBlocks(blocks, 'a1', 'e1', [allyHighSp, allyLowSp, enemy], () => 0.1);
+    const updatedLyra = res.updatedCombatants.find((c) => c.instanceId === 'a2')!;
+    const updatedKaelen = res.updatedCombatants.find((c) => c.instanceId === 'a1')!;
+    // 20% of 25 = 5 SP restored to Lyra (lowest SP ally: 20 -> 25)
+    expect(updatedLyra.currentSp).toBe(25);
+    // 4 HP healed on Kaelen (lowest HP ally: 10 -> 14)
+    expect(updatedKaelen.currentHp).toBe(14);
+  });
 });

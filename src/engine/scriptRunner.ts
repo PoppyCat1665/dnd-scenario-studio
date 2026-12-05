@@ -63,6 +63,7 @@ function resolveTargets(
   primaryTarget: CombatantState | undefined,
   allCombatants: CombatantState[]
 ): CombatantState[] {
+  const livingAllies = () => allCombatants.filter((c) => c.kind === actor.kind && c.currentHp > 0);
   switch (scope) {
     case 'self':
       return [actor];
@@ -71,7 +72,42 @@ function resolveTargets(
     case 'all_enemies':
       return allCombatants.filter((c) => c.kind !== actor.kind && c.currentHp > 0);
     case 'all_allies':
-      return allCombatants.filter((c) => c.kind === actor.kind && c.currentHp > 0);
+      return livingAllies();
+    case 'lowest_hp_ally': {
+      const allies = livingAllies();
+      if (allies.length === 0) return [];
+      const sorted = [...allies].sort((a, b) => {
+        const pctDiff = (a.maxHp > 0 ? a.currentHp / a.maxHp : 0) - (b.maxHp > 0 ? b.currentHp / b.maxHp : 0);
+        return pctDiff !== 0 ? pctDiff : a.currentHp - b.currentHp;
+      });
+      return [sorted[0]];
+    }
+    case 'lowest_sp_ally': {
+      const allies = livingAllies();
+      if (allies.length === 0) return [];
+      const sorted = [...allies].sort((a, b) => {
+        const aMax = a.maxSp ?? 100;
+        const bMax = b.maxSp ?? 100;
+        const aCur = a.currentSp ?? aMax;
+        const bCur = b.currentSp ?? bMax;
+        const pctDiff = (aMax > 0 ? aCur / aMax : 0) - (bMax > 0 ? bCur / bMax : 0);
+        return pctDiff !== 0 ? pctDiff : aCur - bCur;
+      });
+      return [sorted[0]];
+    }
+    case 'lowest_mana_ally': {
+      const allies = livingAllies();
+      if (allies.length === 0) return [];
+      const sorted = [...allies].sort((a, b) => {
+        const aMax = a.maxMana ?? 50;
+        const bMax = b.maxMana ?? 50;
+        const aCur = a.currentMana ?? aMax;
+        const bCur = b.currentMana ?? bMax;
+        const pctDiff = (aMax > 0 ? aCur / aMax : 0) - (bMax > 0 ? bCur / bMax : 0);
+        return pctDiff !== 0 ? pctDiff : aCur - bCur;
+      });
+      return [sorted[0]];
+    }
   }
 }
 
@@ -172,6 +208,8 @@ export function executeEffectBlocks(
   }
   let inventory: AwardedItem[] = initialInventory.map((e) => ({ ...e }));
   let goldDelta = 0;
+  let totalDmgDealt = 0;
+  let lastDmgDealt = 0;
   const logs: string[] = [];
   const soundTriggers: Array<{ soundId: string; volume?: number }> = [];
   const luckEvents: LuckEvent[] = [];
@@ -181,6 +219,8 @@ export function executeEffectBlocks(
 
   const applyDamage = (t: CombatantState, raw: number, label: string) => {
     const safeDmg = Math.max(0, raw);
+    totalDmgDealt += safeDmg;
+    lastDmgDealt = safeDmg;
     let remaining = safeDmg;
     const absorbed = Math.min(t.shield, remaining);
     t.shield -= absorbed;
@@ -208,7 +248,7 @@ export function executeEffectBlocks(
           const bonusAtk = (actor.atkBonus ?? 0) + atkBuffSum;
           for (const t of targets) {
             if (block.formula) {
-              const res = evaluateFormula(block.formula, { actor, target: t, globalVars });
+              const res = evaluateFormula(block.formula, { actor, target: t, globalVars, dmgDealt: totalDmgDealt, lastDmg: lastDmgDealt });
               applyDamage(t, res.value + bonusAtk, `formula ${block.formula}${bonusAtk ? ` + ${bonusAtk} atk` : ''}`);
             } else {
               const raw = randomInt(block.min, block.max, rng);
@@ -233,7 +273,7 @@ export function executeEffectBlocks(
           const targets = resolveTargets(block.scope, actor, target, allList);
           for (const t of targets) {
             const amount = block.formula
-              ? Math.max(0, evaluateFormula(block.formula, { actor, target: t, globalVars }).value)
+              ? Math.max(0, evaluateFormula(block.formula, { actor, target: t, globalVars, dmgDealt: totalDmgDealt, lastDmg: lastDmgDealt }).value)
               : randomInt(block.min, block.max, rng);
             const before = t.currentHp;
             t.currentHp = Math.min(t.maxHp, t.currentHp + amount);
@@ -249,7 +289,7 @@ export function executeEffectBlocks(
           const targets = resolveTargets(block.scope, actor, target, allList);
           for (const t of targets) {
             const amount = block.formula
-              ? Math.max(0, evaluateFormula(block.formula, { actor, target: t, globalVars }).value)
+              ? Math.max(0, evaluateFormula(block.formula, { actor, target: t, globalVars, dmgDealt: totalDmgDealt, lastDmg: lastDmgDealt }).value)
               : randomInt(block.min, block.max, rng);
             const maxSp = t.maxSp ?? 100;
             const before = t.currentSp ?? maxSp;
@@ -263,7 +303,7 @@ export function executeEffectBlocks(
           const targets = resolveTargets(block.scope, actor, target, allList);
           for (const t of targets) {
             const amount = block.formula
-              ? Math.max(0, evaluateFormula(block.formula, { actor, target: t, globalVars }).value)
+              ? Math.max(0, evaluateFormula(block.formula, { actor, target: t, globalVars, dmgDealt: totalDmgDealt, lastDmg: lastDmgDealt }).value)
               : randomInt(block.min, block.max, rng);
             const maxMana = t.maxMana ?? 50;
             const before = t.currentMana ?? maxMana;
@@ -303,7 +343,7 @@ export function executeEffectBlocks(
           const targets = resolveTargets(block.scope, actor, target, allList);
           for (const t of targets) {
             const amount = block.formula
-              ? Math.max(0, evaluateFormula(block.formula, { actor, target: t, globalVars }).value)
+              ? Math.max(0, evaluateFormula(block.formula, { actor, target: t, globalVars, dmgDealt: totalDmgDealt, lastDmg: lastDmgDealt }).value)
               : randomInt(block.min, block.max, rng);
             t.shield += amount;
             logs.push(
@@ -411,7 +451,13 @@ export function executeEffectBlocks(
           break;
         }
         case 'coin_flip': {
-          const chanceRes = evaluateFormula(block.headsChanceFormula, { actor, target, globalVars });
+          const chanceRes = evaluateFormula(block.headsChanceFormula, {
+            actor,
+            target,
+            globalVars,
+            dmgDealt: totalDmgDealt,
+            lastDmg: lastDmgDealt,
+          });
           const pct = Math.max(0, Math.min(100, chanceRes.value));
           for (let c = 0; c < block.coins; c++) {
             const res = tossCoin(rng, pct);

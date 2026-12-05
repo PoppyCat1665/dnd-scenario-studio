@@ -23,7 +23,15 @@ function parseScope(raw: string): TargetScope | null {
   const norm = raw.trim().replace(/^["']|["']$/g, '').toLowerCase().replace(/\s+/g, '_');
   if (norm === 'all_enemy') return 'all_enemies';
   if (norm === 'all_ally') return 'all_allies';
-  if (norm === 'target' || norm === 'self' || norm === 'all_enemies' || norm === 'all_allies') {
+  if (
+    norm === 'target' ||
+    norm === 'self' ||
+    norm === 'all_enemies' ||
+    norm === 'all_allies' ||
+    norm === 'lowest_hp_ally' ||
+    norm === 'lowest_sp_ally' ||
+    norm === 'lowest_mana_ally'
+  ) {
     return norm;
   }
   return null;

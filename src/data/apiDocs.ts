@@ -256,22 +256,28 @@ export const API_DOCS: ApiEntry[] = [
   },
   {
     id: 'scopes',
-    name: 'Scopes (target, self, all_enemy, all_ally)',
+    name: 'Scopes (target, self, all_enemy, all_ally, lowest_*_ally)',
     category: 'Properties & Scopes',
-    signature: 'target | self | all_enemy | all_ally',
-    summary: 'Defines which combatant(s) receive an effect. all_enemies and all_allies are also accepted.',
-    examples: ['dmg(8..12, all_enemy)', 'heal(5..8, all_ally)'],
+    signature: 'target | self | all_enemy | all_ally | lowest_hp_ally | lowest_sp_ally | lowest_mana_ally',
+    summary:
+      'Defines which combatant(s) receive an effect. Use lowest_hp_ally, lowest_sp_ally, or lowest_mana_ally to target the living ally with the lowest HP%, SP%, or Mana%.',
+    examples: [
+      'dmg(8..12, all_enemy)',
+      'heal(5..8, lowest_hp_ally)',
+      'heal_sp("dmgDealt * 0.2", lowest_sp_ally)',
+    ],
   },
   {
     id: 'unit_props',
     name: 'Unit & Variable Properties',
     category: 'Properties & Scopes',
-    signature: 'actor.hp | actor.sp | actor.mana | target.hp | target.ac | target.shield | Var["key"] | global.Var.value',
-    summary: 'Readable properties inside conditions and math formulas. SP (Sanity) and Mana are also available as standalone identifiers (SP, maxSP, Mana, maxMana).',
+    signature: 'actor.hp | actor.sp | actor.mana | target.hp | dmgDealt | lastDmg | Var["key"] | global.Var.value',
+    summary:
+      'Readable properties inside conditions and math formulas. SP, maxSP, Mana, maxMana, dmgDealt (cumulative damage dealt so far in the skill), and lastDmg (most recent hit damage) are available as standalone identifiers.',
     examples: [
       'if target.hp < 50%:\n  dmg(10 * Burn["dmg"], target)',
       'if global.Doom.value >= 3:\n  dmg(global.Doom.value * 2, all_enemy)',
-      'flip_coins(1, "50 + SP * 2"):\n  if_heads:\n    dmg(Mana * 2, target)',
+      'flip_coins(1, "50 + SP * 2"):\n  if_heads:\n    heal_sp("dmgDealt * 0.2", lowest_sp_ally)',
     ],
   },
   {
