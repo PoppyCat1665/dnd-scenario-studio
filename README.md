@@ -45,6 +45,12 @@ npm test         # Run Vitest suite
 
 ## Changelog
 
+### v2.10.0 (2026-12-05)
+- **Combat Transitions & Victory Result Screen**: Two-phase diagonal slash + cross-fade transitions into and out of combat, persistent `AMBUSH!!` / `DANGER!!` top-center battle banners, and an angular Victory Result Screen showing XP, Gold, dropped items, and level-up stat gains (`+Max HP`, `+ATK`).
+- **Overworld Sword & Escape Overhaul**: Directional `M1` / `Space` / `F` sword swing with animated sweep SVG and `sfx_sword` audio; unaware non-boss strikes trigger `AMBUSH!!`, chasing strikes trigger Normal combat, enemy catches trigger `DANGER!!` (no pre-combat coin tosses). Escape uses a coin toss (bonus enemy turns on failure), removes escaped non-bosses from the map, and is disabled for Bosses & Guardians.
+- **Map Decorations & Event Persistence**: 50-prop Decorations tab in the Map Editor with passability, sight-blocking, and interaction support, plus Stay vs. Disappear options for Events.
+- **Scripting & Editor Upgrades**: `var_apply` + unit-exclusive `var` blocks, `lowest_hp_ally`/`lowest_sp_ally`/`lowest_mana_ally` scopes, `dmgDealt`/`lastDmg` formula vars, skill copy/paste, right-click map node deletion, 6-dot drag reordering, enemy skill sequences with AI cursor previews, and IndexedDB + localStorage dual autosave.
+
 ### v2.9.0-dev15 (2026-12-05)
 - **In-Combat AMBUSH!! / DANGER!! Banner**: Added a slanted `AMBUSH!!` / `DANGER!!` callout banner at the top-center of the Combat Screen matching the combat entry transition style.
 

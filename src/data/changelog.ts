@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.9.0-dev15';
+export const APP_VERSION = 'v2.10.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,18 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.10.0',
+    date: '2026-12-05',
+    type: 'major',
+    title: 'Combat Transitions, Overworld Sword Combat, Map Decorations & Scripting Overhaul',
+    highlights: [
+      'Combat Transitions & Victory Result Screen: Added two-phase diagonal slash + cross-fade transitions into/out of combat, persistent AMBUSH!! / DANGER!! in-combat banners, and an angular Victory Result Screen showing XP, Gold, dropped items, and hero level-ups/stat gains.',
+      'Overworld Sword & Escape Overhaul: Added directional M1/Space/F sword swing with animated sweep SVG & sfx_sword audio, directional AMBUSH!!/Normal/DANGER!! rules without pre-combat coin tosses, Escape Coin Toss with bonus enemy turns on failure, non-boss map removal on escape, and disabled escaping from Bosses & Guardians.',
+      'Map Decorations & Event Persistence: Added 50-prop Map Decorations tab (torches, trees, fountains, traps, statues, etc.) with passability/sight/interaction toggles and Stay vs. Disappear options for Events.',
+      'Scripting & Editor Upgrades: Replaced var_mod/var_damage with var_apply and unit-exclusive local var blocks, added lowest_hp/sp/mana_ally scopes and dmgDealt/lastDmg formula vars, skill copy/paste, right-click map node delete, 6-dot drag reordering, enemy skill sequences with AI cursor animations, and IndexedDB + localStorage dual autosave.',
+    ],
+  },
   {
     version: 'v2.9.0-dev15',
     date: '2026-12-05',
