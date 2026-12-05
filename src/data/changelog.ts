@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.9.0-dev7';
+export const APP_VERSION = 'v2.9.0-dev8';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.9.0-dev8',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'Overworld Sword Swing Mechanic',
+    highlights: [
+      'Changed map enemy initiation to an active **Sword Swing** (`[Space]` / `[F]` on PC or the **Sword** touch button on mobile): swinging renders a directional slash arc in front of `YOU` and strikes enemies within reach for an immediate **Hero Ambush** (First Strike + 3 Shield).',
+      'Passive walking contact with enemies no longer grants a free backstab—enemies bumping into you trigger a Front Clash or Enemy Advantage (if they catch you from behind).',
+    ],
+  },
   {
     version: 'v2.9.0-dev7',
     date: '2026-12-05',

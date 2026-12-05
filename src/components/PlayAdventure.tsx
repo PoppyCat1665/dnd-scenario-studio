@@ -247,6 +247,8 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
   const [floatingPopups, setFloatingPopups] = useState<
     Array<{ id: string; targetId: string; text: string; color: string }>
   >([]);
+  const [swordSwing, setSwordSwing] = useState<{ facing: FacingDir; key: number } | null>(null);
+  const lastSwingAtRef = useRef<number>(0);
   const battleContainerRef = useRef<HTMLDivElement>(null);
   const skillGridRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -1981,9 +1983,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
             const relDx = fx - px;
             const relDy = fy - py;
             let encDir: 'player_behind' | 'enemy_behind' | 'front' = 'front';
-            if (playerMoved && isBackstab(relDx, relDy, facing)) {
-              encDir = 'player_behind';
-            } else if (chasing && isBackstab(-relDx, -relDy, curPlayerFacing)) {
+            if (chasing && isBackstab(-relDx, -relDy, curPlayerFacing)) {
               encDir = 'enemy_behind';
             }
             caughtBy = { foe: { ...foe, x: fx, y: fy, chasing, facing }, encDir };
@@ -2037,7 +2037,72 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isMapPaused, activeMap, defeatedPlacementIds]);
 
-  // Keyboard held movement (WASD / Arrows) & [E] Interact
+  const swingSword = () => {
+    if (isMapPaused || !activeMap) return;
+    const now = performance.now();
+    if (now - lastSwingAtRef.current < 340) return;
+    lastSwingAtRef.current = now;
+
+    const facing = playerFacingRef.current;
+    const [fxDir, fyDir] = FACING_VEC[facing];
+    setSwordSwing({ facing, key: Date.now() });
+    audioEngine.playSound('sfx_hit', scenario.mediaPool ?? []);
+    setTimeout(() => {
+      setSwordSwing((cur) => (cur && Date.now() - cur.key >= 200 ? null : cur));
+    }, 230);
+
+    const px = partyPosRef.current.x;
+    const py = partyPosRef.current.y;
+    const hitFoe = liveEnemiesRef.current.find((foe) => {
+      if (defeatedPlacementIds.includes(foe.id) || foe.id === activeCombatPlacementId) return false;
+      const dx = foe.x - px;
+      const dy = foe.y - py;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 1.55) return false;
+      const dot = dx * fxDir + dy * fyDir;
+      return dist < 0.75 || dot >= 0.15 * dist;
+    });
+
+    if (hitFoe) {
+      encounterCooldownRef.current = now + 900;
+      const dx = hitFoe.x - px;
+      const dy = hitFoe.y - py;
+      const backstab = isBackstab(dx, dy, hitFoe.facing);
+      if (!hitFoe.ambushable) {
+        resolveEncounterRef.current(
+          {
+            id: hitFoe.id,
+            kind: 'enemy',
+            refId: hitFoe.enemyIds[0] ?? '',
+            enemyIds: hitFoe.enemyIds,
+            ambushable: false,
+            x: Math.round(hitFoe.x),
+            y: Math.round(hitFoe.y),
+            label: hitFoe.label,
+          },
+          hitFoe.label,
+          hitFoe.enemyIds,
+          false,
+          { x: px, y: py },
+          'front'
+        );
+      } else {
+        setBanner(
+          backstab
+            ? `⚔️ Sword Backstab on ${hitFoe.label}! Hero Ambush — All Heroes First + 3 Shield!`
+            : `⚔️ Sword Strike on ${hitFoe.label}! Hero Ambush — All Heroes First + 3 Shield!`
+        );
+        startCombatWithEnemyIds(
+          hitFoe.enemyIds,
+          backstab ? `${hitFoe.label} (Sword Backstab!)` : `${hitFoe.label} (Sword Strike!)`,
+          'hero',
+          hitFoe.id
+        );
+      }
+    }
+  };
+
+  // Keyboard held movement (WASD / Arrows), [E] Interact, and [Space]/[F] Swing Sword
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (activeEvent || activeShop || activeSavepoint || rollOverlay || ambushPrompt || inCombat) return;
@@ -2051,6 +2116,9 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         e.preventDefault();
         const near = getNearbyInteractable(partyPosRef.current.x, partyPosRef.current.y, activeMap);
         if (near) interactWith(near.placement);
+      } else if (e.key === ' ' || e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        swingSword();
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -2605,6 +2673,31 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
               >
                 {FACING_ARROW[playerFacing]}
               </span>
+              {swordSwing && (
+                <div
+                  key={swordSwing.key}
+                  style={{
+                    position: 'absolute',
+                    width: TILE_PX * 1.45,
+                    height: TILE_PX * 1.45,
+                    borderRadius: '50%',
+                    borderTop: '5px solid #fef08a',
+                    borderRight: '3px solid rgba(250, 204, 21, 0.5)',
+                    borderLeft: '3px solid transparent',
+                    borderBottom: '3px solid transparent',
+                    boxShadow: '0 -4px 16px rgba(250, 204, 21, 0.9)',
+                    pointerEvents: 'none',
+                    transform:
+                      swordSwing.facing === 'N'
+                        ? 'translateY(-14px) rotate(0deg)'
+                        : swordSwing.facing === 'E'
+                        ? 'translateX(14px) rotate(90deg)'
+                        : swordSwing.facing === 'S'
+                        ? 'translateY(14px) rotate(180deg)'
+                        : 'translateX(-14px) rotate(-90deg)',
+                  }}
+                />
+              )}
               YOU
             </div>
           </div>
@@ -3080,6 +3173,37 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                   }}
                 />
               </div>
+
+              <button
+                type="button"
+                onClick={swingSword}
+                style={{
+                  position: 'absolute',
+                  bottom: 32,
+                  right: 118,
+                  zIndex: 25,
+                  width: 72,
+                  height: 72,
+                  borderRadius: '50%',
+                  background: 'radial-gradient(circle, #ef4444, #991b1b)',
+                  border: '2px solid #fecaca',
+                  boxShadow: '0 0 18px rgba(239, 68, 68, 0.55)',
+                  color: '#fff',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 2,
+                  fontSize: '0.66rem',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  touchAction: 'manipulation',
+                }}
+                title="Swing Sword (Space)"
+              >
+                <Swords size={20} />
+                <span>Sword</span>
+              </button>
 
               <button
                 type="button"

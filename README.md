@@ -45,6 +45,9 @@ npm test         # Run Vitest suite
 
 ## Changelog
 
+### v2.9.0-dev8 (2026-12-05)
+- Added **Overworld Sword Swing** (`[Space]` / `[F]` or mobile **Sword** button) to strike enemies on the map with a directional slash arc for **Hero Ambush** (First Strike + 3 Shield), replacing passive walk-in backstabs.
+
 ### v2.9.0-dev7 (2026-12-05)
 - Added a **3-tab Map Editor palette** (`Terrain`, `Tokens`, `Deco (50)`) with a searchable, categorized grid of **50 built-in decorations** (Torches, Trees, Fountains, Sewage Covers, Altars, Barrels, etc.).
 - Decorations support per-node **Passable**, **Blocks Enemy Sight**, and **Interactable (`[E]`)** with Narrative, Choices, On-Interact Scripts, and glow effects in Play Mode.
