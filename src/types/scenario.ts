@@ -155,6 +155,24 @@ export type EffectBlock =
     }
   | {
       id: string;
+      type: 'var_apply';
+      varScope: 'global' | 'local';
+      varName: string;
+      op: 'add' | 'set';
+      amount?: number;
+      dictValues?: Record<string, number>;
+      targetScope: TargetScope;
+    }
+  | {
+      id: string;
+      type: 'var';
+      varName: string;
+      op: 'add' | 'set';
+      amount: number;
+      targetScope: TargetScope;
+    }
+  | {
+      id: string;
       type: 'var_mod';
       varScope: 'global' | 'local';
       varName: string;

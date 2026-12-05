@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.9.0-dev5';
+export const APP_VERSION = 'v2.9.0-dev6';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.9.0-dev6',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'var_apply (Declared Variables) & var (Unit-Exclusive Local Variables)',
+    highlights: [
+      'Replaced `var_mod` and `var_damage` in `EffectBuilder` dropdowns with **`var_apply`** and **`var`** (keeping legacy `var_mod`/`var_damage` working silently for older campaigns).',
+      '**`var_apply`**: Pick any variable declared in the **Variables & Rules** tab (e.g. `Burn`, `Wound`, `Doom`), and for Dictionary variables, edit all its keys (`dmg`, `count`, etc.) in a single block.',
+      '**`var`**: Declare and modify unit-exclusive local counters or tags (such as `Charge` or `Marked`) directly on `self`, `target`, or allies.',
+    ],
+  },
   {
     version: 'v2.9.0-dev5',
     date: '2026-12-05',

@@ -367,6 +367,58 @@ export function executeEffectBlocks(
           }
           break;
         }
+        case 'var_apply': {
+          const applyDictOrSingle = (
+            map: Record<string, VariableState>,
+            ownerLabel: string
+          ) => {
+            const entries = block.dictValues ? Object.entries(block.dictValues) : [];
+            if (entries.length > 0) {
+              const cur = getVarEntry(map, block.varName, 'dict');
+              cur.mode = 'dict';
+              cur.dict = { ...(cur.dict ?? {}) };
+              const parts: string[] = [];
+              for (const [k, delta] of entries) {
+                const prev = cur.dict[k] ?? 0;
+                const nextVal = block.op === 'add' ? Math.max(0, prev + delta) : Math.max(0, delta);
+                cur.dict[k] = nextVal;
+                if (delta !== 0 || block.op === 'set') {
+                  parts.push(`${k}=${nextVal}`);
+                }
+              }
+              map[block.varName] = cur;
+              logs.push(`${ownerLabel} ${block.varName} {${parts.join(', ')}}`);
+            } else {
+              const cur = getVarEntry(map, block.varName, 'single');
+              const delta = block.amount ?? 0;
+              cur.value = block.op === 'add' ? cur.value + delta : delta;
+              map[block.varName] = cur;
+              logs.push(`${ownerLabel} ${block.varName} = ${cur.value}`);
+            }
+          };
+
+          if (block.varScope === 'global') {
+            applyDictOrSingle(globalVars, 'Global');
+          } else {
+            const targets = resolveTargets(block.targetScope, actor, target, allList);
+            for (const t of targets) {
+              t.localVars = t.localVars ?? {};
+              applyDictOrSingle(t.localVars, t.name);
+            }
+          }
+          break;
+        }
+        case 'var': {
+          const targets = resolveTargets(block.targetScope, actor, target, allList);
+          for (const t of targets) {
+            t.localVars = t.localVars ?? {};
+            const cur = getVarEntry(t.localVars, block.varName, 'single');
+            cur.value = block.op === 'add' ? cur.value + block.amount : block.amount;
+            t.localVars[block.varName] = cur;
+            logs.push(`${t.name}.${block.varName} = ${cur.value}`);
+          }
+          break;
+        }
         case 'var_mod': {
           if (block.varScope === 'global') {
             const cur = getVarEntry(globalVars, block.varName, 'single');

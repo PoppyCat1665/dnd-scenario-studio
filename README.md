@@ -45,6 +45,9 @@ npm test         # Run Vitest suite
 
 ## Changelog
 
+### v2.9.0-dev6 (2026-12-05)
+- Replaced `var_mod` and `var_damage` in `EffectBuilder` with **`var_apply`** (applies variables declared in Variables & Rules, editing all dict keys in one block) and **`var`** (unit-exclusive local counters/tags like `Charge` or `Marked`).
+
 ### v2.9.0-dev5 (2026-12-05)
 - Restored categorized block-type picker dropdowns for `coin_flip` (`ON HEADS:` / `ON TAILS:`) and `repeat` blocks in `EffectBuilder`.
 - Fixed text selection in inputs triggering card dragging by arming `draggable` only on the 6-dot `GripVertical` handle across `EffectBuilder`, `EntityCreator`, and `MapEditor`.

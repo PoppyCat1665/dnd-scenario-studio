@@ -20,6 +20,7 @@ import type {
   EffectBlock,
   StatKey,
   TargetScope,
+  VariableDef,
   VarSubject,
 } from '../types/scenario';
 import {
@@ -37,6 +38,7 @@ interface EffectBuilderProps {
   title?: string;
   advancedMode?: boolean;
   varNames?: string[];
+  variableDefs?: VariableDef[];
   itemNames?: string[];
 }
 
@@ -193,7 +195,7 @@ const BASE_PY_SUGGESTIONS: AutocompleteItem[] = [
   { label: 'target.hp', insert: 'target.hp', detail: 'Target current HP' },
 ];
 
-function makeDefaultBlock(type: EffectBlock['type']): EffectBlock {
+function makeDefaultBlock(type: EffectBlock['type'], variableDefs: VariableDef[] = []): EffectBlock {
   switch (type) {
     case 'damage':
       return { id: nextBlockId('dmg'), type: 'damage', min: 6, max: 10, scope: 'target' };
@@ -273,6 +275,41 @@ function makeDefaultBlock(type: EffectBlock['type']): EffectBlock {
         amount: 1,
         targetScope: 'self',
       };
+    case 'var_apply': {
+      const firstVar = variableDefs.find((v) => v.name.trim().length > 0);
+      if (firstVar && firstVar.mode === 'dict') {
+        const keys = Object.keys(firstVar.initialDict ?? {});
+        const dictValues: Record<string, number> = {};
+        for (const k of keys) dictValues[k] = 0;
+        return {
+          id: nextBlockId('vapp'),
+          type: 'var_apply',
+          varScope: firstVar.scope,
+          varName: firstVar.name,
+          op: 'add',
+          dictValues,
+          targetScope: 'target',
+        };
+      }
+      return {
+        id: nextBlockId('vapp'),
+        type: 'var_apply',
+        varScope: firstVar?.scope ?? 'local',
+        varName: firstVar?.name ?? '',
+        op: 'add',
+        amount: 1,
+        targetScope: 'target',
+      };
+    }
+    case 'var':
+      return {
+        id: nextBlockId('var'),
+        type: 'var',
+        varName: '',
+        op: 'add',
+        amount: 1,
+        targetScope: 'self',
+      };
     case 'var_damage':
       return {
         id: nextBlockId('vdmg'),
@@ -289,6 +326,7 @@ interface BlockListEditorProps {
   blocks: EffectBlock[];
   onChange: (blocks: EffectBlock[]) => void;
   depth?: number;
+  variableDefs?: VariableDef[];
 }
 
 const AddBlockSelect: React.FC<{
@@ -312,7 +350,6 @@ const AddBlockSelect: React.FC<{
       <option value="shield">Shield</option>
       <option value="buff">Buff / Debuff</option>
       <option value="skip_turn">Skip Turn (Stun)</option>
-      <option value="var_damage">Variable Damage (var dmg)</option>
     </optgroup>
     <optgroup label="Resources &amp; Items">
       <option value="heal_sp">Heal SP</option>
@@ -325,7 +362,8 @@ const AddBlockSelect: React.FC<{
       <option value="coin_flip">Coin Flip (%)</option>
     </optgroup>
     <optgroup label="Variables, Audio &amp; Log">
-      <option value="var_mod">Variable (var)</option>
+      <option value="var_apply">Apply Declared Var (Rules/Vars)</option>
+      <option value="var">Unit Local Var (Charge, Marked)</option>
       <option value="dict_mod">Dict &#123;key: val&#125;</option>
       <option value="play_sound">Play Sound / SFX</option>
       <option value="log">Log Message</option>
@@ -333,7 +371,7 @@ const AddBlockSelect: React.FC<{
   </select>
 );
 
-const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, depth = 0 }) => {
+const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, depth = 0, variableDefs = [] }) => {
   const [dragArmedIdx, setDragArmedIdx] = useState<number | null>(null);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
@@ -607,6 +645,165 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                   onChange={(e) => updateAt(idx, { ...block, message: e.target.value })}
                   placeholder="Narrative log text..."
                 />
+              )}
+
+              {block.type === 'var_apply' && (() => {
+                const namedDefs = variableDefs.filter((v) => v.name.trim().length > 0);
+                const matchedDef = namedDefs.find((v) => v.name === block.varName);
+                const dictKeys = matchedDef?.mode === 'dict'
+                  ? Object.keys(matchedDef.initialDict ?? {})
+                  : block.dictValues
+                  ? Object.keys(block.dictValues)
+                  : [];
+                const isDict = matchedDef ? matchedDef.mode === 'dict' : dictKeys.length > 0;
+                return (
+                  <>
+                    {namedDefs.length > 0 ? (
+                      <select
+                        value={block.varName}
+                        onChange={(e) => {
+                          const pickedName = e.target.value;
+                          const def = namedDefs.find((v) => v.name === pickedName);
+                          if (def && def.mode === 'dict') {
+                            const nextDict: Record<string, number> = {};
+                            for (const k of Object.keys(def.initialDict ?? {})) {
+                              nextDict[k] = block.dictValues?.[k] ?? 0;
+                            }
+                            updateAt(idx, {
+                              ...block,
+                              varName: pickedName,
+                              varScope: def.scope,
+                              dictValues: nextDict,
+                              amount: undefined,
+                            });
+                          } else {
+                            updateAt(idx, {
+                              ...block,
+                              varName: pickedName,
+                              varScope: def?.scope ?? block.varScope,
+                              dictValues: undefined,
+                              amount: block.amount ?? 1,
+                            });
+                          }
+                        }}
+                        style={{ minWidth: 130 }}
+                      >
+                        {!matchedDef && block.varName && (
+                          <option value={block.varName}>{block.varName} (custom)</option>
+                        )}
+                        {namedDefs.map((v) => (
+                          <option key={v.id} value={v.name}>
+                            {v.name} ({v.scope} • {v.mode})
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span style={{ fontSize: '0.78rem', color: 'var(--crimson)' }}>
+                        No variables declared in Rules/Vars tab
+                      </span>
+                    )}
+                    <select
+                      value={block.op}
+                      onChange={(e) => updateAt(idx, { ...block, op: e.target.value as 'add' | 'set' })}
+                    >
+                      <option value="add">+=</option>
+                      <option value="set">=</option>
+                    </select>
+                    {isDict ? (
+                      dictKeys.length > 0 ? (
+                        dictKeys.map((k) => (
+                          <label
+                            key={k}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              fontSize: '0.78rem',
+                              background: 'var(--surface)',
+                              border: '1px solid var(--border)',
+                              borderRadius: 6,
+                              padding: '2px 6px',
+                            }}
+                          >
+                            <span style={{ fontFamily: 'ui-monospace, Consolas, monospace', color: 'var(--muted)' }}>
+                              {k}:
+                            </span>
+                            <input
+                              type="number"
+                              style={{ width: 52 }}
+                              value={block.dictValues?.[k] ?? 0}
+                              onChange={(e) =>
+                                updateAt(idx, {
+                                  ...block,
+                                  dictValues: { ...(block.dictValues ?? {}), [k]: Number(e.target.value) },
+                                })
+                              }
+                            />
+                          </label>
+                        ))
+                      ) : (
+                        <span style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>(no keys in dict)</span>
+                      )
+                    ) : (
+                      <input
+                        type="number"
+                        style={{ width: 60 }}
+                        value={block.amount ?? 0}
+                        onChange={(e) => updateAt(idx, { ...block, amount: Number(e.target.value) })}
+                      />
+                    )}
+                    {block.varScope === 'local' && (
+                      <select
+                        value={block.targetScope}
+                        onChange={(e) => updateAt(idx, { ...block, targetScope: e.target.value as TargetScope })}
+                      >
+                        <option value="target">to target</option>
+                        <option value="self">to self</option>
+                        <option value="all_enemies">to all enemies</option>
+                        <option value="all_allies">to all allies</option>
+                        <option value="lowest_hp_ally">to lowest HP ally</option>
+                        <option value="lowest_sp_ally">to lowest SP ally</option>
+                        <option value="lowest_mana_ally">to lowest Mana ally</option>
+                      </select>
+                    )}
+                  </>
+                );
+              })()}
+
+              {block.type === 'var' && (
+                <>
+                  <input
+                    style={{ width: 115, fontFamily: 'ui-monospace, Consolas, monospace' }}
+                    value={block.varName}
+                    onChange={(e) => updateAt(idx, { ...block, varName: e.target.value.replace(/[^A-Za-z0-9_]/g, '') })}
+                    placeholder="Charge / Marked"
+                  />
+                  <select
+                    value={block.op}
+                    onChange={(e) => updateAt(idx, { ...block, op: e.target.value as 'add' | 'set' })}
+                  >
+                    <option value="add">+=</option>
+                    <option value="set">=</option>
+                  </select>
+                  <input
+                    type="number"
+                    style={{ width: 58 }}
+                    value={block.amount}
+                    onChange={(e) => updateAt(idx, { ...block, amount: Number(e.target.value) })}
+                  />
+                  <select
+                    value={block.targetScope}
+                    onChange={(e) => updateAt(idx, { ...block, targetScope: e.target.value as TargetScope })}
+                  >
+                    <option value="self">on self</option>
+                    <option value="target">on target</option>
+                    <option value="all_enemies">on all enemies</option>
+                    <option value="all_allies">on all allies</option>
+                    <option value="lowest_hp_ally">on lowest HP ally</option>
+                    <option value="lowest_sp_ally">on lowest SP ally</option>
+                    <option value="lowest_mana_ally">on lowest Mana ally</option>
+                  </select>
+                </>
               )}
 
               {block.type === 'dict_mod' && (
@@ -899,11 +1096,12 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                 blocks={block.children}
                 onChange={(children) => updateAt(idx, { ...block, children })}
                 depth={depth + 1}
+                    variableDefs={variableDefs}
               />
               <AddBlockSelect
                 label="+ Add Nested Effect..."
                 style={{ marginLeft: 14 }}
-                onPick={(t) => updateAt(idx, { ...block, children: [...block.children, makeDefaultBlock(t)] })}
+                onPick={(t) => updateAt(idx, { ...block, children: [...block.children, makeDefaultBlock(t, variableDefs)] })}
               />
             </div>
           )}
@@ -915,22 +1113,24 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                 blocks={block.onHeads}
                 onChange={(onHeads) => updateAt(idx, { ...block, onHeads })}
                 depth={depth + 1}
+                    variableDefs={variableDefs}
               />
               <AddBlockSelect
                 label="+ Add Heads Effect..."
                 style={{ marginLeft: 14, marginBottom: 8 }}
-                onPick={(t) => updateAt(idx, { ...block, onHeads: [...block.onHeads, makeDefaultBlock(t)] })}
+                onPick={(t) => updateAt(idx, { ...block, onHeads: [...block.onHeads, makeDefaultBlock(t, variableDefs)] })}
               />
               <div style={{ fontSize: '0.76rem', color: '#fdba74', marginBottom: 4 }}>ON TAILS:</div>
               <BlockListEditor
                 blocks={block.onTails}
                 onChange={(onTails) => updateAt(idx, { ...block, onTails })}
                 depth={depth + 1}
+                    variableDefs={variableDefs}
               />
               <AddBlockSelect
                 label="+ Add Tails Effect..."
                 style={{ marginLeft: 14 }}
-                onPick={(t) => updateAt(idx, { ...block, onTails: [...block.onTails, makeDefaultBlock(t)] })}
+                onPick={(t) => updateAt(idx, { ...block, onTails: [...block.onTails, makeDefaultBlock(t, variableDefs)] })}
               />
             </div>
           )}
@@ -942,6 +1142,7 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                 blocks={block.thenBlocks}
                 onChange={(thenBlocks) => updateAt(idx, { ...block, thenBlocks })}
                 depth={depth + 1}
+                    variableDefs={variableDefs}
               />
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginLeft: 14, marginBottom: 6 }}>
                 <button
@@ -1028,6 +1229,7 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
                     blocks={block.elseBlocks}
                     onChange={(elseBlocks) => updateAt(idx, { ...block, elseBlocks })}
                     depth={depth + 1}
+                    variableDefs={variableDefs}
                   />
                 </div>
               )}
@@ -1038,41 +1240,11 @@ const BlockListEditor: React.FC<BlockListEditorProps> = ({ blocks, onChange, dep
 
       {depth === 0 && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
-          <select
-            value=""
-            onChange={(e) => {
-              const t = e.target.value as EffectBlock['type'] | '';
-              if (!t) return;
-              onChange([...blocks, makeDefaultBlock(t)]);
-            }}
-            style={{ width: '100%', maxWidth: 280, fontSize: '0.84rem', padding: '6px 10px' }}
-          >
-            <option value="">+ Add Block...</option>
-            <optgroup label="Combat &amp; Status">
-              <option value="damage">Damage</option>
-              <option value="heal">Heal HP</option>
-              <option value="shield">Shield</option>
-              <option value="buff">Buff / Debuff</option>
-              <option value="skip_turn">Skip Turn (Stun)</option>
-              <option value="var_damage">Variable Damage (var dmg)</option>
-            </optgroup>
-            <optgroup label="Resources &amp; Items">
-              <option value="heal_sp">Heal SP</option>
-              <option value="heal_mana">Heal Mana</option>
-              <option value="item_mod">Item (give / take)</option>
-            </optgroup>
-            <optgroup label="Control Flow &amp; Luck">
-              <option value="if">If / Elif / Else</option>
-              <option value="repeat">Repeat (Loop)</option>
-              <option value="coin_flip">Coin Flip (%)</option>
-            </optgroup>
-            <optgroup label="Variables, Audio &amp; Log">
-              <option value="var_mod">Variable (var)</option>
-              <option value="dict_mod">Dict &#123;key: val&#125;</option>
-              <option value="play_sound">Play Sound / SFX</option>
-              <option value="log">Log Message</option>
-            </optgroup>
-          </select>
+          <AddBlockSelect
+            label="+ Add Block..."
+            style={{ maxWidth: 280, fontSize: '0.84rem', padding: '6px 10px' }}
+            onPick={(t) => onChange([...blocks, makeDefaultBlock(t, variableDefs)])}
+          />
         </div>
       )}
     </div>
@@ -1225,6 +1397,7 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
   title,
   advancedMode = true,
   varNames = [],
+  variableDefs = [],
   itemNames = [],
 }) => {
   const [mode, setMode] = useState<'blocks' | 'script'>('blocks');
@@ -1603,7 +1776,7 @@ export const EffectBuilder: React.FC<EffectBuilderProps> = ({
 
       {mode === 'blocks' ? (
         <>
-          <BlockListEditor blocks={blocks} onChange={onChange} />
+          <BlockListEditor blocks={blocks} onChange={onChange} variableDefs={variableDefs} />
           {blockErrors.length > 0 && (
             <div style={{ marginTop: 6, color: 'var(--crimson)', fontSize: '0.8rem' }}>
               {blockErrors.map((err, i) => (

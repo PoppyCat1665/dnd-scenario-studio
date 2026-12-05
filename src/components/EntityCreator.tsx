@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ClipboardPaste, Copy, GripVertical, Package, Plus, Skull, Swords, Trash2, User } from 'lucide-react';
-import type { Character, EffectBlock, Enemy, ItemRarity, ItemType, LootItem, Skill, SkillAttackType } from '../types/scenario';
+import type { Character, EffectBlock, Enemy, ItemRarity, ItemType, LootItem, Skill, SkillAttackType, VariableDef } from '../types/scenario';
 import { EffectBuilder } from './EffectBuilder';
 import { nextBlockId } from '../engine/scriptCodec';
 
@@ -9,6 +9,7 @@ interface EntityCreatorProps {
   enemies: Enemy[];
   advancedMode?: boolean;
   varNames?: string[];
+  variableDefs?: VariableDef[];
   itemNames?: string[];
   onChangeCharacters: (chars: Character[]) => void;
   onChangeEnemies: (enemies: Enemy[]) => void;
@@ -29,6 +30,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
   enemies,
   advancedMode = true,
   varNames = [],
+  variableDefs = [],
   itemNames = [],
   onChangeCharacters,
   onChangeEnemies,
@@ -253,6 +255,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                 skills={activeChar.skills}
                 advancedMode={advancedMode}
                 varNames={varNames}
+                variableDefs={variableDefs}
                 itemNames={itemNames}
                 onChange={(skills) => updateChar({ ...activeChar, skills })}
               />
@@ -263,6 +266,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                     blocks={activeChar.onCombatStart ?? []}
                     advancedMode={advancedMode}
                     varNames={varNames}
+                variableDefs={variableDefs}
                     itemNames={itemNames}
                     onChange={(onCombatStart) => updateChar({ ...activeChar, onCombatStart })}
                     title="Character On Combat Start Script"
@@ -271,6 +275,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                     blocks={activeChar.onCombatEnd ?? []}
                     advancedMode={advancedMode}
                     varNames={varNames}
+                variableDefs={variableDefs}
                     itemNames={itemNames}
                     onChange={(onCombatEnd) => updateChar({ ...activeChar, onCombatEnd })}
                     title="Character On Combat End Script"
@@ -279,6 +284,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                     blocks={activeChar.onTurnStart ?? []}
                     advancedMode={advancedMode}
                     varNames={varNames}
+                variableDefs={variableDefs}
                     itemNames={itemNames}
                     onChange={(onTurnStart) => updateChar({ ...activeChar, onTurnStart })}
                     title="Character On Turn Start Script"
@@ -287,6 +293,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                     blocks={activeChar.onTurnEnd ?? []}
                     advancedMode={advancedMode}
                     varNames={varNames}
+                variableDefs={variableDefs}
                     itemNames={itemNames}
                     onChange={(onTurnEnd) => updateChar({ ...activeChar, onTurnEnd })}
                     title="Character On Turn End Script"
@@ -557,6 +564,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                           title={`On-Use Script: ${drop.name}`}
                           advancedMode={advancedMode}
                           varNames={varNames}
+                variableDefs={variableDefs}
                           itemNames={itemNames}
                         />
                       )}
@@ -580,6 +588,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                 skills={activeEnemy.combatSkills}
                 advancedMode={advancedMode}
                 varNames={varNames}
+                variableDefs={variableDefs}
                 itemNames={itemNames}
                 onChange={(combatSkills) => updateEnemy({ ...activeEnemy, combatSkills })}
               />
@@ -590,6 +599,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                     blocks={activeEnemy.onCombatStart ?? []}
                     advancedMode={advancedMode}
                     varNames={varNames}
+                variableDefs={variableDefs}
                     itemNames={itemNames}
                     onChange={(onCombatStart) => updateEnemy({ ...activeEnemy, onCombatStart })}
                     title="Enemy On Combat Start Script"
@@ -598,6 +608,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                     blocks={activeEnemy.onCombatEnd ?? []}
                     advancedMode={advancedMode}
                     varNames={varNames}
+                variableDefs={variableDefs}
                     itemNames={itemNames}
                     onChange={(onCombatEnd) => updateEnemy({ ...activeEnemy, onCombatEnd })}
                     title="Enemy On Combat End Script"
@@ -606,6 +617,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                     blocks={activeEnemy.onTurnStart ?? []}
                     advancedMode={advancedMode}
                     varNames={varNames}
+                variableDefs={variableDefs}
                     itemNames={itemNames}
                     onChange={(onTurnStart) => updateEnemy({ ...activeEnemy, onTurnStart })}
                     title="Enemy On Turn Start Script"
@@ -614,6 +626,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                     blocks={activeEnemy.onTurnEnd ?? []}
                     advancedMode={advancedMode}
                     varNames={varNames}
+                variableDefs={variableDefs}
                     itemNames={itemNames}
                     onChange={(onTurnEnd) => updateEnemy({ ...activeEnemy, onTurnEnd })}
                     title="Enemy On Turn End Script"
@@ -685,9 +698,10 @@ const SkillListEditor: React.FC<{
   skills: Skill[];
   advancedMode?: boolean;
   varNames?: string[];
+  variableDefs?: VariableDef[];
   itemNames?: string[];
   onChange: (skills: Skill[]) => void;
-}> = ({ title, skills, advancedMode = true, varNames = [], itemNames = [], onChange }) => {
+}> = ({ title, skills, advancedMode = true, varNames = [], variableDefs = [], itemNames = [], onChange }) => {
   const [dragArmedIdx, setDragArmedIdx] = useState<number | null>(null);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
@@ -886,6 +900,7 @@ const SkillListEditor: React.FC<{
             blocks={skill.blocks}
             advancedMode={advancedMode}
             varNames={varNames}
+                variableDefs={variableDefs}
             itemNames={itemNames}
             onChange={(blocks) => updateSkill(idx, { ...skill, blocks })}
             title="Skill Logic (Auto-Execution)"

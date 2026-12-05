@@ -433,21 +433,29 @@ export const VariablesEditor: React.FC<VariablesEditorProps> = ({
         <EffectBuilder
           blocks={globalCombatStart}
           onChange={onChangeGlobalCombatStart}
+          varNames={variables.map((v) => v.name).filter(Boolean)}
+          variableDefs={variables}
           title="Global On Combat Start"
         />
         <EffectBuilder
           blocks={globalCombatEnd}
           onChange={onChangeGlobalCombatEnd}
+          varNames={variables.map((v) => v.name).filter(Boolean)}
+          variableDefs={variables}
           title="Global On Combat End"
         />
         <EffectBuilder
           blocks={globalTurnStart}
           onChange={onChangeGlobalTurnStart}
+          varNames={variables.map((v) => v.name).filter(Boolean)}
+          variableDefs={variables}
           title="Global On Turn Start"
         />
         <EffectBuilder
           blocks={globalTurnEnd}
           onChange={onChangeGlobalTurnEnd}
+          varNames={variables.map((v) => v.name).filter(Boolean)}
+          variableDefs={variables}
           title="Global On Turn End"
         />
       </div>

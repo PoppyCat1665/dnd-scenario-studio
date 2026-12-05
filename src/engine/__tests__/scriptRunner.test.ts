@@ -114,4 +114,37 @@ describe('scriptRunner', () => {
     // 4 HP healed on Kaelen (lowest HP ally: 10 -> 14)
     expect(updatedKaelen.currentHp).toBe(14);
   });
+
+  it('supports var_apply (dict & single) and unit-exclusive var blocks', () => {
+    const blocks: EffectBlock[] = [
+      {
+        id: 'va1',
+        type: 'var_apply',
+        varScope: 'local',
+        varName: 'Burn',
+        op: 'add',
+        dictValues: { dmg: 3, count: 2 },
+        targetScope: 'target',
+      },
+      {
+        id: 'va2',
+        type: 'var_apply',
+        varScope: 'global',
+        varName: 'Doom',
+        op: 'add',
+        amount: 2,
+        targetScope: 'self',
+      },
+      { id: 'v1', type: 'var', varName: 'Charge', op: 'add', amount: 1, targetScope: 'self' },
+      { id: 'v2', type: 'var', varName: 'Marked', op: 'set', amount: 1, targetScope: 'target' },
+    ];
+
+    const res = executeEffectBlocks(blocks, 'a1', 'e1', [actor, enemy]);
+    const updatedActor = res.updatedCombatants.find((c) => c.instanceId === 'a1')!;
+    const updatedEnemy = res.updatedCombatants.find((c) => c.instanceId === 'e1')!;
+    expect(updatedEnemy.localVars?.Burn.dict).toEqual({ dmg: 3, count: 2 });
+    expect(res.updatedGlobalVars.Doom.value).toBe(2);
+    expect(updatedActor.localVars?.Charge.value).toBe(1);
+    expect(updatedEnemy.localVars?.Marked.value).toBe(1);
+  });
 });
