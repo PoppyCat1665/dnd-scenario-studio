@@ -706,7 +706,9 @@ export function App() {
           {tab === 'media' && (
             <MediaPoolManager
               mediaPool={scenario.mediaPool ?? []}
+              rules={scenario.rules ?? DEFAULT_RULES}
               onChange={(mediaPool) => setScenario((s) => ({ ...s, mediaPool }))}
+              onChangeRules={(rules) => setScenario((s) => ({ ...s, rules }))}
             />
           )}
 

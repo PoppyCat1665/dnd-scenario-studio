@@ -19,17 +19,35 @@ export const STARTER_SOUNDS: StarterSoundDef[] = [
   { id: 'sfx_victory', name: 'Victory Fanfare', kind: 'sfx', description: 'Triumphant 4-note chord' },
   { id: 'sfx_ambush', name: 'Ambush Alert', kind: 'sfx', description: 'Tense encounter sting' },
   { id: 'bgm_dungeon', name: 'Dungeon Ambience (Starter)', kind: 'bgm', description: 'Moody subterranean synth loop' },
-  { id: 'bgm_battle', name: 'Battle Theme (Starter)', kind: 'bgm', description: 'Energetic chiptune battle loop' },
+  { id: 'bgm_battle', name: 'Battle Theme - Normal (Starter)', kind: 'bgm', description: 'Energetic chiptune battle loop' },
+  { id: 'bgm_advantage', name: 'Battle Theme - Advantage (Starter)', kind: 'bgm', description: 'Upbeat heroic advantage theme' },
+  { id: 'bgm_disadvantage', name: 'Battle Theme - Disadvantage (Starter)', kind: 'bgm', description: 'Tense ambush danger loop' },
+  { id: 'bgm_boss', name: 'Boss Battle Theme (Starter)', kind: 'bgm', description: 'Intense dramatic boss showdown' },
   { id: 'bgm_town', name: 'Safe Haven (Starter)', kind: 'bgm', description: 'Calm melodic tavern/enclave loop' },
 ];
+
+function isAudioAsset(a: MediaAsset): boolean {
+  return a.kind === 'audio' || a.kind === 'sfx' || a.kind === 'music';
+}
 
 class AudioEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
   private masterVolume = 0.5;
   private currentBgmId: string | null = null;
+  private currentResolvedId: string | null = null;
   private bgmAudio: HTMLAudioElement | null = null;
   private bgmInterval: number | null = null;
+  private overrides: Record<string, string> = {};
+
+  public setOverrides(overrides?: Record<string, string>) {
+    this.overrides = overrides ? { ...overrides } : {};
+  }
+
+  private resolveId(id: string | undefined): string | undefined {
+    if (!id) return undefined;
+    return this.overrides[id] || id;
+  }
 
   private ensureCtx(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -97,11 +115,12 @@ class AudioEngine {
   }
 
   public playSound(soundId: string | undefined, mediaPool: MediaAsset[] = [], volume = 1) {
-    if (!soundId || this.muted) return;
+    const resolvedId = this.resolveId(soundId);
+    if (!resolvedId || this.muted) return;
 
     // 1. Check custom uploaded audio in Media Pool
     const asset = mediaPool.find(
-      (a) => a.kind === 'audio' && (a.id === soundId || a.name.toLowerCase() === soundId.toLowerCase())
+      (a) => isAudioAsset(a) && (a.id === resolvedId || a.name.toLowerCase() === resolvedId.toLowerCase())
     );
     if (asset) {
       try {
@@ -116,7 +135,7 @@ class AudioEngine {
 
     // 2. Built-in Web Audio starter SFX
     const v = 0.25 * volume;
-    switch (soundId) {
+    switch (resolvedId) {
       case 'sfx_hit':
         this.playTone(220, 0.11, 'sawtooth', v, 0, 75);
         this.playTone(140, 0.09, 'square', v * 0.7, 0.02, 55);
@@ -170,14 +189,16 @@ class AudioEngine {
 
   public startBgm(bgmId: string | undefined, mediaPool: MediaAsset[] = []) {
     const nextId = bgmId || null;
-    if (nextId === this.currentBgmId) return;
+    const resolvedId = this.resolveId(nextId ?? undefined) ?? null;
+    if (nextId === this.currentBgmId && resolvedId === this.currentResolvedId) return;
     this.stopBgm();
-    if (!nextId) return;
+    if (!resolvedId) return;
     this.currentBgmId = nextId;
+    this.currentResolvedId = resolvedId;
 
     // Custom uploaded audio loop
     const asset = mediaPool.find(
-      (a) => a.kind === 'audio' && (a.id === nextId || a.name.toLowerCase() === nextId.toLowerCase())
+      (a) => isAudioAsset(a) && (a.id === resolvedId || a.name.toLowerCase() === resolvedId.toLowerCase())
     );
     if (asset) {
       try {
@@ -197,10 +218,13 @@ class AudioEngine {
     const patterns: Record<string, { notes: number[]; stepMs: number; wave: OscillatorType; dur: number }> = {
       bgm_dungeon: { notes: [146.8, 174.6, 220, 164.8, 130.8, 164.8, 196, 146.8], stepMs: 480, wave: 'sine', dur: 0.42 },
       bgm_battle: { notes: [220, 261.6, 329.6, 293.7, 220, 349.2, 329.6, 261.6], stepMs: 240, wave: 'triangle', dur: 0.2 },
+      bgm_advantage: { notes: [261.6, 329.6, 392, 523.3, 392, 440, 523.3, 587.3], stepMs: 210, wave: 'triangle', dur: 0.18 },
+      bgm_disadvantage: { notes: [146.8, 155.6, 138.6, 130.8, 146.8, 174.6, 138.6, 123.5], stepMs: 230, wave: 'sawtooth', dur: 0.18 },
+      bgm_boss: { notes: [196, 293.7, 233.1, 349.2, 220, 329.6, 261.6, 392], stepMs: 175, wave: 'sawtooth', dur: 0.16 },
       bgm_town: { notes: [261.6, 329.6, 392, 329.6, 293.7, 349.2, 440, 392], stepMs: 420, wave: 'sine', dur: 0.36 },
     };
 
-    const pat = patterns[nextId];
+    const pat = patterns[resolvedId];
     if (!pat) return;
     let idx = 0;
     const step = () => {
@@ -215,6 +239,7 @@ class AudioEngine {
 
   public stopBgm() {
     this.currentBgmId = null;
+    this.currentResolvedId = null;
     if (this.bgmAudio) {
       this.bgmAudio.pause();
       this.bgmAudio.src = '';

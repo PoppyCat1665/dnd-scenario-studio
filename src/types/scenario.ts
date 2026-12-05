@@ -18,7 +18,7 @@ export type TerrainType = 'grass' | 'stone' | 'wall' | 'water' | 'lava' | 'door'
 export interface MediaAsset {
   id: string;
   name: string;
-  kind: 'texture' | 'audio';
+  kind: 'texture' | 'audio' | 'sfx' | 'music';
   mimeType: string;
   dataUrl: string;
   createdAt: string;
@@ -58,6 +58,7 @@ export interface MapPlacement {
   enemyIds?: string[];
   ambushable?: boolean;
   roamMode?: 'stationary' | 'wander_chase';
+  battleBgmId?: string;
   spawnRadius?: number;
   spawnCount?: number;
   minPlayerDist?: number;
@@ -364,6 +365,11 @@ export interface ScenarioRules {
   backstabFumbleMax?: number; // default 1 (on d20 -> Enemy Advantage)
   backstabCoinHeadsPct?: number; // default 85 (when backstabCheckMode === 'coin')
   battleBgmId?: string;
+  exploreBgmId?: string;
+  advantageBgmId?: string;
+  disadvantageBgmId?: string;
+  bossBgmId?: string;
+  audioOverrides?: Record<string, string>;
 }
 
 export interface Scenario {

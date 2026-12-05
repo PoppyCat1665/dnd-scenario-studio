@@ -252,14 +252,17 @@ export const VariablesEditor: React.FC<VariablesEditorProps> = ({
               </div>
             )}
             <div>
-              <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Battle BGM (Starter)</label>
+              <label style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Battle BGM (Normal)</label>
               <select
                 style={{ width: '100%' }}
                 value={rules.battleBgmId ?? ''}
                 onChange={(e) => onChangeRules({ ...rules, battleBgmId: e.target.value || undefined })}
               >
-                <option value="">None</option>
-                <option value="bgm_battle">Battle Theme (Starter)</option>
+                <option value="">Default (bgm_battle)</option>
+                <option value="bgm_battle">Battle Theme - Normal (Starter)</option>
+                <option value="bgm_advantage">Battle Theme - Advantage (Starter)</option>
+                <option value="bgm_disadvantage">Battle Theme - Disadvantage (Starter)</option>
+                <option value="bgm_boss">Boss Battle Theme (Starter)</option>
                 <option value="bgm_dungeon">Dungeon Ambience (Starter)</option>
                 <option value="bgm_town">Safe Haven (Starter)</option>
               </select>

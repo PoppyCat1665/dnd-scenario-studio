@@ -317,7 +317,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
               {STARTER_SOUNDS.filter((s) => s.kind === 'bgm').map((s) => (
                 <option key={s.id} value={s.id}>{s.name}</option>
               ))}
-              {mediaPool.filter((m) => m.kind === 'audio').map((m) => (
+              {mediaPool.filter((m) => m.kind === 'music' || m.kind === 'audio').map((m) => (
                 <option key={m.id} value={m.id}>{m.name} (Uploaded)</option>
               ))}
             </select>
@@ -716,7 +716,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
         const updateCt = (next: CustomTerrainDef) =>
           onChangeCustomTerrains(customTerrains.map((c) => (c.id === ct.id ? next : c)));
         const textures = mediaPool.filter((m) => m.kind === 'texture');
-        const audios = mediaPool.filter((m) => m.kind === 'audio');
+        const audios = mediaPool.filter((m) => m.kind === 'sfx' || m.kind === 'music' || m.kind === 'audio');
         return (
           <div className="card" style={{ borderColor: 'var(--emerald)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
@@ -910,6 +910,22 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                 <option value="wander_chase">Wander &amp; Chase (LOS)</option>
                 <option value="stationary">Stationary (Guardian)</option>
               </select>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.8rem' }}>
+                <Music size={13} color="var(--purple)" />
+                <select
+                  value={enemyNode.battleBgmId ?? ''}
+                  onChange={(e) => updateEnemyNode({ battleBgmId: e.target.value || undefined })}
+                  title="Optional encounter-specific battle music override"
+                >
+                  <option value="">Battle BGM: Auto (Boss / Advantage / Normal)</option>
+                  {STARTER_SOUNDS.filter((s) => s.kind === 'bgm').map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                  {mediaPool.filter((m) => m.kind === 'music' || m.kind === 'audio').map((m) => (
+                    <option key={m.id} value={m.id}>[Custom] {m.name}</option>
+                  ))}
+                </select>
+              </label>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <strong style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>

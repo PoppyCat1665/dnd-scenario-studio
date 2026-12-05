@@ -378,6 +378,11 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   const enemyWanderRef = useRef<Record<string, { dx: number; dy: number; timer: number }>>({});
   const encounterCooldownRef = useRef<number>(0);
   const [muted, setMuted] = useState(() => audioEngine.isMuted());
+  const [combatMusicContext, setCombatMusicContext] = useState<{
+    advMode: 'hero' | 'enemy' | 'none';
+    isBoss: boolean;
+    overrideBgmId?: string;
+  }>({ advMode: 'none', isBoss: false });
 
   const playScriptSounds = (triggers?: Array<{ soundId: string; volume?: number }>) => {
     if (!triggers || triggers.length === 0) return;
@@ -467,6 +472,10 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       .filter((x): x is CombatantState => x !== null);
 
     if (spawnedEnemies.length === 0) return;
+
+    const isBoss = spawnedEnemies.some((e) => catalog.find((t) => t.id === e.sourceId)?.tier === 'boss');
+    const plc = placementId ? activeMap?.placements.find((p) => p.id === placementId) : undefined;
+    setCombatMusicContext({ advMode, isBoss, overrideBgmId: plc?.battleBgmId });
 
     const preparedHeroes = (overrideHeroes ?? heroes).map((h) => {
       const freshInit = rollDice(20, 1, h.level ?? 1).total;
@@ -617,9 +626,36 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   const isDefeat = livingHeroes.length === 0;
 
   useEffect(() => {
-    const bgmId = inCombat ? (scenario.rules?.battleBgmId ?? 'bgm_battle') : activeMap?.bgmId;
+    audioEngine.setOverrides(scenario.rules?.audioOverrides);
+    let bgmId: string | undefined;
+    if (inCombat) {
+      if (combatMusicContext.overrideBgmId) {
+        bgmId = combatMusicContext.overrideBgmId;
+      } else if (combatMusicContext.isBoss) {
+        bgmId = scenario.rules?.bossBgmId ?? 'bgm_boss';
+      } else if (combatMusicContext.advMode === 'hero') {
+        bgmId = scenario.rules?.advantageBgmId ?? 'bgm_advantage';
+      } else if (combatMusicContext.advMode === 'enemy') {
+        bgmId = scenario.rules?.disadvantageBgmId ?? 'bgm_disadvantage';
+      } else {
+        bgmId = scenario.rules?.battleBgmId ?? 'bgm_battle';
+      }
+    } else {
+      bgmId = activeMap?.bgmId ?? scenario.rules?.exploreBgmId;
+    }
     audioEngine.startBgm(bgmId, scenario.mediaPool ?? []);
-  }, [inCombat, activeMap?.bgmId, scenario.rules?.battleBgmId, scenario.mediaPool]);
+  }, [
+    inCombat,
+    activeMap?.bgmId,
+    combatMusicContext,
+    scenario.rules?.exploreBgmId,
+    scenario.rules?.battleBgmId,
+    scenario.rules?.advantageBgmId,
+    scenario.rules?.disadvantageBgmId,
+    scenario.rules?.bossBgmId,
+    scenario.rules?.audioOverrides,
+    scenario.mediaPool,
+  ]);
 
   useEffect(() => {
     return () => audioEngine.stopBgm();

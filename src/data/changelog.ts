@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.8.0-dev16';
+export const APP_VERSION = 'v2.8.0-dev17';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,18 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.8.0-dev17',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'Media Pool Overhaul: Texture Edit/Rename, SFX/Music Split & Dynamic Battle BGM',
+    highlights: [
+      'Textures in the Media Pool can now be renamed inline and loaded back into the pixel-art painter to edit and update in-place.',
+      'Separated + SFX and + Music uploads with inline rename, test playback, and non-destructive audio file replacement.',
+      'Added Base Scenario Music settings and Starter Sound Overrides in the Media Pool, plus per-Enemy Node Battle BGM overrides in the Map Editor.',
+      'Added Advantage, Normal, Disadvantage, and Boss battle music (with built-in starter synth themes and automatic combat-state detection).',
+    ],
+  },
   {
     version: 'v2.8.0-dev16',
     date: '2026-12-05',
