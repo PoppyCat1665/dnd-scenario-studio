@@ -1,3 +1,5 @@
+import type { AiDmSessionData } from './aiDm';
+
 export type TargetScope = 'target' | 'self' | 'all_enemies' | 'all_allies';
 
 export type StatKey = 'ac' | 'atk';
@@ -425,4 +427,5 @@ export interface VoyageScriptSave {
   partyGold: number;
   inventory: AwardedItem[];
   equippedGear: Record<string, { weapon?: LootItem; armor?: LootItem }>;
+  aiSession?: AiDmSessionData;
 }

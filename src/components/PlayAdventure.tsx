@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   BookmarkCheck,
+  Bot,
   Briefcase,
   ChevronDown,
   ChevronUp,
@@ -22,11 +23,14 @@ import {
 } from 'lucide-react';
 import type {
   AwardedItem,
+  Chest,
   CombatantState,
   CustomTerrainDef,
+  Enemy,
   LootItem,
   MapPlacement,
   Scenario,
+  ScenarioMap,
   SceneChoice,
   SessionLogEntry,
   Skill,
@@ -35,6 +39,14 @@ import type {
   VariableState,
   VoyageScriptSave,
 } from '../types/scenario';
+import type {
+  AiDmChatMessage,
+  AiDmConfig,
+  AiLiveEnemyInstance,
+  AiWorldSnapshot,
+  DmWorldNote,
+  FloorItem,
+} from '../types/aiDm';
 import { evaluateCondition, executeEffectBlocks } from '../engine/scriptRunner';
 import { summarizeOutcomeRange } from '../engine/scriptCodec';
 import { randomInt, rollDice, tossCoin } from '../engine/dice';
@@ -42,6 +54,20 @@ import { evaluateFormula } from '../engine/formula';
 import { openChest } from '../engine/loot';
 import { audioEngine } from '../engine/audioEngine';
 import { exportSaveVsp, importSaveVsp } from '../engine/scenarioIO';
+import {
+  applyAiDmMutations,
+  buildWorldContextJson,
+  executeAiDmCheck,
+  loadAiDmConfig,
+  requestOracleNote,
+  requestRollingSummary,
+  requestStep1Check,
+  requestStep2Resolution,
+  rollWorldOracle,
+  saveAiDmConfig,
+  type MutableAiWorldState,
+} from '../engine/aiDmEngine';
+import { AiDmDrawer } from './AiDmDrawer';
 
 interface PlayAdventureProps {
   scenario: Scenario;
@@ -181,12 +207,42 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
   onLog,
   onExitToStudio,
 }) => {
-  const maps =
+  const baseMaps =
     scenario.maps && scenario.maps.length > 0
       ? scenario.maps
       : scenario.map
       ? [scenario.map]
       : [];
+
+  const [liveMaps, setLiveMaps] = useState<ScenarioMap[]>(() =>
+    initialSave?.aiSession?.liveMaps ?? JSON.parse(JSON.stringify(baseMaps))
+  );
+  const [liveEnemiesCatalog, setLiveEnemiesCatalog] = useState<Enemy[]>(() =>
+    initialSave?.aiSession?.liveEnemiesCatalog ?? JSON.parse(JSON.stringify(scenario.enemies))
+  );
+  const [liveChests, setLiveChests] = useState<Chest[]>(() =>
+    initialSave?.aiSession?.liveChests ?? JSON.parse(JSON.stringify(scenario.chests))
+  );
+  const [liveCustomTerrains, setLiveCustomTerrains] = useState<CustomTerrainDef[]>(() =>
+    initialSave?.aiSession?.liveCustomTerrains ?? JSON.parse(JSON.stringify(scenario.customTerrains ?? []))
+  );
+  const [floorItems, setFloorItems] = useState<FloorItem[]>(() => initialSave?.aiSession?.floorItems ?? []);
+
+  const [aiDmOpen, setAiDmOpen] = useState(false);
+  const [aiConfigOpen, setAiConfigOpen] = useState(false);
+  const [aiConfig, setAiConfig] = useState<AiDmConfig>(() => loadAiDmConfig());
+  const [dmWorldNotes, setDmWorldNotes] = useState<DmWorldNote[]>(() => initialSave?.aiSession?.dmWorldNotes ?? []);
+  const [rollingSummary, setRollingSummary] = useState<string>(() => initialSave?.aiSession?.rollingSummary ?? '');
+  const [lastSummarizedIndex, setLastSummarizedIndex] = useState<number>(
+    () => initialSave?.aiSession?.lastSummarizedIndex ?? 0
+  );
+  const [aiMessages, setAiMessages] = useState<AiDmChatMessage[]>(() => initialSave?.aiSession?.messages ?? []);
+  const [aiBusyPhase, setAiBusyPhase] = useState<string | null>(null);
+  const [aiErrorMsg, setAiErrorMsg] = useState<string | null>(null);
+  const [worldSnapshots, setWorldSnapshots] = useState<AiWorldSnapshot[]>([]);
+  const [aiSelectedActorId, setAiSelectedActorId] = useState<string>('');
+
+  const maps = liveMaps;
 
   const [currentMapId, setCurrentMapId] = useState<string>(initialSave?.currentMapId ?? maps[0]?.id ?? '');
   const activeMap = maps.find((m) => m.id === currentMapId) ?? maps[0];
@@ -290,19 +346,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   const [activeShop, setActiveShop] = useState<MapPlacement | null>(null);
   const [activeSavepoint, setActiveSavepoint] = useState<MapPlacement | null>(null);
   const vspInputRef = useRef<HTMLInputElement>(null);
-  const [liveEnemies, setLiveEnemies] = useState<
-    Array<{
-      id: string;
-      x: number;
-      y: number;
-      enemyIds: string[];
-      label: string;
-      ambushable: boolean;
-      roamMode: 'stationary' | 'wander_chase';
-      chasing: boolean;
-      facing: FacingDir;
-    }>
-  >([]);
+  const [liveEnemies, setLiveEnemies] = useState<AiLiveEnemyInstance[]>([]);
   const [playerFacing, setPlayerFacing] = useState<FacingDir>(initialSave?.playerFacing ?? 'E');
   const liveEnemiesRef = useRef(liveEnemies);
   const [rollOverlay, setRollOverlay] = useState<{
@@ -354,7 +398,9 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     enemyIds: string[],
     reason: string,
     advantage: boolean | 'hero' | 'enemy' | 'none' = 'none',
-    placementId?: string
+    placementId?: string,
+    overrideCatalog?: Enemy[],
+    overrideHeroes?: CombatantState[]
   ) => {
     const advMode: 'hero' | 'enemy' | 'none' =
       advantage === true ? 'hero' : advantage === false ? 'none' : advantage;
@@ -362,10 +408,32 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     const enemyFirst = advMode === 'enemy';
     if (enemyIds.length === 0) return;
     if (placementId) setActiveCombatPlacementId(placementId);
+    const catalog = overrideCatalog ?? liveEnemiesCatalog;
+    const liveFoeMatch = placementId ? liveEnemies.find((e) => e.id === placementId) : undefined;
+
     const spawnedEnemies: CombatantState[] = enemyIds
       .map((eid, idx): CombatantState | null => {
-        const tmpl = scenario.enemies.find((e) => e.id === eid);
+        const tmpl = catalog.find((e) => e.id === eid);
         if (!tmpl) return null;
+        const baseLocal = buildInitialLocalVars(scenario.variables);
+        const buffs: CombatantState['buffs'] = [];
+        let startHp = tmpl.maxHp;
+        let skipTurns = 0;
+        if (idx === 0 && liveFoeMatch) {
+          if (liveFoeMatch.preCombatHpDelta) {
+            startHp = Math.max(1, Math.min(tmpl.maxHp, tmpl.maxHp + liveFoeMatch.preCombatHpDelta));
+          }
+          for (const st of liveFoeMatch.preCombatStatuses ?? []) {
+            baseLocal[st.statusName] = {
+              mode: 'single',
+              value: st.stacks,
+              dict: {},
+            };
+            if (st.acDelta) buffs.push({ stat: 'ac', amount: st.acDelta, turnsRemaining: st.turns ?? 2 });
+            if (st.atkDelta) buffs.push({ stat: 'atk', amount: st.atkDelta, turnsRemaining: st.turns ?? 2 });
+            if (st.skipTurns) skipTurns += st.skipTurns;
+          }
+        }
         return {
           instanceId: `enemy_${tmpl.id}_${idx}_${Date.now().toString(36)}`,
           sourceId: tmpl.id,
@@ -373,29 +441,30 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
           name: tmpl.name,
           level: tmpl.level ?? 1,
           maxHp: tmpl.maxHp,
-          currentHp: tmpl.maxHp,
+          currentHp: startHp,
           maxSp: tmpl.maxSp ?? 100,
           currentSp: tmpl.maxSp ?? 100,
           spRegen: tmpl.spRegen ?? 15,
           maxMana: tmpl.maxMana ?? 50,
           currentMana: tmpl.maxMana ?? 50,
           shield: 0,
+          skipTurns,
           ac: tmpl.ac,
           initiative: rollDice(20, 1, tmpl.initiativeBonus).total,
-          buffs: [],
+          buffs,
           skills: tmpl.combatSkills,
           onTurnStart: tmpl.onTurnStart,
           onTurnEnd: tmpl.onTurnEnd,
           onCombatStart: tmpl.onCombatStart,
           onCombatEnd: tmpl.onCombatEnd,
-          localVars: buildInitialLocalVars(scenario.variables),
+          localVars: baseLocal,
         };
       })
       .filter((x): x is CombatantState => x !== null);
 
     if (spawnedEnemies.length === 0) return;
 
-    const preparedHeroes = heroes.map((h) => {
+    const preparedHeroes = (overrideHeroes ?? heroes).map((h) => {
       const freshInit = rollDice(20, 1, h.level ?? 1).total;
       return {
         ...h,
@@ -467,23 +536,13 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     const heroPlc = map.placements.find((p) => p.kind === 'hero');
     const safeOrigin = heroPlc ? { x: heroPlc.x, y: heroPlc.y } : partyPos;
 
-    const nextLive: Array<{
-      id: string;
-      x: number;
-      y: number;
-      enemyIds: string[];
-      label: string;
-      ambushable: boolean;
-      roamMode: 'stationary' | 'wander_chase';
-      chasing: boolean;
-      facing: FacingDir;
-    }> = [];
+    const nextLive: AiLiveEnemyInstance[] = [];
 
     for (const p of map.placements) {
       if (p.kind === 'enemy' && !defeatedPlacementIds.includes(p.id)) {
         const eIds = p.enemyIds && p.enemyIds.length > 0 ? p.enemyIds : p.refId ? [p.refId] : [];
         if (eIds.length === 0) continue;
-        const tmpl = scenario.enemies.find((e) => e.id === eIds[0]);
+        const tmpl = liveEnemiesCatalog.find((e) => e.id === eIds[0]);
         const isAmb = p.ambushable !== undefined ? p.ambushable : tmpl?.encounterBehavior !== 'direct_fight';
         const roam = p.roamMode ?? (isAmb ? 'wander_chase' : 'stationary');
         const dirs: FacingDir[] = ['N', 'S', 'E', 'W'];
@@ -523,7 +582,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
           const pickIdx = Math.floor(Math.random() * candidates.length);
           const cell = candidates.splice(pickIdx, 1)[0];
           const eid = pool[i % pool.length];
-          const tmpl = scenario.enemies.find((e) => e.id === eid);
+          const tmpl = liveEnemiesCatalog.find((e) => e.id === eid);
           const dirs: FacingDir[] = ['N', 'S', 'E', 'W'];
           nextLive.push({
             id: spawnId,
@@ -590,7 +649,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       let totalGold = 0;
       const droppedItems: AwardedItem[] = [];
       for (const foe of defeatedEnemies) {
-        const tmpl = scenario.enemies.find((e) => e.id === foe.sourceId);
+        const tmpl = liveEnemiesCatalog.find((e) => e.id === foe.sourceId);
         if (!tmpl) continue;
         totalXp += tmpl.xpReward ?? (tmpl.level ?? 1) * 25;
         totalGold += tmpl.goldReward ?? (tmpl.level ?? 1) * 10;
@@ -1140,7 +1199,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   };
 
   const openSpecificChest = (chestId: string, bypassLock = false) => {
-    const chest = scenario.chests.find((c) => c.id === chestId);
+    const chest = liveChests.find((c) => c.id === chestId);
     if (!chest || openedChestIds.includes(chest.id)) return;
     if (chest.locked && !bypassLock) {
       const dc = chest.lockDc ?? 12;
@@ -1314,7 +1373,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     // Face-to-face / side clash -> Level-Difference Coin Flip
     const leadHero = livingHeroes[0] ?? heroes[0];
     const heroLevel = leadHero?.level ?? 1;
-    const enemyTemplates = enemyIds.map((id) => scenario.enemies.find((e) => e.id === id)).filter(Boolean);
+    const enemyTemplates = enemyIds.map((id) => liveEnemiesCatalog.find((e) => e.id === id)).filter(Boolean);
     const enemyLevel =
       enemyTemplates.length > 0
         ? Math.round(enemyTemplates.reduce((s, e) => s + (e?.level ?? 1), 0) / enemyTemplates.length)
@@ -1355,7 +1414,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         if (tx < 0 || tx >= map.width || ty < 0 || ty >= map.height) return false;
         const tile = map.tiles[ty * map.width + tx];
         if (tile === 'wall' || tile === 'water') return false;
-        const ct = (scenario.customTerrains ?? []).find((c) => c.id === tile);
+        const ct = liveCustomTerrains.find((c) => c.id === tile);
         if (ct && !isCustomTerrainPassable(ct)) return false;
         const door = map.placements.find((p) => p.x === tx && p.y === ty && p.kind === 'door');
         if (door && !isDoorOpen(door)) return false;
@@ -1465,12 +1524,46 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         if (d <= 1.35 && (!best || d < best.dist)) best = { placement: p, actionLabel: 'Unlock Door', dist: d };
       }
     }
+    for (const fi of floorItems) {
+      if (fi.mapId !== map.id) continue;
+      const d = Math.hypot(fi.x - px, fi.y - py);
+      if (d <= 1.25 && (!best || d < best.dist)) {
+        best = {
+          placement: {
+            id: fi.id,
+            kind: 'chest',
+            refId: `__floor__${fi.id}`,
+            x: fi.x,
+            y: fi.y,
+            label: fi.item.name,
+          },
+          actionLabel: `Pick up ${fi.item.name}`,
+          dist: d,
+        };
+      }
+    }
     return best ? { placement: best.placement, actionLabel: best.actionLabel } : null;
   };
 
   const nearbyInteractable = getNearbyInteractable(partyPos.x, partyPos.y, activeMap);
 
   const interactWith = (p: MapPlacement) => {
+    if (p.refId.startsWith('__floor__')) {
+      const flId = p.refId.replace('__floor__', '');
+      const fi = floorItems.find((f) => f.id === flId);
+      if (fi) {
+        onAwardLoot(0, [{ item: fi.item, quantity: fi.quantity }]);
+        setFloorItems((prev) => prev.filter((f) => f.id !== flId));
+        audioEngine.playSound('sfx_coin', scenario.mediaPool ?? []);
+        setBanner(`Picked up ${fi.quantity}x ${fi.item.name}!`);
+        onLog({
+          category: 'loot_chest',
+          title: `Picked up ${fi.item.name}`,
+          details: [`Recovered ${fi.quantity}x ${fi.item.name} from (${fi.x}, ${fi.y})`],
+        });
+      }
+      return;
+    }
     if (p.kind === 'chest' && !openedChestIds.includes(p.refId)) {
       openSpecificChest(p.refId, false);
     } else if (p.kind === 'shop') {
@@ -1529,7 +1622,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       if (!(cx === x0 && cy === y0)) {
         const tile = map.tiles[cy * map.width + cx];
         if (tile === 'wall' || tile === 'water') return false;
-        const ct = (scenario.customTerrains ?? []).find((c) => c.id === tile);
+        const ct = liveCustomTerrains.find((c) => c.id === tile);
         if (ct?.blocksSight) return false;
         const door = map.placements.find((p) => p.x === cx && p.y === cy && p.kind === 'door');
         if (door && !isDoorOpen(door)) return false;
@@ -1550,7 +1643,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   const isMapPaused =
     inCombat ||
     isDefeat ||
-    Boolean(activeEvent || activeShop || activeSavepoint || ambushPrompt || rollOverlay || bagOpen);
+    Boolean(activeEvent || activeShop || activeSavepoint || ambushPrompt || rollOverlay || bagOpen || aiDmOpen || aiConfigOpen || aiBusyPhase);
   const resolveEncounterRef = useRef(resolveDirectionalEncounter);
   useEffect(() => {
     resolveEncounterRef.current = resolveDirectionalEncounter;
@@ -1595,7 +1688,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         const nxDir = vx / Math.max(1, mag);
         const nyDir = vy / Math.max(1, mag);
         const curTile = map.tiles[Math.floor(py + 0.5) * map.width + Math.floor(px + 0.5)];
-        const curCt = (scenario.customTerrains ?? []).find((c) => c.id === curTile);
+        const curCt = liveCustomTerrains.find((c) => c.id === curTile);
         const speed = 4.8 * (curCt?.speedMultiplier ?? 1); // tiles per second
         const stepX = nxDir * speed * dt;
         const stepY = nyDir * speed * dt;
@@ -1632,7 +1725,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
             lastTrapTileRef.current = null;
           }
 
-          const ct = (scenario.customTerrains ?? []).find((c) => c.id === tile);
+          const ct = liveCustomTerrains.find((c) => c.id === tile);
           if (ct && ((ct.damageOnTouch ?? 0) > 0 || (ct.onTouchBlocks?.length ?? 0) > 0 || ct.onTouchSoundId)) {
             const cdMs = (ct.touchCooldownSec ?? 0) * 1000;
             const prevTouch = lastTerrainTouchRef.current;
@@ -1952,6 +2045,18 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   };
 
   const restartAdventure = () => {
+    const freshMaps: ScenarioMap[] = JSON.parse(JSON.stringify(baseMaps));
+    setLiveMaps(freshMaps);
+    setLiveEnemiesCatalog(JSON.parse(JSON.stringify(scenario.enemies)));
+    setLiveChests(JSON.parse(JSON.stringify(scenario.chests)));
+    setLiveCustomTerrains(JSON.parse(JSON.stringify(scenario.customTerrains ?? [])));
+    setFloorItems([]);
+    setWorldSnapshots([]);
+    setDmWorldNotes([]);
+    setRollingSummary('');
+    setLastSummarizedIndex(0);
+    setAiMessages([]);
+    setAiErrorMsg(null);
     setHeroes(buildHeroCombatants(scenario));
     setGlobalVars(buildInitialGlobalVars(scenario.variables));
     setOpenedChestIds([]);
@@ -1965,7 +2070,423 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     setActiveEvent(null);
     setCombatants([]);
     setBanner('Adventure restarted!');
-    if (maps[0]) switchMapArea(maps[0].id);
+    if (freshMaps[0]) {
+      setCurrentMapId(freshMaps[0].id);
+      const heroPlc = freshMaps[0].placements.find((p) => p.kind === 'hero');
+      setPartyPos({
+        x: heroPlc?.x ?? 1,
+        y: heroPlc?.y ?? Math.floor(freshMaps[0].height / 2),
+      });
+    }
+  };
+
+  const buildCurrentMutableWorldState = (): MutableAiWorldState => ({
+    liveMaps,
+    liveEnemiesCatalog,
+    liveChests,
+    liveCustomTerrains,
+    liveEnemies,
+    floorItems,
+    currentMapId,
+    partyPos: { ...partyPos },
+    playerFacing,
+    heroes,
+    combatants,
+    turnIndex,
+    globalVars,
+    openedChestIds,
+    resolvedEventIds,
+    defeatedPlacementIds,
+    unlockedDoorIds,
+    equippedGear,
+    partyGold,
+    inventory,
+  });
+
+  const handleUndoLastAiEdit = () => {
+    if (worldSnapshots.length === 0) return;
+    const snap = worldSnapshots[worldSnapshots.length - 1];
+    setWorldSnapshots((prev) => prev.slice(0, -1));
+    setLiveMaps(snap.liveMaps);
+    setLiveEnemiesCatalog(snap.liveEnemiesCatalog);
+    setLiveChests(snap.liveChests);
+    setLiveCustomTerrains(snap.liveCustomTerrains);
+    setLiveEnemies(snap.liveEnemies);
+    liveEnemiesRef.current = snap.liveEnemies;
+    setFloorItems(snap.floorItems);
+    setCurrentMapId(snap.currentMapId);
+    setPartyPos(snap.partyPos);
+    partyPosRef.current = snap.partyPos;
+    setPlayerFacing(snap.playerFacing);
+    setHeroes(snap.heroes);
+    setCombatants(snap.combatants);
+    setTurnIndex(snap.turnIndex);
+    setGlobalVars(snap.globalVars);
+    setOpenedChestIds(snap.openedChestIds);
+    setResolvedEventIds(snap.resolvedEventIds);
+    setDefeatedPlacementIds(snap.defeatedPlacementIds);
+    setUnlockedDoorIds(snap.unlockedDoorIds);
+    setEquippedGear(snap.equippedGear);
+    setDmWorldNotes(snap.dmWorldNotes);
+    onRestoreState?.(snap.partyGold, snap.inventory);
+    setBanner(`Undid AI Edit: "${snap.label}"`);
+    setAiMessages((prev) => [
+      ...prev,
+      {
+        id: `sys_${Date.now().toString(36)}`,
+        role: 'system',
+        text: `Reverted world state to before "${snap.label}".`,
+        createdAt: new Date().toISOString(),
+      },
+    ]);
+  };
+
+  const maybeUpdateRollingSummary = async (allMsgs: AiDmChatMessage[]) => {
+    if (allMsgs.length - lastSummarizedIndex < 10) return;
+    const sliceEnd = Math.max(lastSummarizedIndex, allMsgs.length - 10);
+    if (sliceEnd <= lastSummarizedIndex) return;
+    const older = allMsgs.slice(lastSummarizedIndex, sliceEnd);
+    try {
+      const nextSum = await requestRollingSummary({
+        config: aiConfig,
+        previousSummary: rollingSummary,
+        olderMessages: older,
+      });
+      setRollingSummary(nextSum);
+      setLastSummarizedIndex(sliceEnd);
+    } catch {
+      // keep non-fatal if summary summarization fails
+    }
+  };
+
+  const handleManualOracle = async (locationHint: string) => {
+    setAiErrorMsg(null);
+    setAiBusyPhase('Rolling 2d6 Oracle...');
+    try {
+      const oracle = rollWorldOracle();
+      audioEngine.playSound('sfx_dice', scenario.mediaPool ?? []);
+      const ctxJson = buildWorldContextJson({
+        scenarioName: scenario.meta.name,
+        worldMarkdown: scenario.worldMarkdown,
+        activeMap,
+        allMaps: liveMaps,
+        partyPos,
+        heroes,
+        combatants,
+        inCombat,
+        liveEnemies,
+        floorItems,
+        inventory,
+        partyGold,
+        equippedGear,
+        globalVars,
+        mediaPool: scenario.mediaPool ?? [],
+        dmWorldNotes,
+        rollingSummary,
+        messages: aiMessages,
+      });
+      const note = await requestOracleNote({
+        config: aiConfig,
+        locationHint,
+        oracleRoll: oracle,
+        activeMapId: activeMap?.id ?? currentMapId,
+        worldContextJson: ctxJson,
+      });
+      setDmWorldNotes((prev) => [note, ...prev]);
+      setAiMessages((prev) => [
+        ...prev,
+        {
+          id: `sys_${Date.now().toString(36)}`,
+          role: 'system',
+          text: `2d6 Oracle rolled [${oracle.rolls[0]}+${oracle.rolls[1]}=${oracle.total}] for "${note.locationHint}". Hidden DM World Note recorded behind the screen.`,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+    } catch (err) {
+      setAiErrorMsg((err as Error).message);
+    } finally {
+      setAiBusyPhase(null);
+    }
+  };
+
+  const handleAiDmAction = async (actionText: string) => {
+    const actor =
+      heroes.find((h) => h.instanceId === aiSelectedActorId && h.currentHp > 0) ??
+      combatants.find((c) => c.instanceId === aiSelectedActorId && c.kind === 'character' && c.currentHp > 0) ??
+      (inCombat && activeActor?.kind === 'character' ? activeActor : undefined) ??
+      livingHeroes[0] ??
+      heroes[0];
+    if (!actor) return;
+
+    setAiErrorMsg(null);
+    const playerMsg: AiDmChatMessage = {
+      id: `pl_${Date.now().toString(36)}`,
+      role: 'player',
+      actorName: actor.name,
+      text: actionText,
+      createdAt: new Date().toISOString(),
+    };
+    const msgsAfterPlayer = [...aiMessages, playerMsg];
+    setAiMessages(msgsAfterPlayer);
+
+    try {
+      // Auto-trigger 2d6 Oracle when probing unscripted world features
+      const probeKeywords = /(inspect|search|look|peer|examine|climb|descend|enter|open|dig|hatch|sewer|basement|tunnel|attic|crack|passage|hidden|secret|behind)/i;
+      const oracle = probeKeywords.test(actionText) ? rollWorldOracle() : undefined;
+
+      const ctxStep1 = buildWorldContextJson({
+        scenarioName: scenario.meta.name,
+        worldMarkdown: scenario.worldMarkdown,
+        activeMap,
+        allMaps: liveMaps,
+        partyPos,
+        heroes,
+        combatants,
+        inCombat,
+        liveEnemies,
+        floorItems,
+        inventory,
+        partyGold,
+        equippedGear,
+        globalVars,
+        mediaPool: scenario.mediaPool ?? [],
+        dmWorldNotes,
+        rollingSummary,
+        messages: msgsAfterPlayer,
+      });
+
+      setAiBusyPhase('Step 1: Evaluating stakes & world reality...');
+      const step1 = await requestStep1Check({
+        config: aiConfig,
+        actor,
+        actionText,
+        oracleRoll: oracle,
+        worldContextJson: ctxStep1,
+      });
+
+      // Establish hidden world truth BEFORE any dice roll resolves
+      let updatedNotes = dmWorldNotes;
+      if (step1.newWorldNote) {
+        const usedOracle = oracle ?? rollWorldOracle();
+        const note: DmWorldNote = {
+          id: `note_${Date.now().toString(36)}`,
+          mapId: activeMap?.id ?? currentMapId,
+          locationHint: step1.newWorldNote.locationHint,
+          oracleRolls: usedOracle.rolls,
+          oracleTotal: usedOracle.total,
+          oracleGuide: usedOracle.guide,
+          truth: step1.newWorldNote.truth,
+          createdAt: new Date().toISOString(),
+        };
+        updatedNotes = [note, ...dmWorldNotes];
+        setDmWorldNotes(updatedNotes);
+      }
+
+      if (!step1.plausible) {
+        const rejMsg: AiDmChatMessage = {
+          id: `dm_${Date.now().toString(36)}`,
+          role: 'dm',
+          text: step1.rejectionReason || 'That action is not physically possible right now.',
+          createdAt: new Date().toISOString(),
+        };
+        const nextMsgs = [...msgsAfterPlayer, rejMsg];
+        setAiMessages(nextMsgs);
+        return;
+      }
+
+      setAiBusyPhase('Rolling check...');
+      const outcome = executeAiDmCheck(step1, actor, globalVars);
+      if (outcome.checkType === 'coin_flip') {
+        audioEngine.playSound('sfx_coin', scenario.mediaPool ?? []);
+      } else if (outcome.checkType === 'dice_d20') {
+        audioEngine.playSound('sfx_dice', scenario.mediaPool ?? []);
+      }
+
+      setAiBusyPhase('Step 2: Resolving consequences...');
+      const ctxStep2 = buildWorldContextJson({
+        scenarioName: scenario.meta.name,
+        worldMarkdown: scenario.worldMarkdown,
+        activeMap,
+        allMaps: liveMaps,
+        partyPos,
+        heroes,
+        combatants,
+        inCombat,
+        liveEnemies,
+        floorItems,
+        inventory,
+        partyGold,
+        equippedGear,
+        globalVars,
+        mediaPool: scenario.mediaPool ?? [],
+        dmWorldNotes: updatedNotes,
+        rollingSummary,
+        messages: msgsAfterPlayer,
+      });
+
+      const step2 = await requestStep2Resolution({
+        config: aiConfig,
+        actor,
+        actionText,
+        step1,
+        outcome,
+        worldContextJson: ctxStep2,
+      });
+
+      if (step2.newWorldNote) {
+        const usedOracle = oracle ?? rollWorldOracle();
+        const note2: DmWorldNote = {
+          id: `note_${Date.now().toString(36)}`,
+          mapId: activeMap?.id ?? currentMapId,
+          locationHint: step2.newWorldNote.locationHint,
+          oracleRolls: usedOracle.rolls,
+          oracleTotal: usedOracle.total,
+          oracleGuide: usedOracle.guide,
+          truth: step2.newWorldNote.truth,
+          createdAt: new Date().toISOString(),
+        };
+        updatedNotes = [note2, ...updatedNotes];
+        setDmWorldNotes(updatedNotes);
+      }
+
+      // Auto-inject hazard damage if AI omitted MODIFY_ENTITY_HP on failed check with hazard damage
+      const mutations = [...step2.mutations];
+      if (!outcome.success && (outcome.failDamageRolled ?? 0) > 0) {
+        const alreadyHurt = mutations.some(
+          (m) => m.type === 'MODIFY_ENTITY_HP' && m.targetKind === 'hero' && (m.delta ?? 0) < 0
+        );
+        if (!alreadyHurt) {
+          const alivePool = livingHeroes.length > 0 ? livingHeroes : heroes;
+          const failTargetMode = step1.failTarget ?? 'actor';
+          if (failTargetMode === 'all_allies') {
+            for (const h of alivePool) {
+              mutations.push({
+                type: 'MODIFY_ENTITY_HP',
+                targetKind: 'hero',
+                targetId: h.instanceId,
+                targetName: h.name,
+                delta: -(outcome.failDamageRolled ?? 0),
+                reason: `${outcome.failDamageNotation || 'Hazard'} fail damage`,
+              });
+            }
+          } else if (failTargetMode === 'random_ally') {
+            const others = alivePool.filter((h) => h.instanceId !== actor.instanceId);
+            const pool = others.length > 0 ? others : alivePool;
+            const picked = pool[Math.floor(Math.random() * pool.length)] ?? actor;
+            mutations.push({
+              type: 'MODIFY_ENTITY_HP',
+              targetKind: 'hero',
+              targetId: picked.instanceId,
+              targetName: picked.name,
+              delta: -(outcome.failDamageRolled ?? 0),
+              reason: `${outcome.failDamageNotation || 'Hazard'} fail damage`,
+            });
+          } else {
+            mutations.push({
+              type: 'MODIFY_ENTITY_HP',
+              targetKind: 'hero',
+              targetId: actor.instanceId,
+              targetName: actor.name,
+              delta: -(outcome.failDamageRolled ?? 0),
+              reason: `${outcome.failDamageNotation || 'Hazard'} fail damage`,
+            });
+          }
+        }
+      }
+
+      let mutationLogs: string[] = [];
+      let combatToStart: { enemyId: string; enemyName: string; placementId: string } | undefined;
+      let latestState = buildCurrentMutableWorldState();
+
+      if (mutations.length > 0) {
+        // Push snapshot before applying mutations
+        const snap: AiWorldSnapshot = {
+          id: `snap_${Date.now().toString(36)}`,
+          label: actionText.slice(0, 36),
+          createdAt: new Date().toISOString(),
+          ...JSON.parse(JSON.stringify(latestState)),
+          dmWorldNotes: JSON.parse(JSON.stringify(updatedNotes)),
+        };
+        setWorldSnapshots((prev) => [...prev.slice(-19), snap]);
+
+        const applied = applyAiDmMutations(mutations, latestState, scenario.rules, scenario.mediaPool ?? []);
+        latestState = applied.nextState;
+        mutationLogs = applied.logs;
+        combatToStart = applied.startCombatWithEnemy;
+
+        setLiveMaps(latestState.liveMaps);
+        setLiveEnemiesCatalog(latestState.liveEnemiesCatalog);
+        setLiveChests(latestState.liveChests);
+        setLiveCustomTerrains(latestState.liveCustomTerrains);
+        setLiveEnemies(latestState.liveEnemies);
+        liveEnemiesRef.current = latestState.liveEnemies;
+        setFloorItems(latestState.floorItems);
+        setCurrentMapId(latestState.currentMapId);
+        setPartyPos(latestState.partyPos);
+        partyPosRef.current = latestState.partyPos;
+        setPlayerFacing(latestState.playerFacing);
+        setHeroes(latestState.heroes);
+        setCombatants(latestState.combatants);
+        setGlobalVars(latestState.globalVars);
+        setEquippedGear(latestState.equippedGear);
+        onRestoreState?.(latestState.partyGold, latestState.inventory);
+
+        playScriptSounds(applied.soundTriggers);
+        if (applied.bgmTrigger) {
+          audioEngine.startBgm(applied.bgmTrigger, scenario.mediaPool ?? []);
+        }
+      }
+
+      const dmMsg: AiDmChatMessage = {
+        id: `dm_${Date.now().toString(36)}`,
+        role: 'dm',
+        text: step2.narration,
+        createdAt: new Date().toISOString(),
+        checkOutcome: outcome,
+        mutationLogs,
+      };
+      const finalMsgs = [...msgsAfterPlayer, dmMsg];
+      setAiMessages(finalMsgs);
+
+      onLog({
+        category: outcome.checkType === 'coin_flip' ? 'coin_toss' : outcome.checkType === 'dice_d20' ? 'dice_luck' : 'system',
+        title: `AI DM: ${actor.name} — ${actionText.slice(0, 42)}`,
+        details: [step2.narration, ...mutationLogs],
+      });
+
+      const placedEnemy =
+        !combatToStart && step2.startCombatWithPlacementId
+          ? latestState.liveEnemies.find((e) => e.id === step2.startCombatWithPlacementId)
+          : undefined;
+
+      if (combatToStart && !inCombat) {
+        startCombatWithEnemyIds(
+          [combatToStart.enemyId],
+          combatToStart.enemyName,
+          'none',
+          combatToStart.placementId,
+          latestState.liveEnemiesCatalog,
+          latestState.heroes
+        );
+      } else if (placedEnemy && !inCombat) {
+        startCombatWithEnemyIds(
+          placedEnemy.enemyIds,
+          placedEnemy.label,
+          'none',
+          placedEnemy.id,
+          latestState.liveEnemiesCatalog,
+          latestState.heroes
+        );
+      } else if (inCombat && step2.consumeCombatTurn && activeActor?.kind === 'character') {
+        runLifecycleAndAdvance(activeActor, latestState.combatants, latestState.globalVars);
+      }
+
+      void maybeUpdateRollingSummary(finalMsgs);
+    } catch (err) {
+      setAiErrorMsg((err as Error).message);
+    } finally {
+      setAiBusyPhase(null);
+    }
   };
 
   const handleLuckStrike = () => {
@@ -2079,7 +2600,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
               return Array.from({ length: Math.max(0, maxVisX - minVisX + 1) }, (__, rx) => {
                 const x = minVisX + rx;
                 const tile = activeMap.tiles[y * activeMap.width + x] ?? 'grass';
-                const ct = (scenario.customTerrains ?? []).find((c) => c.id === tile);
+                const ct = liveCustomTerrains.find((c) => c.id === tile);
                 const tex = ct?.textureId ? (scenario.mediaPool ?? []).find((m) => m.id === ct.textureId) : undefined;
                 const bg = tex
                   ? `url(${tex.dataUrl}) center/cover`
@@ -2197,6 +2718,37 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                   </div>
                 );
               })}
+
+            {/* Dropped Floor Items */}
+            {floorItems
+              .filter((fi) => fi.mapId === activeMap.id)
+              .map((fi) => (
+                <div
+                  key={fi.id}
+                  onClick={() => handleMapTileClick(fi.x, fi.y)}
+                  title={`${fi.item.name} (x${fi.quantity}) — Press [E] to pick up`}
+                  style={{
+                    position: 'absolute',
+                    left: fi.x * TILE_PX + 7,
+                    top: fi.y * TILE_PX + 7,
+                    width: TILE_PX - 14,
+                    height: TILE_PX - 14,
+                    borderRadius: 6,
+                    background: 'radial-gradient(circle, #fde047, #ca8a04)',
+                    boxShadow: '0 0 12px rgba(250, 204, 21, 0.85)',
+                    border: '2px solid #fef9c3',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '0.68rem',
+                    fontWeight: 800,
+                    color: '#0f172a',
+                    cursor: 'pointer',
+                  }}
+                >
+                  ✨
+                </div>
+              ))}
 
             {/* Live Roaming / Chasing / Guardian Enemies */}
             {liveEnemies
@@ -2386,6 +2938,32 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                       setDefeatedPlacementIds(save.defeatedPlacementIds ?? []);
                       setUnlockedDoorIds(save.unlockedDoorIds ?? []);
                       setEquippedGear(save.equippedGear ?? {});
+                      if (save.aiSession) {
+                        setLiveMaps(save.aiSession.liveMaps ?? JSON.parse(JSON.stringify(baseMaps)));
+                        setLiveEnemiesCatalog(
+                          save.aiSession.liveEnemiesCatalog ?? JSON.parse(JSON.stringify(scenario.enemies))
+                        );
+                        setLiveChests(save.aiSession.liveChests ?? JSON.parse(JSON.stringify(scenario.chests)));
+                        setLiveCustomTerrains(
+                          save.aiSession.liveCustomTerrains ?? JSON.parse(JSON.stringify(scenario.customTerrains ?? []))
+                        );
+                        setFloorItems(save.aiSession.floorItems ?? []);
+                        setDmWorldNotes(save.aiSession.dmWorldNotes ?? []);
+                        setRollingSummary(save.aiSession.rollingSummary ?? '');
+                        setLastSummarizedIndex(save.aiSession.lastSummarizedIndex ?? 0);
+                        setAiMessages(save.aiSession.messages ?? []);
+                      } else {
+                        setLiveMaps(JSON.parse(JSON.stringify(baseMaps)));
+                        setLiveEnemiesCatalog(JSON.parse(JSON.stringify(scenario.enemies)));
+                        setLiveChests(JSON.parse(JSON.stringify(scenario.chests)));
+                        setLiveCustomTerrains(JSON.parse(JSON.stringify(scenario.customTerrains ?? [])));
+                        setFloorItems([]);
+                        setDmWorldNotes([]);
+                        setRollingSummary('');
+                        setLastSummarizedIndex(0);
+                        setAiMessages([]);
+                      }
+                      setWorldSnapshots([]);
                       onRestoreState?.(save.partyGold ?? 0, save.inventory ?? []);
                       setBanner(`Loaded save from ${new Date(save.savedAt).toLocaleString()}!`);
                       onLog({
@@ -2430,6 +3008,14 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                 title={muted ? 'Unmute Audio' : 'Mute Audio'}
               >
                 {muted ? <VolumeX size={13} color="var(--crimson)" /> : <Volume2 size={13} color="var(--emerald)" />}
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${aiDmOpen ? 'btn-primary' : ''}`}
+                onClick={() => setAiDmOpen((v) => !v)}
+                title="Toggle AI Dungeon Master Drawer"
+              >
+                <Bot size={13} color={aiDmOpen ? undefined : '#e9d5ff'} /> AI DM
               </button>
               {onExitToStudio && (
                 <button type="button" className="btn btn-sm" onClick={onExitToStudio} title="Exit to Studio">
@@ -2868,11 +3454,21 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                 </span>
               )}
             </div>
-            {onExitToStudio && (
-              <button type="button" className="btn btn-sm" onClick={onExitToStudio}>
-                <LogOut size={13} /> Studio
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button
+                type="button"
+                className={`btn btn-sm ${aiDmOpen ? 'btn-primary' : ''}`}
+                onClick={() => setAiDmOpen((v) => !v)}
+                title="Open AI DM Free-Form Action Drawer"
+              >
+                <Bot size={13} color={aiDmOpen ? undefined : '#e9d5ff'} /> AI DM
               </button>
-            )}
+              {onExitToStudio && (
+                <button type="button" className="btn btn-sm" onClick={onExitToStudio}>
+                  <LogOut size={13} /> Studio
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Center Arena: Left Party Tokens vs Right Enemy Tokens */}
@@ -3526,7 +4122,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         const spPct = spMax > 0 ? (spCur / spMax) * 100 : 100;
         const spCoinPct = Math.max(15, Math.min(90, Math.round(25 + spPct * 0.6)));
         const enemyTemplates = ambushPrompt.enemyIds
-          .map((id) => scenario.enemies.find((e) => e.id === id))
+          .map((id) => liveEnemiesCatalog.find((e) => e.id === id))
           .filter(Boolean);
         const enemyLevel =
           enemyTemplates.length > 0
@@ -3824,6 +4420,17 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                     partyGold,
                     inventory,
                     equippedGear,
+                    aiSession: {
+                      liveMaps,
+                      liveEnemiesCatalog,
+                      liveChests,
+                      liveCustomTerrains,
+                      floorItems,
+                      dmWorldNotes,
+                      rollingSummary,
+                      lastSummarizedIndex,
+                      messages: aiMessages,
+                    },
                   };
                   exportSaveVsp(savePayload);
                   setBanner('Saved progress to .vsp file!');
@@ -3859,6 +4466,17 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                       partyGold,
                       inventory,
                       equippedGear,
+                      aiSession: {
+                        liveMaps,
+                        liveEnemiesCatalog,
+                        liveChests,
+                        liveCustomTerrains,
+                        floorItems,
+                        dmWorldNotes,
+                        rollingSummary,
+                        lastSummarizedIndex,
+                        messages: aiMessages,
+                      },
                     };
                     exportSaveVsp(savePayload);
                     setActiveSavepoint(null);
@@ -4102,6 +4720,44 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
           <Trophy size={15} /> Victory! Area cleared — keep exploring!
         </div>
       )}
+
+      {/* Slide-out AI DM Drawer & Config Modal */}
+      <AiDmDrawer
+        open={aiDmOpen}
+        config={aiConfig}
+        configOpen={aiConfigOpen}
+        onClose={() => setAiDmOpen(false)}
+        onChangeConfig={(next) => {
+          setAiConfig(next);
+          saveAiDmConfig(next);
+        }}
+        onChangeConfigOpen={setAiConfigOpen}
+        actors={livingHeroes.length > 0 ? livingHeroes : heroes}
+        selectedActorId={
+          (livingHeroes.some((h) => h.instanceId === aiSelectedActorId)
+            ? aiSelectedActorId
+            : inCombat && activeActor?.kind === 'character'
+            ? activeActor.instanceId
+            : livingHeroes[0]?.instanceId ?? heroes[0]?.instanceId ?? '')
+        }
+        onChangeActorId={setAiSelectedActorId}
+        messages={aiMessages}
+        dmWorldNotes={dmWorldNotes}
+        rollingSummary={rollingSummary}
+        snapshotCount={worldSnapshots.length}
+        busyPhase={aiBusyPhase}
+        errorMsg={aiErrorMsg}
+        onSubmitAction={handleAiDmAction}
+        onManualOracle={handleManualOracle}
+        onUndoLastAiEdit={handleUndoLastAiEdit}
+        onClearChat={() => {
+          setAiMessages([]);
+          setDmWorldNotes([]);
+          setRollingSummary('');
+          setLastSummarizedIndex(0);
+          setAiErrorMsg(null);
+        }}
+      />
     </div>
   );
 };

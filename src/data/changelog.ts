@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.8.0-dev9';
+export const APP_VERSION = 'v2.8.0-dev10';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,18 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.8.0-dev10',
+    date: '2026-12-04',
+    type: 'mini',
+    title: 'AI Dungeon Master Mode, 2d6 Oracle & Live World Mutations',
+    downloadZip: './downloads/voyagescript-v2.8.0-dev10.zip',
+    highlights: [
+      'Added **AI DM Slide-Out Drawer** in Play Mode (both Exploration & Combat) supporting **Google Gemini API**, **OpenAI-Compatible (OpenRouter)**, and **Local Ollama** stored strictly in client-side `localStorage`, with `Story`, `Neutral Referee`, and `Brutal OSR` tone presets and **Rolling Campaign Summary** memory.',
+      'Implemented **Organic World Reality** (`dmWorldNotes` behind-the-screen panel hidden by default + automatic/manual **2d6 Oracle**) and **Two-Step Free-Form Action Loop** (pure-luck `d20`, stat-weighted coin flips, and dice/formula hazard damage).',
+      'Added live session-local AI world mutations (`MODIFY_ENTITY_HP`, `ADD_STATUS`, `TRANSFER_ITEM` floor drops & pickups, `UPDATE_MAP_TILE`, `formula.ts`-scaled `SPAWN_ENTITY` & `SPAWN_CHEST`, `CREATE_CONNECTED_MAP`, and `PLAY_AUDIO`) with an **Undo Last AI Edit** snapshot stack and full `.vsp` persistence.',
+    ],
+  },
   {
     version: 'v2.8.0-dev9',
     date: '2026-12-04',
