@@ -23,6 +23,7 @@ import { AETHELGARD_CAMPAIGN } from './data/aethelgardCampaign';
 import { VERIDIAN_CAMPAIGN } from './data/veridianCampaign';
 import { APP_VERSION } from './data/changelog';
 import { exportScenarioVss, importSaveVsp, importScenarioFile, importScenarioFolder } from './engine/scenarioIO';
+import { idbLoadAutosave, idbSaveAutosave } from './engine/autosave';
 import { ChangelogModal } from './components/ChangelogModal';
 import { ScriptingDocsModal } from './components/ScriptingDocsModal';
 import { FileManager } from './components/FileManager';
@@ -38,6 +39,7 @@ import { MediaPoolManager } from './components/MediaPoolManager';
 
 const LIBRARY_KEY = 'voyagescript_library_v1';
 const ACTIVE_KEY = 'voyagescript_active_v1';
+const UPDATED_AT_KEY = 'voyagescript_autosave_ts_v1';
 const LEGACY_LIBRARY_KEY = 'dnd_scenario_studio_library_v1';
 const LEGACY_ACTIVE_KEY = 'dnd_scenario_studio_active_v1';
 
@@ -176,16 +178,19 @@ export function App() {
   const [inventory, setInventory] = useState<AwardedItem[]>([]);
   const [pendingSave, setPendingSave] = useState<VoyageScriptSave | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [autosaveLabel, setAutosaveLabel] = useState<string>('Autosaved');
 
   const zipInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
+  const idbReadyRef = useRef<boolean>(false);
 
   const scenario = library.find((s) => s.meta.id === activeId) ?? library[0] ?? STARTER_SCENARIO;
 
   const setScenario = (updater: Scenario | ((prev: Scenario) => Scenario)) => {
     setLibrary((prevLib) => {
-      const idx = prevLib.findIndex((s) => s.meta.id === scenario.meta.id);
-      const nextScn = typeof updater === 'function' ? updater(scenario) : updater;
+      const idx = prevLib.findIndex((s) => s.meta.id === activeId);
+      const current = idx >= 0 ? prevLib[idx] : (prevLib[0] ?? STARTER_SCENARIO);
+      const nextScn = typeof updater === 'function' ? updater(current) : updater;
       if (idx === -1) return [nextScn, ...prevLib];
       const copy = [...prevLib];
       copy[idx] = nextScn;
@@ -193,13 +198,63 @@ export function App() {
     });
   };
 
+  // Hydrate from IndexedDB on mount if it has a newer autosave (e.g. when localStorage hit 5MB quota)
   useEffect(() => {
+    let cancelled = false;
+    idbLoadAutosave()
+      .then((idbPayload) => {
+        if (cancelled) return;
+        const localTs = Number(localStorage.getItem(UPDATED_AT_KEY) ?? '0');
+        if (
+          idbPayload &&
+          Array.isArray(idbPayload.library) &&
+          idbPayload.library.length > 0 &&
+          idbPayload.updatedAt > localTs
+        ) {
+          setLibrary(idbPayload.library);
+          if (idbPayload.activeId) setActiveId(idbPayload.activeId);
+          setAutosaveLabel('Restored from Autosave');
+        }
+      })
+      .catch(() => {
+        // IndexedDB unavailable; localStorage remains active
+      })
+      .finally(() => {
+        if (!cancelled) idbReadyRef.current = true;
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Dual autosave to localStorage + IndexedDB on every edit
+  useEffect(() => {
+    const now = Date.now();
+    let localOk = false;
     try {
       localStorage.setItem(LIBRARY_KEY, JSON.stringify(library));
       localStorage.setItem(ACTIVE_KEY, activeId);
+      localStorage.setItem(UPDATED_AT_KEY, String(now));
+      localOk = true;
     } catch {
-      // ignore quota errors
+      // localStorage quota exceeded (e.g. large Media Pool) — IndexedDB handles full backup
     }
+
+    if (!idbReadyRef.current) {
+      if (localOk) {
+        setAutosaveLabel(`Saved ${new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+      }
+      return;
+    }
+
+    idbSaveAutosave({ library, activeId, updatedAt: now })
+      .then(() => {
+        const t = new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        setAutosaveLabel(localOk ? `Autosaved ${t}` : `Autosaved (DB) ${t}`);
+      })
+      .catch(() => {
+        if (!localOk) setAutosaveLabel('Save Warning (Storage Full)');
+      });
   }, [library, activeId]);
 
   const addLog = (entry: Omit<SessionLogEntry, 'id' | 'timestamp'>) => {
@@ -444,6 +499,13 @@ export function App() {
               e.target.value = '';
             }}
           />
+          <span
+            className={`badge ${autosaveLabel.includes('Warning') ? 'badge-crimson' : 'badge-emerald'}`}
+            style={{ fontSize: '0.72rem' }}
+            title="All studio edits are automatically saved to browser storage (localStorage + IndexedDB)"
+          >
+            {autosaveLabel}
+          </span>
           <button
             type="button"
             className={`btn btn-sm ${advancedMode ? 'btn-primary' : ''}`}
@@ -621,6 +683,7 @@ export function App() {
               enemies={scenario.enemies}
               advancedMode={advancedMode}
               varNames={(scenario.variables ?? []).map((v) => v.name)}
+              variableDefs={scenario.variables ?? []}
               itemNames={scenario.chests.flatMap((c) => c.items.map((i) => i.name))}
               onChangeCharacters={(characters) => setScenario((s) => ({ ...s, characters }))}
               onChangeEnemies={(enemies) => setScenario((s) => ({ ...s, enemies }))}

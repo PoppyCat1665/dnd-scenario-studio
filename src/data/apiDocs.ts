@@ -139,29 +139,41 @@ export const API_DOCS: ApiEntry[] = [
     ],
   },
   {
-    id: 'add_var',
-    name: 'add_var / set_var',
+    id: 'var_apply',
+    name: 'var_apply (Apply Declared Variable)',
     category: 'Variables & Stacks',
-    signature: 'add_var(varScope: "global" | "local", varName: string, amount: number, targetScope?: Scope)',
-    summary: 'Modifies a single-value Global (scenario-wide) or Local (per-unit) variable.',
+    signature: 'var_apply(varScope: "global" | "local", varName: string, values: number | {key: number}, op: "add" | "set", targetScope?: Scope)',
+    summary:
+      'Applies a variable declared in the Variables & Rules tab. For Dictionary variables (e.g. Burn {dmg, count}), sets or adds all keys in one block; for Single variables (e.g. Doom), updates the single value.',
     params: [
-      { name: 'varScope', type: '"global" | "local"', description: 'Whether the variable is global or per-combatant' },
-      { name: 'varName', type: 'string', description: 'Variable name (e.g. "Doom", "Charge")' },
-      { name: 'amount', type: 'number', description: 'Amount to add or set' },
-      { name: 'targetScope', type: 'Scope (local only)', description: 'target, self, all_enemy, or all_ally' },
+      { name: 'varScope', type: '"global" | "local"', description: 'Scope defined in Variables & Rules' },
+      { name: 'varName', type: 'string', description: 'Declared variable name (e.g. "Burn", "Wound", "Doom")' },
+      { name: 'values', type: 'number | {key: number}', description: 'Single value or dictionary key deltas/values' },
+      { name: 'op', type: '"add" | "set"', description: 'Add to existing values (+=) or overwrite (=)' },
+      { name: 'targetScope', type: 'Scope (local only)', description: 'target, self, all_enemy, all_ally, lowest_hp_ally, lowest_sp_ally, lowest_mana_ally' },
     ],
     examples: [
-      'add_var("global", "Doom", 1)',
-      'set_var("local", "Charge", 5, self)',
+      'var_apply("local", "Burn", {dmg: 3, count: 2}, "add", target)',
+      'var_apply("global", "Doom", 1, "add", self)',
     ],
   },
   {
-    id: 'deal_var',
-    name: 'deal_var',
+    id: 'var_unit',
+    name: 'var (Unit-Exclusive Local Variable)',
     category: 'Variables & Stacks',
-    signature: 'deal_var(varScope: "global" | "local", varName: string, keyOrValue: string, scope: Scope)',
-    summary: 'Deals damage equal to a dictionary key or single variable value (shorthand for dmg(Var["key"], scope)).',
-    examples: ['deal_var("local", "Burn", "dmg", target)'],
+    signature: 'var(varName: string, op: "+=" | "=", amount: number, targetScope?: Scope)',
+    summary:
+      'Creates or modifies a unit-exclusive local counter or tag (such as Charge, Marked, or Combo) directly on the actor or target without needing a global declaration.',
+    params: [
+      { name: 'varName', type: 'string', description: 'Local variable name (e.g. "Charge", "Marked")' },
+      { name: 'op', type: '"+=" | "="', description: 'Increment (+=) or set (=)' },
+      { name: 'amount', type: 'number', description: 'Numeric value or delta' },
+      { name: 'targetScope', type: 'Scope', description: 'self, target, all_ally, all_enemy, etc.' },
+    ],
+    examples: [
+      'var("Charge", "+=", 1, self)',
+      'var("Marked", "=", 1, target)',
+    ],
   },
   {
     id: 'has_item',
@@ -256,22 +268,28 @@ export const API_DOCS: ApiEntry[] = [
   },
   {
     id: 'scopes',
-    name: 'Scopes (target, self, all_enemy, all_ally)',
+    name: 'Scopes (target, self, all_enemy, all_ally, lowest_*_ally)',
     category: 'Properties & Scopes',
-    signature: 'target | self | all_enemy | all_ally',
-    summary: 'Defines which combatant(s) receive an effect. all_enemies and all_allies are also accepted.',
-    examples: ['dmg(8..12, all_enemy)', 'heal(5..8, all_ally)'],
+    signature: 'target | self | all_enemy | all_ally | lowest_hp_ally | lowest_sp_ally | lowest_mana_ally',
+    summary:
+      'Defines which combatant(s) receive an effect. Use lowest_hp_ally, lowest_sp_ally, or lowest_mana_ally to target the living ally with the lowest HP%, SP%, or Mana%.',
+    examples: [
+      'dmg(8..12, all_enemy)',
+      'heal(5..8, lowest_hp_ally)',
+      'heal_sp("dmgDealt * 0.2", lowest_sp_ally)',
+    ],
   },
   {
     id: 'unit_props',
     name: 'Unit & Variable Properties',
     category: 'Properties & Scopes',
-    signature: 'actor.hp | actor.sp | actor.mana | target.hp | target.ac | target.shield | Var["key"] | global.Var.value',
-    summary: 'Readable properties inside conditions and math formulas. SP (Sanity) and Mana are also available as standalone identifiers (SP, maxSP, Mana, maxMana).',
+    signature: 'actor.hp | actor.sp | actor.mana | target.hp | dmgDealt | lastDmg | Var["key"] | global.Var.value',
+    summary:
+      'Readable properties inside conditions and math formulas. SP, maxSP, Mana, maxMana, dmgDealt (cumulative damage dealt so far in the skill), and lastDmg (most recent hit damage) are available as standalone identifiers.',
     examples: [
       'if target.hp < 50%:\n  dmg(10 * Burn["dmg"], target)',
       'if global.Doom.value >= 3:\n  dmg(global.Doom.value * 2, all_enemy)',
-      'flip_coins(1, "50 + SP * 2"):\n  if_heads:\n    dmg(Mana * 2, target)',
+      'flip_coins(1, "50 + SP * 2"):\n  if_heads:\n    heal_sp("dmgDealt * 0.2", lowest_sp_ally)',
     ],
   },
   {
@@ -381,6 +399,30 @@ export const API_DOCS: ApiEntry[] = [
     examples: [
       'Mud: speedMultiplier = 0.55, onTouchSoundId = "sfx_trap"',
       'Sacred Spring: passable = true, touchCooldownSec = 2, onTouchBlocks = [heal(5, self), heal_mana(5, self)]',
+    ],
+  },
+  {
+    id: 'enemy_skill_sequence_api',
+    name: 'Enemy Skill Sequences & Smart Target Selection',
+    category: 'Map & Grid',
+    signature: 'enemySkillSequences[slotIdx] = [{ skillId, targetRule }]',
+    summary:
+      'Configure an ordered, looping Skill Sequence for each enemy slot in a Map Enemy Node, with optional per-step Target Rules (auto, lowest_hp, highest_hp, random, self, lowest_hp_ally, unbuffed_ally). Unconfigured slots or unaffordable sequences fall back to priority-based Smart AI (heal/shield injured allies, buff unbuffed allies/self, or attack heroes).',
+    examples: [
+      'Slot #1 (Shaman): #1 War Cry (unbuffed_ally) -> #2 Healing Mist (lowest_hp_ally) -> #3 Shadow Bolt (lowest_hp)',
+      'Empty sequence -> Smart AI (heals < 60% HP allies, ~30% buff/shield, else tactical attack)',
+    ],
+  },
+  {
+    id: 'decorations_api',
+    name: 'Map Decorations (50 Props) & Persistent Events',
+    category: 'Map & Grid',
+    signature: 'kind: "decoration" (passable, blocksSight, interactable, persistAfterResolve, onInteractBlocks)',
+    summary:
+      'Place 50 categorized decorations (Nature, Dungeon & Ruins, Town & Interior, Magic & Shrines, Lighting & Utility) on any terrain tile. Configure per-prop Passable, Blocks Enemy Sight, Interactable ([E]) with Narrative/Choices/Script, and Stay on Map vs Disappear (also available on Event Triggers).',
+    examples: [
+      'Wall Torch / Sewage Cover: passable = true, blocksSight = false',
+      'Stone Fountain: passable = false, interactable = true, persistAfterResolve = true, onInteractBlocks = [heal(10, all_ally)]',
     ],
   },
 ];

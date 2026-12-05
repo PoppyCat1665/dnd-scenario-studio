@@ -287,3 +287,90 @@ textarea:focus {
 .anim-coin-spin {
   animation: coinSpin 0.65s cubic-bezier(0.22, 1, 0.36, 1);
 }
+
+@keyframes swordSweep {
+  0% { transform: rotate(-75deg) scale(0.85); opacity: 0.95; }
+  55% { transform: rotate(35deg) scale(1.1); opacity: 1; }
+  100% { transform: rotate(85deg) scale(0.95); opacity: 0; }
+}
+
+.anim-sword-sweep {
+  animation: swordSweep 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes combatTransitionFlash {
+  0% { opacity: 0.95; }
+  30% { opacity: 0.25; }
+  55% { opacity: 0; }
+  100% { opacity: 0; }
+}
+
+@keyframes combatSlashSwipe {
+  0% { transform: translateX(-120%) skewX(-24deg); opacity: 0; }
+  22% { transform: translateX(-8%) skewX(-24deg); opacity: 1; }
+  58% { transform: translateX(6%) skewX(-24deg); opacity: 1; }
+  100% { transform: translateX(125%) skewX(-24deg); opacity: 0; }
+}
+
+@keyframes combatSlashSwipeReverse {
+  0% { transform: translateX(120%) skewX(-24deg); opacity: 0; }
+  22% { transform: translateX(8%) skewX(-24deg); opacity: 1; }
+  58% { transform: translateX(-6%) skewX(-24deg); opacity: 1; }
+  100% { transform: translateX(-125%) skewX(-24deg); opacity: 0; }
+}
+
+@keyframes combatBannerSlam {
+  0% { transform: skewX(-12deg) scale(2.4) translateY(-12px); opacity: 0; letter-spacing: 0.28em; }
+  24% { transform: skewX(-12deg) scale(0.96) translateY(0); opacity: 1; letter-spacing: 0.1em; }
+  45% { transform: skewX(-12deg) scale(1.04); opacity: 1; }
+  72% { transform: skewX(-12deg) scale(1); opacity: 1; }
+  100% { transform: skewX(-12deg) scale(1.12); opacity: 0; }
+}
+
+@keyframes combatBackdropFade {
+  0% { opacity: 0; }
+  20% { opacity: 1; }
+  62% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.combat-transition-backdrop {
+  animation: combatBackdropFade 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.combat-transition-flash {
+  animation: combatTransitionFlash 0.6s ease-out forwards;
+}
+
+.combat-slash-bar {
+  animation: combatSlashSwipe 0.92s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.combat-slash-bar-rev {
+  animation: combatSlashSwipeReverse 0.92s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.combat-banner-slam {
+  animation: combatBannerSlam 0.92s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes screenCrossFade {
+  0% { opacity: 0; }
+  40% { opacity: 1; }
+  60% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.screen-cross-fade {
+  animation: screenCrossFade 0.62s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+@keyframes victoryCardSlam {
+  0% { opacity: 0; transform: translateY(24px) scale(0.94); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.victory-card-slam {
+  animation: victoryCardSlam 0.38s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+

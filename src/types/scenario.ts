@@ -1,4 +1,11 @@
-export type TargetScope = 'target' | 'self' | 'all_enemies' | 'all_allies';
+export type TargetScope =
+  | 'target'
+  | 'self'
+  | 'all_enemies'
+  | 'all_allies'
+  | 'lowest_hp_ally'
+  | 'lowest_sp_ally'
+  | 'lowest_mana_ally';
 
 export type StatKey = 'ac' | 'atk';
 
@@ -40,11 +47,33 @@ export interface ShopItem {
   item: LootItem;
 }
 
+export type EnemyTargetRule =
+  | 'auto'
+  | 'lowest_hp'
+  | 'highest_hp'
+  | 'random'
+  | 'self'
+  | 'lowest_hp_ally'
+  | 'unbuffed_ally';
+
+export interface EnemySkillStep {
+  id: string;
+  skillId: string;
+  targetRule?: EnemyTargetRule;
+}
+
 export interface MapPlacement {
   id: string;
-  kind: 'hero' | 'enemy' | 'chest' | 'portal' | 'event' | 'door' | 'shop' | 'spawn_zone' | 'savepoint';
+  kind: 'hero' | 'enemy' | 'chest' | 'portal' | 'event' | 'door' | 'shop' | 'spawn_zone' | 'savepoint' | 'decoration';
   refId: string;
+  decorationId?: string;
+  passable?: boolean;
+  blocksSight?: boolean;
+  interactable?: boolean;
+  persistAfterResolve?: boolean;
+  onInteractBlocks?: EffectBlock[];
   enemyIds?: string[];
+  enemySkillSequences?: EnemySkillStep[][];
   ambushable?: boolean;
   roamMode?: 'stationary' | 'wander_chase';
   spawnRadius?: number;
@@ -129,6 +158,24 @@ export type EffectBlock =
       stackVar?: string;
       stackScope?: 'local' | 'global';
       stackCost?: number;
+    }
+  | {
+      id: string;
+      type: 'var_apply';
+      varScope: 'global' | 'local';
+      varName: string;
+      op: 'add' | 'set';
+      amount?: number;
+      dictValues?: Record<string, number>;
+      targetScope: TargetScope;
+    }
+  | {
+      id: string;
+      type: 'var';
+      varName: string;
+      op: 'add' | 'set';
+      amount: number;
+      targetScope: TargetScope;
     }
   | {
       id: string;
@@ -387,6 +434,8 @@ export interface CombatantState {
   initiative: number;
   buffs: CombatantBuff[];
   skills: Skill[];
+  skillSequence?: EnemySkillStep[];
+  skillSeqIndex?: number;
   onTurnStart?: EffectBlock[];
   onTurnEnd?: EffectBlock[];
   onCombatStart?: EffectBlock[];

@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.9.0';
+export const APP_VERSION = 'v2.10.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,175 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.10.0',
+    date: '2026-12-05',
+    type: 'major',
+    title: 'Combat Transitions, Overworld Sword Combat, Map Decorations & Scripting Overhaul',
+    highlights: [
+      'Combat Transitions & Victory Result Screen: Added two-phase diagonal slash + cross-fade transitions into/out of combat, persistent AMBUSH!! / DANGER!! in-combat banners, and an angular Victory Result Screen showing XP, Gold, dropped items, and hero level-ups/stat gains.',
+      'Overworld Sword & Escape Overhaul: Added directional M1/Space/F sword swing with animated sweep SVG & sfx_sword audio, directional AMBUSH!!/Normal/DANGER!! rules without pre-combat coin tosses, Escape Coin Toss with bonus enemy turns on failure, non-boss map removal on escape, and disabled escaping from Bosses & Guardians.',
+      'Map Decorations & Event Persistence: Added 50-prop Map Decorations tab (torches, trees, fountains, traps, statues, etc.) with passability/sight/interaction toggles and Stay vs. Disappear options for Events.',
+      'Scripting & Editor Upgrades: Replaced var_mod/var_damage with var_apply and unit-exclusive local var blocks, added lowest_hp/sp/mana_ally scopes and dmgDealt/lastDmg formula vars, skill copy/paste, right-click map node delete, 6-dot drag reordering, enemy skill sequences with AI cursor animations, and IndexedDB + localStorage dual autosave.',
+    ],
+  },
+  {
+    version: 'v2.9.0-dev15',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'In-Combat AMBUSH!! / DANGER!! Header Banner',
+    highlights: [
+      'Added a persistent slanted AMBUSH!! (gold/emerald) or DANGER!! (crimson) callout banner at the top-center of the Combat Screen matching the entry transition style.',
+    ],
+  },
+  {
+    version: 'v2.9.0-dev14',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'Victory Result Screen, Screen Cross-Fades & Boss Escape Fix',
+    highlights: [
+      'Added an angular Victory Result Screen on combat clear showing XP gained, Gold earned, dropped items, and each hero’s current level, XP progress bar, and level-up stat gains (+Max HP / +ATK).',
+      'Added a smooth dark cross-fade curtain when exiting the Result Screen back to the map, and deepened the combat entry transition backdrop so map and combat screens fuse cleanly.',
+      'Removed the Escape button and blocked escaping for both Boss-tier enemies and non-ambushable Guardians (ambushable === false / direct_fight).',
+    ],
+  },
+  {
+    version: 'v2.9.0-dev13',
+    date: '2026-12-05',
+    type: 'fix',
+    title: 'Two-Phase Combat Curtain Transition & Event Encounters',
+    highlights: [
+      'Upgraded the combat entry transition to a true two-phase curtain wipe: the flash, diagonal slash bars, and AMBUSH!!/DANGER!! banner cover the map, switch into the Combat screen behind the curtain, and wipe open to reveal the battle.',
+      'Applied the combat entry transition to Event-triggered combat encounters as well.',
+    ],
+  },
+  {
+    version: 'v2.9.0-dev12',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'Combat Entry Transitions, AMBUSH!!/DANGER!! & Escape Rules',
+    highlights: [
+      'Added a Persona/JRPG-style diagonal slash + flash combat transition when entering battle.',
+      'Removed pre-combat coin/dice tosses: sword-striking an unaware non-boss enemy triggers AMBUSH!! (Heroes First + 3 Shield), striking a chasing enemy triggers Normal combat, and getting caught by a non-boss enemy triggers DANGER!! (Enemies First). Bosses and Guardians always use the clean normal transition.',
+      'Escaping from a non-boss enemy now removes that enemy from the map, and the Escape button is disabled/removed during Boss battles.',
+    ],
+  },
+  {
+    version: 'v2.9.0-dev11',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'Escape Coin Toss & Combat Polish',
+    highlights: [
+      'Escape Combat now triggers a coin toss based on living ally vs. living enemy percentage and average level gap, complete with the coin flip animation.',
+      'On a failed escape (Tails), all living enemies immediately take 1 bonus turn before control returns to the current hero.',
+      'Fixed an issue where escaping while on the target-selection screen left the skill tab stuck on select-target upon re-entering combat.',
+    ],
+  },
+  {
+    version: 'v2.9.0-dev10',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'Animated Sword Sweep SVG & Sword Whoosh SFX',
+    highlights: [
+      'Replaced the static slash border with a full **320ms sweeping Sword SVG + glowing golden arc** (`.anim-sword-sweep`) pivoting in front of `YOU` toward the clicked M1 / facing direction.',
+      'Added a dedicated **`sfx_sword`** Web Audio whoosh & blade shimmer sound in `audioEngine.ts` when swinging.',
+    ],
+  },
+  {
+    version: 'v2.9.0-dev9',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'M1 (Left-Click) Directional Sword Swing',
+    highlights: [
+      'Bound **M1 (Left-Click)** on the Play Mode map to swing your sword directly toward the clicked cursor direction (`N`/`S`/`E`/`W`), while keeping `[Space]`/`[F]` and the mobile **Sword** button active.',
+    ],
+  },
+  {
+    version: 'v2.9.0-dev8',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'Overworld Sword Swing Mechanic',
+    highlights: [
+      'Changed map enemy initiation to an active **Sword Swing** (`[Space]` / `[F]` on PC or the **Sword** touch button on mobile): swinging renders a directional slash arc in front of `YOU` and strikes enemies within reach for an immediate **Hero Ambush** (First Strike + 3 Shield).',
+      'Passive walking contact with enemies no longer grants a free backstab—enemies bumping into you trigger a Front Clash or Enemy Advantage (if they catch you from behind).',
+    ],
+  },
+  {
+    version: 'v2.9.0-dev7',
+    date: '2026-12-05',
+    type: 'mini',
+    title: '50-Prop Map Decorations Tab & Persistent Event Triggers',
+    highlights: [
+      'Reorganized the `MapEditor` left palette into **Terrain**, **Tokens**, and **Deco (50)** tabs, featuring a searchable, categorized 4-column icon grid of **50 built-in decorations** (Nature, Dungeon & Ruins, Town & Interior, Magic & Shrines, Lighting & Utility).',
+      'Each placed decoration supports **Passable (Walk Through)**, **Blocks Enemy Sight**, and **Interactable (`[E]`)** with optional Narrative, Choices, On-Interact `EffectBuilder` scripts, and glowing lighting effects in Play Mode.',
+      'Added **After Resolving: Disappear / Stay on Map** (`persistAfterResolve`) to both **Event Triggers** and **Interactable Decorations**.',
+    ],
+  },
+  {
+    version: 'v2.9.0-dev6',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'var_apply (Declared Variables) & var (Unit-Exclusive Local Variables)',
+    highlights: [
+      'Replaced `var_mod` and `var_damage` in `EffectBuilder` dropdowns with **`var_apply`** and **`var`** (keeping legacy `var_mod`/`var_damage` working silently for older campaigns).',
+      '**`var_apply`**: Pick any variable declared in the **Variables & Rules** tab (e.g. `Burn`, `Wound`, `Doom`), and for Dictionary variables, edit all its keys (`dmg`, `count`, etc.) in a single block.',
+      '**`var`**: Declare and modify unit-exclusive local counters or tags (such as `Charge` or `Marked`) directly on `self`, `target`, or allies.',
+    ],
+  },
+  {
+    version: 'v2.9.0-dev5',
+    date: '2026-12-05',
+    type: 'fix',
+    title: 'Coin Flip Block Type Picker & Drag-Handle-Only Reordering',
+    highlights: [
+      'Restored full categorized block-type dropdown (`+ Add Heads Effect...`, `+ Add Tails Effect...`, `+ Add Nested Effect...`) inside `coin_flip` and `repeat` blocks in `EffectBuilder` so any effect (`Heal SP`, `Heal HP`, `Shield`, `Buff`, etc.) can be added.',
+      'Fixed text selection inside input boxes triggering card dragging: `draggable` is now armed only when grabbing the 6-dot `GripVertical` handle in `EffectBuilder`, `EntityCreator`, and `MapEditor`.',
+    ],
+  },
+  {
+    version: 'v2.9.0-dev4',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'Lowest HP/SP/Mana Ally Scopes & dmgDealt Formula Variable',
+    highlights: [
+      'Added **`lowest_hp_ally`**, **`lowest_sp_ally`**, and **`lowest_mana_ally`** target scopes to `EffectBuilder`, `scriptCodec`, and `scriptRunner` so Heal, Heal SP, Heal Mana, Shield, and Buff blocks can automatically target the neediest living ally.',
+      'Added **`dmgDealt`** (cumulative damage dealt so far in the skill) and **`lastDmg`** (most recent hit damage) to formula evaluation (`formula.ts` + `scriptRunner.ts`), enabling effects like healing 20% of damage dealt (`dmgDealt * 0.2`) on coin flip or follow-up blocks.',
+    ],
+  },
+  {
+    version: 'v2.9.0-dev3',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'Copy/Paste Skills, Blank New Variables & Right-Click Node Delete',
+    highlights: [
+      'Added **Copy & Paste Skill** buttons in `EntityCreator` so you can copy any Hero or Enemy ability (including all nested effect blocks) and paste it onto any other Hero or Enemy with fresh IDs.',
+      'New variables created via **+ Add Variable** in `VariablesEditor` now start completely blank (`name`, `initialDict`, and `description`).',
+      'Added **Right-Click to Delete Node** on the `MapEditor` grid (suppressing the browser context menu and removing any placed node at the clicked tile).',
+    ],
+  },
+  {
+    version: 'v2.9.0-dev2',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'Skill Coin/Dice Animations Above Battle Bar & 6-Dot Drag Reordering',
+    highlights: [
+      'Added live **Coin Flip & Dice Roll animations** above the bottom battle action bar whenever a Hero or Enemy skill triggers `coin_flip`, `coin_toss`, or `dice_gte`, revealing the Heads/Tails or dice result before impact.',
+      'Added **6-dot drag handles (`GripVertical`)** with drag-and-drop reordering to `EffectBuilder` script blocks (including nested blocks), `EntityCreator` skill cards, and `MapEditor` enemy skill sequence steps.',
+      'Fixed dictionary key input losing focus after typing one character in `VariablesEditor` by using a stable row key and `onBlur` empty-key fallback.',
+      'Added **IndexedDB + `localStorage` dual autosave** (`autosave.ts`) with a live `Autosaved` status badge in the top bar so large campaigns never silently lose edits on refresh.',
+    ],
+  },
+  {
+    version: 'v2.9.0-dev1',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'Enemy Skill Sequences, Smart Target Selection & Two-Step Cursor Animation',
+    highlights: [
+      'Added per-enemy slot **Skill Sequence** configuration on Map Enemy Nodes (`MapEditor`), with ordered steps, looping execution, and optional per-step **Target Rules** (`Auto`, `Lowest HP`, `Highest HP`, `Random`, `Self`, `Lowest HP Ally`, `Unbuffed Ally`).',
+      'Upgraded Enemy AI in Play Mode (`PlayAdventure`): falls back to priority-based Smart AI (heals/shields injured allies `< 60%` HP, ~30% chance to buff/shield unbuffed allies or self, otherwise attacks tactical hero targets) and deducts both `SP` and `Mana`.',
+      'Added **two-step enemy mouse cursor animation** across the battle arena: cursor glides to and clicks the chosen skill card, then glides onto the battle stage to highlight and click the chosen hero or ally/self token before executing.',
+    ],
+  },
   {
     version: 'v2.9.0',
     date: '2026-12-04',

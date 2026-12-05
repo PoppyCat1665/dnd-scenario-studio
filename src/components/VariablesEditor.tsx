@@ -35,12 +35,12 @@ export const VariablesEditor: React.FC<VariablesEditorProps> = ({
   const addVar = () => {
     const next: VariableDef = {
       id: `var_${Date.now().toString(36)}`,
-      name: 'Bleed',
+      name: '',
       scope: 'local',
       mode: 'dict',
       initialValue: 0,
-      initialDict: { dmg: 3, turns: 2 },
-      description: 'Custom Python-style dictionary variable.',
+      initialDict: {},
+      description: '',
     };
     onChangeVariables([...variables, next]);
   };
@@ -336,7 +336,7 @@ export const VariablesEditor: React.FC<VariablesEditorProps> = ({
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginTop: 8 }}>
                   {dictEntries.map(([k, val], kIdx) => (
                     <div
-                      key={`${k}-${kIdx}`}
+                      key={kIdx}
                       style={{
                         display: 'inline-flex',
                         alignItems: 'center',
@@ -354,9 +354,18 @@ export const VariablesEditor: React.FC<VariablesEditorProps> = ({
                           const newKey = e.target.value.replace(/[^A-Za-z0-9_]/g, '');
                           const nextDict: Record<string, number> = {};
                           dictEntries.forEach(([ek, ev], ei) => {
-                            nextDict[ei === kIdx ? (newKey || `key${ei}`) : ek] = ev;
+                            nextDict[ei === kIdx ? newKey : ek] = ev;
                           });
                           updateVar(idx, { ...v, initialDict: nextDict });
+                        }}
+                        onBlur={() => {
+                          if (!k.trim()) {
+                            const nextDict: Record<string, number> = {};
+                            dictEntries.forEach(([ek, ev], ei) => {
+                              nextDict[ei === kIdx ? `key${ei}` : ek] = ev;
+                            });
+                            updateVar(idx, { ...v, initialDict: nextDict });
+                          }
                         }}
                         placeholder="key"
                       />
@@ -424,21 +433,29 @@ export const VariablesEditor: React.FC<VariablesEditorProps> = ({
         <EffectBuilder
           blocks={globalCombatStart}
           onChange={onChangeGlobalCombatStart}
+          varNames={variables.map((v) => v.name).filter(Boolean)}
+          variableDefs={variables}
           title="Global On Combat Start"
         />
         <EffectBuilder
           blocks={globalCombatEnd}
           onChange={onChangeGlobalCombatEnd}
+          varNames={variables.map((v) => v.name).filter(Boolean)}
+          variableDefs={variables}
           title="Global On Combat End"
         />
         <EffectBuilder
           blocks={globalTurnStart}
           onChange={onChangeGlobalTurnStart}
+          varNames={variables.map((v) => v.name).filter(Boolean)}
+          variableDefs={variables}
           title="Global On Turn Start"
         />
         <EffectBuilder
           blocks={globalTurnEnd}
           onChange={onChangeGlobalTurnEnd}
+          varNames={variables.map((v) => v.name).filter(Boolean)}
+          variableDefs={variables}
           title="Global On Turn End"
         />
       </div>

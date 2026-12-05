@@ -23,7 +23,15 @@ function parseScope(raw: string): TargetScope | null {
   const norm = raw.trim().replace(/^["']|["']$/g, '').toLowerCase().replace(/\s+/g, '_');
   if (norm === 'all_enemy') return 'all_enemies';
   if (norm === 'all_ally') return 'all_allies';
-  if (norm === 'target' || norm === 'self' || norm === 'all_enemies' || norm === 'all_allies') {
+  if (
+    norm === 'target' ||
+    norm === 'self' ||
+    norm === 'all_enemies' ||
+    norm === 'all_allies' ||
+    norm === 'lowest_hp_ally' ||
+    norm === 'lowest_sp_ally' ||
+    norm === 'lowest_mana_ally'
+  ) {
     return norm;
   }
   return null;
@@ -186,6 +194,26 @@ export function blocksToScript(blocks: EffectBlock[], indent = 0): string {
         lines.push(`${pad}buff("${b.stat}", ${sign}, ${b.turns}, ${formatScope(b.scope)})`);
         break;
       }
+      case 'var_apply': {
+        if (b.dictValues && Object.keys(b.dictValues).length > 0) {
+          const kv = Object.entries(b.dictValues)
+            .map(([k, v]) => `${k}: ${v}`)
+            .join(', ');
+          lines.push(
+            `${pad}var_apply("${b.varScope}", "${b.varName}", {${kv}}, "${b.op}", ${formatScope(b.targetScope)})`
+          );
+        } else {
+          lines.push(
+            `${pad}var_apply("${b.varScope}", "${b.varName}", ${b.amount ?? 0}, "${b.op}", ${formatScope(b.targetScope)})`
+          );
+        }
+        break;
+      }
+      case 'var':
+        lines.push(
+          `${pad}var("${b.varName}", "${b.op === 'add' ? '+=' : '='}", ${b.amount}, ${formatScope(b.targetScope)})`
+        );
+        break;
       case 'var_mod':
         if (b.varScope === 'global') {
           lines.push(
@@ -566,6 +594,72 @@ export function scriptToBlocks(script: string): { blocks: EffectBlock[]; errors:
       continue;
     }
 
+    // var_apply("local", "Burn", {dmg: 3, count: 2}, "add", target) or var_apply("global", "Doom", 1, "add", self)
+    m = trimmed.match(
+      /^var_apply\(\s*["'](global|local)["']\s*,\s*["']([A-Za-z0-9_]+)["']\s*,\s*(\{[^}]*\}|-?\d+(?:\.\d+)?)\s*,\s*["'](add|set)["']\s*(?:,\s*([^)]+))?\s*\)$/i
+    );
+    if (m) {
+      const varScope = m[1].toLowerCase() as 'global' | 'local';
+      const scope = m[5] ? parseScope(m[5]) : 'self';
+      if (!scope) {
+        errors.push(`Line ${lineNum}: Unknown target "${m[5]}".`);
+        continue;
+      }
+      const rawVal = m[3].trim();
+      if (rawVal.startsWith('{')) {
+        const inner = rawVal.slice(1, -1).trim();
+        const dictValues: Record<string, number> = {};
+        if (inner) {
+          for (const part of inner.split(',')) {
+            const kv = part.match(/^\s*["']?([A-Za-z0-9_]+)["']?\s*:\s*(-?\d+(?:\.\d+)?)\s*$/);
+            if (kv) dictValues[kv[1]] = Number(kv[2]);
+          }
+        }
+        top.blocks.push({
+          id: nextBlockId('vapp'),
+          type: 'var_apply',
+          varScope,
+          varName: m[2],
+          op: m[4].toLowerCase() as 'add' | 'set',
+          dictValues,
+          targetScope: scope,
+        });
+      } else {
+        top.blocks.push({
+          id: nextBlockId('vapp'),
+          type: 'var_apply',
+          varScope,
+          varName: m[2],
+          op: m[4].toLowerCase() as 'add' | 'set',
+          amount: Number(rawVal),
+          targetScope: scope,
+        });
+      }
+      continue;
+    }
+
+    // var("Charge", "+=", 1, self)
+    m = trimmed.match(
+      /^var\(\s*["']([A-Za-z0-9_]+)["']\s*,\s*["'](\+=|=|add|set)["']\s*,\s*(-?\d+(?:\.\d+)?)\s*(?:,\s*([^)]+))?\s*\)$/i
+    );
+    if (m) {
+      const scope = m[4] ? parseScope(m[4]) : 'self';
+      if (!scope) {
+        errors.push(`Line ${lineNum}: Unknown target "${m[4]}".`);
+        continue;
+      }
+      const rawOp = m[2].toLowerCase();
+      top.blocks.push({
+        id: nextBlockId('var'),
+        type: 'var',
+        varName: m[1],
+        op: rawOp === '+=' || rawOp === 'add' ? 'add' : 'set',
+        amount: Number(m[3]),
+        targetScope: scope,
+      });
+      continue;
+    }
+
     // deal_var("local", "Burn", "dmg", target)
     m = trimmed.match(/^deal_var\(\s*["'](global|local)["']\s*,\s*["']([A-Za-z0-9_]+)["']\s*,\s*["']([A-Za-z0-9_]+)["']\s*,\s*([^)]+)\s*\)$/i);
     if (m) {
@@ -703,7 +797,17 @@ export function summarizeOutcomeRange(blocks: EffectBlock[]): string {
           shieldMin += b.min * mult;
           shieldMax += b.max * mult;
         }
-      } else if (b.type === 'heal_sp' || b.type === 'heal_mana' || b.type === 'skip_turn' || b.type === 'dict_mod' || b.type === 'var_mod' || b.type === 'var_damage' || b.type === 'item_mod') {
+      } else if (
+        b.type === 'heal_sp' ||
+        b.type === 'heal_mana' ||
+        b.type === 'skip_turn' ||
+        b.type === 'var_apply' ||
+        b.type === 'var' ||
+        b.type === 'dict_mod' ||
+        b.type === 'var_mod' ||
+        b.type === 'var_damage' ||
+        b.type === 'item_mod'
+      ) {
         hasStacks = true;
       } else if (b.type === 'coin_flip') {
         hasConditional = true;

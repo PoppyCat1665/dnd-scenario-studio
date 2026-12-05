@@ -24,6 +24,7 @@ import type {
   AwardedItem,
   CombatantState,
   CustomTerrainDef,
+  EnemyTargetRule,
   LootItem,
   MapPlacement,
   Scenario,
@@ -35,13 +36,14 @@ import type {
   VariableState,
   VoyageScriptSave,
 } from '../types/scenario';
-import { evaluateCondition, executeEffectBlocks } from '../engine/scriptRunner';
+import { evaluateCondition, executeEffectBlocks, type LuckEvent } from '../engine/scriptRunner';
 import { summarizeOutcomeRange } from '../engine/scriptCodec';
 import { randomInt, rollDice, tossCoin } from '../engine/dice';
 import { evaluateFormula } from '../engine/formula';
 import { openChest } from '../engine/loot';
 import { audioEngine } from '../engine/audioEngine';
 import { exportSaveVsp, importSaveVsp } from '../engine/scenarioIO';
+import { DECORATION_BY_ID } from '../data/decorations';
 
 interface PlayAdventureProps {
   scenario: Scenario;
@@ -216,6 +218,33 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     | null
   >(null);
   const [pendingConfirmSkill, setPendingConfirmSkill] = useState<Skill | null>(null);
+  const [escapeBonusQueue, setEscapeBonusQueue] = useState<{
+    enemyIds: string[];
+    returnTurnIndex: number;
+  } | null>(null);
+  const [combatTransition, setCombatTransition] = useState<{
+    variant: 'ambush' | 'danger' | 'normal';
+    label?: 'AMBUSH!!' | 'DANGER!!';
+    key: number;
+  } | null>(null);
+  const [combatEntryTag, setCombatEntryTag] = useState<'ambush' | 'danger' | null>(null);
+  const [victoryResult, setVictoryResult] = useState<{
+    totalXp: number;
+    totalGold: number;
+    droppedItems: AwardedItem[];
+    heroSummaries: Array<{
+      instanceId: string;
+      name: string;
+      prevLevel: number;
+      newLevel: number;
+      xp: number;
+      xpNeeded: number;
+      hpGain: number;
+      atkGain: number;
+      survived: boolean;
+    }>;
+  } | null>(null);
+  const [exitFade, setExitFade] = useState<number | null>(null);
   const [showTouchControls, setShowTouchControls] = useState(() =>
     typeof window !== 'undefined' &&
     (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window)
@@ -232,13 +261,22 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
   const [enemyAiPreview, setEnemyAiPreview] = useState<{
     skillId: string;
     targetId: string;
-    step: 'start' | 'moving' | 'clicking';
+    step: 'start' | 'moving_skill' | 'clicking_skill' | 'moving_target' | 'clicking_target';
     cursorX: number;
     cursorY: number;
+  } | null>(null);
+  const [luckAnim, setLuckAnim] = useState<{
+    actorName: string;
+    skillName: string;
+    events: LuckEvent[];
+    phase: 'rolling' | 'settled';
   } | null>(null);
   const [floatingPopups, setFloatingPopups] = useState<
     Array<{ id: string; targetId: string; text: string; color: string }>
   >([]);
+  const [swordSwing, setSwordSwing] = useState<{ facing: FacingDir; key: number } | null>(null);
+  const lastSwingAtRef = useRef<number>(0);
+  const battleContainerRef = useRef<HTMLDivElement>(null);
   const skillGridRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const [viewportSize, setViewportSize] = useState({ w: 1280, h: 720 });
@@ -350,6 +388,9 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     playerFacingRef.current = playerFacing;
   }, [playerFacing]);
 
+  const isBossEnemyIds = (enemyIds: string[]) =>
+    enemyIds.some((id) => scenario.enemies.find((e) => e.id === id)?.tier === 'boss');
+
   const startCombatWithEnemyIds = (
     enemyIds: string[],
     reason: string,
@@ -362,10 +403,12 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     const enemyFirst = advMode === 'enemy';
     if (enemyIds.length === 0) return;
     if (placementId) setActiveCombatPlacementId(placementId);
+    const placement = placementId ? activeMap?.placements.find((p) => p.id === placementId) : undefined;
     const spawnedEnemies: CombatantState[] = enemyIds
       .map((eid, idx): CombatantState | null => {
         const tmpl = scenario.enemies.find((e) => e.id === eid);
         if (!tmpl) return null;
+        const slotSeq = placement?.enemySkillSequences?.[idx];
         return {
           instanceId: `enemy_${tmpl.id}_${idx}_${Date.now().toString(36)}`,
           sourceId: tmpl.id,
@@ -384,6 +427,8 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
           initiative: rollDice(20, 1, tmpl.initiativeBonus).total,
           buffs: [],
           skills: tmpl.combatSkills,
+          skillSequence: slotSeq && slotSeq.length > 0 ? slotSeq : undefined,
+          skillSeqIndex: 0,
           onTurnStart: tmpl.onTurnStart,
           onTurnEnd: tmpl.onTurnEnd,
           onCombatStart: tmpl.onCombatStart,
@@ -443,11 +488,42 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     setTurnIndex(firstAlive >= 0 ? firstAlive : 0);
     setSelectedTargetId(spawnedEnemies[0].instanceId);
     setBattleSubMenu('skills');
+    setPendingTargetAction(null);
+    setPendingConfirmSkill(null);
+    setEscapeBonusQueue(null);
+    setVictoryResult(null);
+    setCombatEntryTag(advMode === 'hero' ? 'ambush' : advMode === 'enemy' ? 'danger' : null);
     onLog({
       category: 'system',
       title: `${firstStrike ? 'AMBUSH! First Strike: ' : 'Combat Started: '}${reason}`,
       details: [...spawnedEnemies.map((e) => `${e.name} (${e.maxHp} HP)`), ...combatStartLogs],
     });
+  };
+
+  const launchCombatWithTransition = (
+    enemyIds: string[],
+    reason: string,
+    advantage: 'hero' | 'enemy' | 'none' = 'none',
+    placementId?: string,
+    showCallout: boolean = true
+  ) => {
+    if (combatTransition) return;
+    const boss = isBossEnemyIds(enemyIds);
+    const variant: 'ambush' | 'danger' | 'normal' =
+      !boss && showCallout && advantage === 'hero'
+        ? 'ambush'
+        : !boss && showCallout && advantage === 'enemy'
+        ? 'danger'
+        : 'normal';
+    const label: 'AMBUSH!!' | 'DANGER!!' | undefined =
+      variant === 'ambush' ? 'AMBUSH!!' : variant === 'danger' ? 'DANGER!!' : undefined;
+    setCombatTransition({ variant, label, key: Date.now() });
+    setTimeout(() => {
+      startCombatWithEnemyIds(enemyIds, reason, advantage, placementId);
+    }, 460);
+    setTimeout(() => {
+      setCombatTransition(null);
+    }, 950);
   };
 
   // Clear combat & initialize live roaming/spawned enemies when switching map areas
@@ -563,12 +639,14 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   }, []);
 
   useEffect(() => {
-    if (isVictory && activeCombatPlacementId) {
+    if (isVictory && !victoryResult) {
       audioEngine.playSound('sfx_victory', scenario.mediaPool ?? []);
-      setDefeatedPlacementIds((prev) =>
-        prev.includes(activeCombatPlacementId) ? prev : [...prev, activeCombatPlacementId]
-      );
-      setActiveCombatPlacementId(null);
+      if (activeCombatPlacementId) {
+        setDefeatedPlacementIds((prev) =>
+          prev.includes(activeCombatPlacementId) ? prev : [...prev, activeCombatPlacementId]
+        );
+        setActiveCombatPlacementId(null);
+      }
 
       // Run On Combat End hooks for surviving heroes
       let curCombatants = combatants;
@@ -611,13 +689,43 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       const hpFormula = scenario.rules?.hpPerLevelFormula ?? '8';
       const dmgFormula = scenario.rules?.dmgPerLevelFormula ?? 'level * 2';
       const levelUpMsgs: string[] = [];
+      const heroSummaries: Array<{
+        instanceId: string;
+        name: string;
+        prevLevel: number;
+        newLevel: number;
+        xp: number;
+        xpNeeded: number;
+        hpGain: number;
+        atkGain: number;
+        survived: boolean;
+      }> = [];
 
       curCombatants = curCombatants.map((unit) => {
-        if (unit.kind !== 'character' || unit.currentHp <= 0) return unit;
-        let lvl = unit.level ?? 1;
+        if (unit.kind !== 'character') return unit;
+        const prevLevel = unit.level ?? 1;
+        if (unit.currentHp <= 0) {
+          const neededDead = Math.max(1, evalLevelFormula(xpFormula, prevLevel, prevLevel * 100));
+          heroSummaries.push({
+            instanceId: unit.instanceId,
+            name: unit.name,
+            prevLevel,
+            newLevel: prevLevel,
+            xp: unit.xp ?? 0,
+            xpNeeded: neededDead,
+            hpGain: 0,
+            atkGain: 0,
+            survived: false,
+          });
+          return unit;
+        }
+        let lvl = prevLevel;
         let xp = (unit.xp ?? 0) + totalXp;
         let maxHp = unit.maxHp;
         let curHp = unit.currentHp;
+        let totalHpGain = 0;
+        const weaponAtk = equippedGear[unit.sourceId]?.weapon?.atkBonus ?? 0;
+        const prevAtk = unit.atkBonus ?? evalLevelFormula(dmgFormula, prevLevel, prevLevel * 2) + weaponAtk;
         let needed = Math.max(1, evalLevelFormula(xpFormula, lvl, lvl * 100));
         while (xp >= needed) {
           xp -= needed;
@@ -625,17 +733,34 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
           const hpGain = evalLevelFormula(hpFormula, lvl, 8);
           maxHp += hpGain;
           curHp += hpGain;
+          totalHpGain += hpGain;
           levelUpMsgs.push(`${unit.name} reached Lv.${lvl}! (+${hpGain} Max HP)`);
           needed = Math.max(1, evalLevelFormula(xpFormula, lvl, lvl * 100));
         }
-        const weaponAtk = equippedGear[unit.sourceId]?.weapon?.atkBonus ?? 0;
         const atkBonus = evalLevelFormula(dmgFormula, lvl, lvl * 2) + weaponAtk;
+        heroSummaries.push({
+          instanceId: unit.instanceId,
+          name: unit.name,
+          prevLevel,
+          newLevel: lvl,
+          xp,
+          xpNeeded: needed,
+          hpGain: totalHpGain,
+          atkGain: Math.max(0, atkBonus - prevAtk),
+          survived: true,
+        });
         return { ...unit, level: lvl, xp, maxHp, currentHp: curHp, atkBonus };
       });
 
       setCombatants(curCombatants);
       setGlobalVars(curGlobal);
       setHeroes(curCombatants.filter((c) => c.kind === 'character'));
+      setVictoryResult({
+        totalXp,
+        totalGold,
+        droppedItems,
+        heroSummaries,
+      });
 
       const rewardParts: string[] = [];
       if (totalXp > 0) rewardParts.push(`+${totalXp} XP`);
@@ -655,9 +780,27 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isVictory, activeCombatPlacementId]);
+  }, [isVictory, activeCombatPlacementId, victoryResult]);
 
-  const activeActor = combatants[turnIndex];
+  const handleCloseVictoryResult = () => {
+    if (exitFade) return;
+    setExitFade(Date.now());
+    setTimeout(() => {
+      setVictoryResult(null);
+      setCombatants([]);
+      setPendingTargetAction(null);
+      setPendingConfirmSkill(null);
+      setEscapeBonusQueue(null);
+    }, 280);
+    setTimeout(() => {
+      setExitFade(null);
+    }, 620);
+  };
+
+  const bonusEnemyId = escapeBonusQueue?.enemyIds[0];
+  const activeActor = bonusEnemyId
+    ? combatants.find((c) => c.instanceId === bonusEnemyId) ?? combatants[turnIndex]
+    : combatants[turnIndex];
 
   const runLifecycleAndAdvance = (
     endingActor: CombatantState,
@@ -685,6 +828,52 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       curCombatants = endRes.updatedCombatants;
       curGlobal = endRes.updatedGlobalVars;
       hookLogs.push(...endRes.logs);
+    }
+
+    // If we are in a failed-escape bonus enemy turn queue, step through living bonus enemies first
+    if (escapeBonusQueue && escapeBonusQueue.enemyIds.length > 0) {
+      const remaining = escapeBonusQueue.enemyIds
+        .slice(1)
+        .filter((eid) => curCombatants.some((c) => c.instanceId === eid && c.currentHp > 0));
+      if (remaining.length > 0) {
+        setEscapeBonusQueue({ ...escapeBonusQueue, enemyIds: remaining });
+        if (hookLogs.length > 0) {
+          onLog({
+            category: 'system',
+            title: `Bonus Turn Hooks (${endingActor.name})`,
+            details: hookLogs,
+          });
+        }
+        setCombatants(curCombatants);
+        setGlobalVars(curGlobal);
+        setHeroes(curCombatants.filter((c) => c.kind === 'character'));
+        return;
+      }
+      // Bonus enemy turns finished -> return to the current Hero (or next living unit if that Hero fell)
+      const retIdx = escapeBonusQueue.returnTurnIndex;
+      setEscapeBonusQueue(null);
+      let resolvedIdx = retIdx;
+      if (!curCombatants[resolvedIdx] || curCombatants[resolvedIdx].currentHp <= 0) {
+        for (let step = 1; step <= curCombatants.length; step++) {
+          const cand = (retIdx + step) % curCombatants.length;
+          if (curCombatants[cand] && curCombatants[cand].currentHp > 0) {
+            resolvedIdx = cand;
+            break;
+          }
+        }
+      }
+      if (hookLogs.length > 0) {
+        onLog({
+          category: 'system',
+          title: `Bonus Turns Complete -> ${curCombatants[resolvedIdx]?.name ?? ''}`,
+          details: hookLogs,
+        });
+      }
+      setCombatants(curCombatants);
+      setGlobalVars(curGlobal);
+      setHeroes(curCombatants.filter((c) => c.kind === 'character'));
+      setTurnIndex(resolvedIdx);
+      return;
     }
 
     // Find next living combatant (skipping any whose skipTurns > 0)
@@ -823,9 +1012,9 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     }
   };
 
-  const isBusyAnimating = Boolean(battleAnim);
+  const isBusyAnimating = Boolean(battleAnim) || Boolean(luckAnim);
 
-  // Auto-AI for Enemy Turns (with fake player-like cursor clicking the skill button)
+  // Auto-AI for Enemy Turns (Skill Sequence + Smart AI + Two-Step Cursor Animation)
   useEffect(() => {
     if (!inCombat || !activeActor || activeActor.kind !== 'enemy' || activeActor.currentHp <= 0 || isBusyAnimating) {
       return;
@@ -843,103 +1032,262 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       return () => clearTimeout(t);
     }
 
-    const lowAlly = combatants.find(
-      (c) => c.kind === 'enemy' && c.currentHp > 0 && c.currentHp < c.maxHp * 0.5
-    );
-    const healSkill = activeActor.skills.find((s) =>
-      s.blocks.some((b) => b.type === 'heal')
-    );
-    const affordableSkills = activeActor.skills.filter(
-      (s) =>
-        (activeActor.currentSp ?? 100) >= (s.spCost ?? 0) &&
-        (activeActor.currentMana ?? 50) >= (s.manaCost ?? 0)
-    );
-    const pool = affordableSkills.length > 0 ? affordableSkills : activeActor.skills;
-    const chosenSkill =
-      lowAlly && healSkill && pool.includes(healSkill)
-        ? healSkill
-        : pool[Math.floor(Math.random() * pool.length)];
-
     const aliveEnemies = combatants.filter((c) => c.kind === 'enemy' && c.currentHp > 0);
-    const target =
-      chosenSkill.target === 'single_ally' || chosenSkill.target === 'random_ally'
-        ? aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)] ?? activeActor
-        : chosenSkill.target === 'self'
-        ? activeActor
-        : aliveHeroes[Math.floor(Math.random() * aliveHeroes.length)];
-    const atkType: SkillAttackType =
+    const curSp = activeActor.currentSp ?? 100;
+    const curMana = activeActor.currentMana ?? 50;
+    const isAffordable = (s: Skill) => curSp >= (s.spCost ?? 0) && curMana >= (s.manaCost ?? 0);
+
+    // 1) Try configured Skill Sequence (looping, skipping unaffordable steps)
+    let chosenSkill: Skill | undefined;
+    let chosenRule: EnemyTargetRule = 'auto';
+    let nextSeqIndex: number | undefined;
+
+    const seq = activeActor.skillSequence;
+    if (seq && seq.length > 0) {
+      const startIdx = (activeActor.skillSeqIndex ?? 0) % seq.length;
+      for (let offset = 0; offset < seq.length; offset++) {
+        const idx = (startIdx + offset) % seq.length;
+        const step = seq[idx];
+        const sk = activeActor.skills.find((s) => s.id === step.skillId);
+        if (sk && isAffordable(sk)) {
+          chosenSkill = sk;
+          chosenRule = step.targetRule ?? 'auto';
+          nextSeqIndex = (idx + 1) % seq.length;
+          break;
+        }
+      }
+    }
+
+    // 2) Priority-based Smart AI fallback (if no sequence or no sequence skill usable)
+    if (!chosenSkill) {
+      const affordableSkills = activeActor.skills.filter(isAffordable);
+      const pool = affordableSkills.length > 0 ? affordableSkills : activeActor.skills;
+
+      const lowAlly = aliveEnemies.find((c) => c.currentHp < c.maxHp * 0.6);
+      const healOrShieldSkill = pool.find((s) =>
+        s.blocks.some((b) => b.type === 'heal' || b.type === 'shield')
+      );
+      const buffSkill = pool.find((s) =>
+        s.blocks.some((b) => b.type === 'buff' || b.type === 'shield')
+      );
+      const hasUnbuffedAlly = aliveEnemies.some((c) => c.buffs.length === 0 || c.shield === 0);
+      const attackSkills = pool.filter(
+        (s) =>
+          s.target === 'single_enemy' ||
+          s.target === 'random_enemy' ||
+          s.target === 'all_enemies' ||
+          s.blocks.some((b) => b.type === 'damage' || b.type === 'var_damage')
+      );
+
+      if (lowAlly && healOrShieldSkill) {
+        chosenSkill = healOrShieldSkill;
+      } else if (buffSkill && hasUnbuffedAlly && Math.random() < 0.3) {
+        chosenSkill = buffSkill;
+      } else if (attackSkills.length > 0) {
+        chosenSkill = attackSkills[Math.floor(Math.random() * attackSkills.length)];
+      } else {
+        chosenSkill = pool[Math.floor(Math.random() * pool.length)];
+      }
+    }
+
+    // 3) Smart Target Selection (respects skill.target + optional per-step targetRule)
+    const pickEnemyTarget = (skill: Skill, rule: EnemyTargetRule): CombatantState => {
+      const isAllySkill =
+        skill.target === 'self' ||
+        skill.target === 'single_ally' ||
+        skill.target === 'random_ally' ||
+        skill.target === 'all_allies';
+
+      if (skill.target === 'self') return activeActor;
+
+      if (isAllySkill) {
+        if (rule === 'self') return activeActor;
+        if (rule === 'random') {
+          return aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)] ?? activeActor;
+        }
+        if (rule === 'unbuffed_ally') {
+          return aliveEnemies.find((c) => c.buffs.length === 0) ?? activeActor;
+        }
+        if (rule === 'lowest_hp_ally' || rule === 'lowest_hp') {
+          return [...aliveEnemies].sort((a, b) => a.currentHp / a.maxHp - b.currentHp / b.maxHp)[0] ?? activeActor;
+        }
+        if (rule === 'highest_hp') {
+          return [...aliveEnemies].sort((a, b) => b.currentHp - a.currentHp)[0] ?? activeActor;
+        }
+        // Auto smart ally targeting
+        const hasHealOrShield = skill.blocks.some((b) => b.type === 'heal' || b.type === 'shield');
+        if (hasHealOrShield) {
+          return [...aliveEnemies].sort((a, b) => a.currentHp / a.maxHp - b.currentHp / b.maxHp)[0] ?? activeActor;
+        }
+        return aliveEnemies.find((c) => c.buffs.length === 0) ?? activeActor;
+      }
+
+      // Hero-targeting skill
+      if (rule === 'random') {
+        return aliveHeroes[Math.floor(Math.random() * aliveHeroes.length)];
+      }
+      if (rule === 'highest_hp') {
+        return [...aliveHeroes].sort((a, b) => b.currentHp - a.currentHp)[0];
+      }
+      // 'auto' or 'lowest_hp' -> focus lowest HP% hero
+      return [...aliveHeroes].sort((a, b) => {
+        const pctDiff = a.currentHp / a.maxHp - b.currentHp / b.maxHp;
+        return pctDiff !== 0 ? pctDiff : a.currentHp - b.currentHp;
+      })[0];
+    };
+
+    const target = pickEnemyTarget(chosenSkill, chosenRule);
+    const isAllyTargeted = target.kind === 'enemy';
+    const rawAtkType: SkillAttackType =
       chosenSkill.attackType ??
       (chosenSkill.target === 'single_enemy' || chosenSkill.target === 'random_enemy' || chosenSkill.target === 'all_enemies'
         ? 'melee'
         : 'support');
+    const atkType: SkillAttackType = isAllyTargeted ? 'support' : rawAtkType;
+
+    const getRelCenter = (el: HTMLElement | null, fallbackX: number, fallbackY: number) => {
+      const container = battleContainerRef.current;
+      if (!el || !container) return { x: fallbackX, y: fallbackY };
+      const cRect = container.getBoundingClientRect();
+      const eRect = el.getBoundingClientRect();
+      return {
+        x: eRect.left - cRect.left + eRect.width * 0.55,
+        y: eRect.top - cRect.top + eRect.height * 0.52,
+      };
+    };
+
+    const gridEl = skillGridRef.current;
+    const startPos = getRelCenter(gridEl, 40, 420);
 
     setBanner(`${activeActor.name} is choosing an action...`);
     setEnemyAiPreview({
       skillId: chosenSkill.id,
       targetId: target.instanceId,
       step: 'start',
-      cursorX: 24,
-      cursorY: -22,
+      cursorX: startPos.x,
+      cursorY: startPos.y,
     });
 
-    const tMove = setTimeout(() => {
-      const grid = skillGridRef.current;
-      const btn = grid?.querySelector(`[data-skill-id="${chosenSkill.id}"]`) as HTMLElement | null;
-      const cx = btn ? btn.offsetLeft + btn.offsetWidth * 0.6 : 90;
-      const cy = btn ? btn.offsetTop + btn.offsetHeight * 0.55 : 24;
+    const tMoveSkill = setTimeout(() => {
+      const btn = skillGridRef.current?.querySelector(`[data-skill-id="${chosenSkill.id}"]`) as HTMLElement | null;
+      const pos = getRelCenter(btn, startPos.x + 80, startPos.y);
       setEnemyAiPreview({
         skillId: chosenSkill.id,
         targetId: target.instanceId,
-        step: 'moving',
-        cursorX: cx,
-        cursorY: cy,
+        step: 'moving_skill',
+        cursorX: pos.x,
+        cursorY: pos.y,
       });
-    }, 120);
+    }, 100);
 
-    const tClick = setTimeout(() => {
-      setEnemyAiPreview((prev) => (prev ? { ...prev, step: 'clicking' } : null));
-    }, 600);
+    const tClickSkill = setTimeout(() => {
+      setEnemyAiPreview((prev) => (prev ? { ...prev, step: 'clicking_skill' } : null));
+    }, 520);
+
+    const tMoveTarget = setTimeout(() => {
+      setBanner(
+        isAllyTargeted
+          ? `${activeActor.name} targets ${target.instanceId === activeActor.instanceId ? 'self' : target.name} with "${chosenSkill.name}"...`
+          : `${activeActor.name} targets ${target.name} with "${chosenSkill.name}"...`
+      );
+      const tokenEl = battleContainerRef.current?.querySelector(
+        `[data-combatant-id="${target.instanceId}"]`
+      ) as HTMLElement | null;
+      const pos = getRelCenter(tokenEl, isAllyTargeted ? 720 : 220, 220);
+      setEnemyAiPreview((prev) =>
+        prev
+          ? {
+              ...prev,
+              step: 'moving_target',
+              cursorX: pos.x,
+              cursorY: pos.y,
+            }
+          : null
+      );
+    }, 760);
+
+    const tClickTarget = setTimeout(() => {
+      setEnemyAiPreview((prev) => (prev ? { ...prev, step: 'clicking_target' } : null));
+    }, 1200);
 
     const tExecute = setTimeout(() => {
       setEnemyAiPreview(null);
-      const cost = chosenSkill.spCost ?? 0;
-      playSkillAnimation(activeActor.instanceId, target.instanceId, atkType, () => {
-        const withSpSpent = combatants.map((c) =>
-          c.instanceId === activeActor.instanceId
-            ? { ...c, currentSp: Math.max(0, (c.currentSp ?? 100) - cost) }
-            : c
-        );
-        const res = executeEffectBlocks(
-          chosenSkill.blocks,
-          activeActor.instanceId,
-          target.instanceId,
-          withSpSpent,
-          Math.random,
-          globalVars,
-          inventory
-        );
-        spawnPopupsFromDiff(combatants, res.updatedCombatants);
-        const summary = res.logs[0] ?? 'Executed.';
-        setBanner(`${activeActor.name} used "${chosenSkill.name}" → ${summary}`);
-        onLog({
-          category: 'auto_skill',
-          title: `[Enemy] ${activeActor.name} used "${chosenSkill.name}"`,
-          details: res.logs.length > 0 ? res.logs : ['Executed.'],
+      const spCost = chosenSkill.spCost ?? 0;
+      const manaCost = chosenSkill.manaCost ?? 0;
+      const withSpent = combatants.map((c) =>
+        c.instanceId === activeActor.instanceId
+          ? {
+              ...c,
+              currentSp: Math.max(0, (c.currentSp ?? 100) - spCost),
+              currentMana: Math.max(0, (c.currentMana ?? 50) - manaCost),
+              ...(nextSeqIndex !== undefined ? { skillSeqIndex: nextSeqIndex } : {}),
+            }
+          : c
+      );
+      const res = executeEffectBlocks(
+        chosenSkill.blocks,
+        activeActor.instanceId,
+        target.instanceId,
+        withSpent,
+        Math.random,
+        globalVars,
+        inventory
+      );
+
+      const finishEnemySkill = () => {
+        playSkillAnimation(activeActor.instanceId, target.instanceId, atkType, () => {
+          playScriptSounds(res.soundTriggers);
+          spawnPopupsFromDiff(combatants, res.updatedCombatants);
+          const summary = res.logs[0] ?? 'Executed.';
+          setBanner(`${activeActor.name} used "${chosenSkill.name}" → ${summary}`);
+          onLog({
+            category: 'auto_skill',
+            title: `[Enemy] ${activeActor.name} used "${chosenSkill.name}" (${target.name})`,
+            details: res.logs.length > 0 ? res.logs : ['Executed.'],
+          });
+          runLifecycleAndAdvance(activeActor, res.updatedCombatants, res.updatedGlobalVars);
         });
-        runLifecycleAndAdvance(activeActor, res.updatedCombatants, res.updatedGlobalVars);
-      });
-    }, 860);
+      };
+
+      if (res.luckEvents && res.luckEvents.length > 0) {
+        playLuckAnimation(activeActor.name, chosenSkill.name, res.luckEvents, finishEnemySkill);
+      } else {
+        finishEnemySkill();
+      }
+    }, 1450);
 
     return () => {
-      clearTimeout(tMove);
-      clearTimeout(tClick);
+      clearTimeout(tMoveSkill);
+      clearTimeout(tClickSkill);
+      clearTimeout(tMoveTarget);
+      clearTimeout(tClickTarget);
       clearTimeout(tExecute);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inCombat, turnIndex, activeActor?.instanceId, isBusyAnimating]);
 
+  const playLuckAnimation = (
+    actorName: string,
+    skillName: string,
+    events: LuckEvent[],
+    onDone: () => void
+  ) => {
+    const hasCoin = events.some((e) => e.kind === 'coin');
+    const hasDice = events.some((e) => e.kind === 'dice');
+    if (hasCoin) audioEngine.playSound('sfx_coin', scenario.mediaPool ?? []);
+    if (hasDice) audioEngine.playSound('sfx_dice', scenario.mediaPool ?? []);
+    setLuckAnim({ actorName, skillName, events, phase: 'rolling' });
+    setTimeout(() => {
+      setLuckAnim((prev) => (prev ? { ...prev, phase: 'settled' } : null));
+      setTimeout(() => {
+        setLuckAnim(null);
+        onDone();
+      }, 500);
+    }, 520);
+  };
+
   const executeHeroSkillOnTarget = (skill: Skill, explicitTargetId?: string) => {
-    if (!activeActor || activeActor.kind !== 'character' || battleAnim) return;
+    if (!activeActor || activeActor.kind !== 'character' || battleAnim || luckAnim) return;
     const cost = skill.spCost ?? 0;
     const mCost = skill.manaCost ?? 0;
     const curSp = activeActor.currentSp ?? 100;
@@ -971,42 +1319,51 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         ? 'melee'
         : 'support');
 
-    playSkillAnimation(activeActor.instanceId, target?.instanceId, atkType, () => {
-      audioEngine.playSound(atkType === 'magic' || atkType === 'support' ? 'sfx_magic' : 'sfx_hit', scenario.mediaPool ?? []);
-      const withSpSpent = combatants.map((c) =>
-        c.instanceId === activeActor.instanceId
-          ? {
-              ...c,
-              currentSp: Math.max(0, (c.currentSp ?? 100) - cost),
-              currentMana: Math.max(0, (c.currentMana ?? 50) - mCost),
-            }
-          : c
-      );
-      const res = executeEffectBlocks(
-        skill.blocks,
-        activeActor.instanceId,
-        target?.instanceId,
-        withSpSpent,
-        Math.random,
-        globalVars,
-        inventory
-      );
-      playScriptSounds(res.soundTriggers);
-      spawnPopupsFromDiff(combatants, res.updatedCombatants);
-      if (res.goldDelta !== 0) onAwardLoot(res.goldDelta, []);
-      const summary = res.logs[0] ?? 'Executed.';
-      setBanner(`${activeActor.name} used "${skill.name}" → ${summary}`);
-      onLog({
-        category: 'auto_skill',
-        title: `${activeActor.name} used "${skill.name}"`,
-        details: res.logs.length > 0 ? res.logs : ['Executed.'],
+    const withSpSpent = combatants.map((c) =>
+      c.instanceId === activeActor.instanceId
+        ? {
+            ...c,
+            currentSp: Math.max(0, (c.currentSp ?? 100) - cost),
+            currentMana: Math.max(0, (c.currentMana ?? 50) - mCost),
+          }
+        : c
+    );
+    const res = executeEffectBlocks(
+      skill.blocks,
+      activeActor.instanceId,
+      target?.instanceId,
+      withSpSpent,
+      Math.random,
+      globalVars,
+      inventory
+    );
+
+    const finishHeroSkill = () => {
+      playSkillAnimation(activeActor.instanceId, target?.instanceId, atkType, () => {
+        audioEngine.playSound(atkType === 'magic' || atkType === 'support' ? 'sfx_magic' : 'sfx_hit', scenario.mediaPool ?? []);
+        playScriptSounds(res.soundTriggers);
+        spawnPopupsFromDiff(combatants, res.updatedCombatants);
+        if (res.goldDelta !== 0) onAwardLoot(res.goldDelta, []);
+        const summary = res.logs[0] ?? 'Executed.';
+        setBanner(`${activeActor.name} used "${skill.name}" → ${summary}`);
+        onLog({
+          category: 'auto_skill',
+          title: `${activeActor.name} used "${skill.name}"`,
+          details: res.logs.length > 0 ? res.logs : ['Executed.'],
+        });
+        runLifecycleAndAdvance(activeActor, res.updatedCombatants, res.updatedGlobalVars);
       });
-      runLifecycleAndAdvance(activeActor, res.updatedCombatants, res.updatedGlobalVars);
-    });
+    };
+
+    if (res.luckEvents && res.luckEvents.length > 0) {
+      playLuckAnimation(activeActor.name, skill.name, res.luckEvents, finishHeroSkill);
+    } else {
+      finishHeroSkill();
+    }
   };
 
   const handleHeroSkill = (skill: Skill) => {
-    if (!activeActor || activeActor.kind !== 'character' || battleAnim) return;
+    if (!activeActor || activeActor.kind !== 'character' || battleAnim || luckAnim) return;
     const cost = skill.spCost ?? 0;
     const mCost = skill.manaCost ?? 0;
     const curSp = activeActor.currentSp ?? 100;
@@ -1232,8 +1589,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     prevPos: { x: number; y: number },
     encDir: 'player_behind' | 'enemy_behind' | 'front'
   ) => {
-    if (inCombat || isDefeat || rollOverlay || ambushPrompt) return;
-    const rules = scenario.rules;
+    if (inCombat || isDefeat || rollOverlay || ambushPrompt || combatTransition) return;
     if (!isAmbushable) {
       // Guardian: show Engage & Fight / I'm not ready (Step Back)
       setAmbushPrompt({
@@ -1247,91 +1603,15 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       return;
     }
 
-    if (rules?.directionalAmbushEnabled === false) {
-      const leadHero = livingHeroes[0] ?? heroes[0];
-      const spMax = leadHero?.maxSp ?? 100;
-      const spCur = leadHero?.currentSp ?? spMax;
-      const spPct = spMax > 0 ? (spCur / spMax) * 100 : 100;
-      const spCoinPct = Math.max(15, Math.min(90, Math.round(25 + spPct * 0.6)));
-      const flip = tossCoin(Math.random, spCoinPct);
-      const ok = flip === 'Heads';
-      triggerAnimatedCheck(
-        'coin',
-        `Encounter: ${enemyName}`,
-        flip.toUpperCase(),
-        ok ? `HEADS (${spCoinPct}%)! Hero Ambush — All Heroes First + 3 Shield!` : `TAILS! Normal randomized combat!`,
-        ok,
-        () => startCombatWithEnemyIds(enemyIds, enemyName, ok ? 'hero' : 'none', placement.id)
-      );
+    if (isBossEnemyIds(enemyIds)) {
+      setBanner(`Encountered ${enemyName}!`);
+      launchCombatWithTransition(enemyIds, enemyName, 'none', placement.id, false);
       return;
     }
 
-    if (encDir === 'enemy_behind') {
-      setBanner(`${enemyName} struck from behind! Enemy Advantage — all enemies act first!`);
-      startCombatWithEnemyIds(enemyIds, `${enemyName} (Ambushed from Behind!)`, 'enemy', placement.id);
-      return;
-    }
-
-    if (encDir === 'player_behind') {
-      const mode = rules?.backstabCheckMode ?? 'd20';
-      if (mode === 'd20') {
-        const successMin = rules?.backstabSuccessMin ?? 12;
-        const fumbleMax = rules?.backstabFumbleMax ?? 1;
-        const roll = rollDice(20, 1, 0);
-        const adv: 'hero' | 'enemy' | 'none' =
-          roll.total >= successMin ? 'hero' : roll.total <= fumbleMax ? 'enemy' : 'none';
-        const ok = adv === 'hero';
-        const subtitle =
-          adv === 'hero'
-            ? `Rolled ${roll.total} (>= ${successMin})! Hero Ambush — All Heroes First + 3 Shield!`
-            : adv === 'enemy'
-            ? `Rolled ${roll.total} (<= ${fumbleMax})! Fumbled — Enemy Advantage!`
-            : `Rolled ${roll.total} — Normal randomized combat!`;
-        triggerAnimatedCheck(
-          'dice',
-          `Backstab ${enemyName}! (d20)`,
-          String(roll.total),
-          subtitle,
-          ok,
-          () => startCombatWithEnemyIds(enemyIds, enemyName, adv, placement.id)
-        );
-      } else {
-        const pct = rules?.backstabCoinHeadsPct ?? 85;
-        const flip = tossCoin(Math.random, pct);
-        const ok = flip === 'Heads';
-        triggerAnimatedCheck(
-          'coin',
-          `Backstab ${enemyName}!`,
-          flip.toUpperCase(),
-          ok ? `HEADS (${pct}%)! Hero Ambush — All Heroes Act First + 3 Shield!` : 'TAILS! Normal randomized combat!',
-          ok,
-          () => startCombatWithEnemyIds(enemyIds, enemyName, ok ? 'hero' : 'none', placement.id)
-        );
-      }
-      return;
-    }
-
-    // Face-to-face / side clash -> Level-Difference Coin Flip
-    const leadHero = livingHeroes[0] ?? heroes[0];
-    const heroLevel = leadHero?.level ?? 1;
-    const enemyTemplates = enemyIds.map((id) => scenario.enemies.find((e) => e.id === id)).filter(Boolean);
-    const enemyLevel =
-      enemyTemplates.length > 0
-        ? Math.round(enemyTemplates.reduce((s, e) => s + (e?.level ?? 1), 0) / enemyTemplates.length)
-        : 1;
-    const levelClashPct = Math.max(15, Math.min(90, 50 + (heroLevel - enemyLevel) * 12));
-    const flip = tossCoin(Math.random, levelClashPct);
-    const ok = flip === 'Heads';
-    triggerAnimatedCheck(
-      'coin',
-      `Clash with ${enemyName} (Lv.${enemyLevel} vs Lv.${heroLevel})`,
-      flip.toUpperCase(),
-      ok
-        ? `HEADS (${levelClashPct}%)! Hero Ambush — All Heroes Act First + 3 Shield!`
-        : `TAILS (${levelClashPct}%)! Enemy Advantage — All Enemies Act First!`,
-      ok,
-      () => startCombatWithEnemyIds(enemyIds, enemyName, ok ? 'hero' : 'enemy', placement.id)
-    );
+    // Non-boss enemy struck/caught us -> DANGER!! (Enemies act first)
+    setBanner(`⚠️ ${enemyName} caught you! DANGER!! — Enemies act first!`);
+    launchCombatWithTransition(enemyIds, `${enemyName} (DANGER!)`, 'enemy', placement.id, true);
   };
 
   const isCustomTerrainPassable = (ct: CustomTerrainDef): boolean => {
@@ -1341,6 +1621,13 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     if (!dummyActor) return false;
     const dummyLogs: string[] = [];
     return evaluateCondition(ct.passableCondition, dummyActor, undefined, globalVars, inventory, dummyLogs, Math.random);
+  };
+
+  const isEventOrDecoGone = (p: MapPlacement): boolean => {
+    if (!resolvedEventIds.includes(p.id)) return false;
+    if (p.kind === 'event') return !p.persistAfterResolve;
+    if (p.kind === 'decoration' && p.interactable) return p.persistAfterResolve === false;
+    return false;
   };
 
   const canStandAt = (px: number, py: number, map: NonNullable<typeof activeMap>, radius = 0.33): boolean => {
@@ -1359,6 +1646,15 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         if (ct && !isCustomTerrainPassable(ct)) return false;
         const door = map.placements.find((p) => p.x === tx && p.y === ty && p.kind === 'door');
         if (door && !isDoorOpen(door)) return false;
+        const solidDeco = map.placements.find(
+          (p) =>
+            p.x === tx &&
+            p.y === ty &&
+            p.kind === 'decoration' &&
+            !isEventOrDecoGone(p) &&
+            p.passable === false
+        );
+        if (solidDeco) return false;
       }
     }
     return true;
@@ -1454,9 +1750,15 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       } else if (p.kind === 'savepoint') {
         const d = Math.hypot(p.x - px, p.y - py);
         if (d <= 1.25 && (!best || d < best.dist)) best = { placement: p, actionLabel: p.label || 'Save (.vsp)', dist: d };
-      } else if (p.kind === 'event' && !resolvedEventIds.includes(p.id)) {
+      } else if (p.kind === 'event' && !isEventOrDecoGone(p)) {
         const d = Math.hypot(p.x - px, p.y - py);
         if (d <= 1.25 && (!best || d < best.dist)) best = { placement: p, actionLabel: p.label || 'Inspect', dist: d };
+      } else if (p.kind === 'decoration' && p.interactable && !isEventOrDecoGone(p)) {
+        const d = Math.hypot(p.x - px, p.y - py);
+        const defName = DECORATION_BY_ID[p.decorationId ?? p.refId]?.name;
+        if (d <= 1.25 && (!best || d < best.dist)) {
+          best = { placement: p, actionLabel: p.label || defName || 'Inspect', dist: d };
+        }
       } else if (p.kind === 'portal') {
         const d = Math.hypot(p.x - px, p.y - py);
         if (d <= 1.15 && (!best || d < best.dist)) best = { placement: p, actionLabel: p.label || 'Enter Portal', dist: d };
@@ -1470,6 +1772,33 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
 
   const nearbyInteractable = getNearbyInteractable(partyPos.x, partyPos.y, activeMap);
 
+  const runPlacementInteractBlocks = (p: MapPlacement) => {
+    if (!p.onInteractBlocks || p.onInteractBlocks.length === 0) return;
+    const actor = livingHeroes[0] ?? heroes[0];
+    if (!actor) return;
+    const res = executeEffectBlocks(
+      p.onInteractBlocks,
+      actor.instanceId,
+      actor.instanceId,
+      heroes,
+      Math.random,
+      globalVars,
+      inventory
+    );
+    playScriptSounds(res.soundTriggers);
+    setHeroes(res.updatedCombatants.filter((c) => c.kind === 'character'));
+    setGlobalVars(res.updatedGlobalVars);
+    if (res.goldDelta !== 0) onAwardLoot(res.goldDelta, []);
+    if (res.logs.length > 0) {
+      setBanner(res.logs[0]);
+      onLog({
+        category: 'auto_skill',
+        title: `${p.eventTitle ?? p.label ?? DECORATION_BY_ID[p.decorationId ?? p.refId]?.name ?? 'Interact'}`,
+        details: res.logs,
+      });
+    }
+  };
+
   const interactWith = (p: MapPlacement) => {
     if (p.kind === 'chest' && !openedChestIds.includes(p.refId)) {
       openSpecificChest(p.refId, false);
@@ -1477,8 +1806,17 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       setActiveShop(p);
     } else if (p.kind === 'savepoint') {
       setActiveSavepoint(p);
-    } else if (p.kind === 'event' && !resolvedEventIds.includes(p.id)) {
+    } else if (p.kind === 'event' && !isEventOrDecoGone(p)) {
       setActiveEvent(p);
+    } else if (p.kind === 'decoration' && p.interactable && !isEventOrDecoGone(p)) {
+      const hasModalContent =
+        Boolean(p.eventNarrative?.trim()) || (p.eventChoices && p.eventChoices.length > 0);
+      if (hasModalContent) {
+        setActiveEvent(p);
+      } else {
+        runPlacementInteractBlocks(p);
+        setResolvedEventIds((prev) => (prev.includes(p.id) ? prev : [...prev, p.id]));
+      }
     } else if (p.kind === 'portal') {
       switchMapArea(p.refId, p.targetX, p.targetY);
     } else if (p.kind === 'door' && !isDoorOpen(p)) {
@@ -1512,7 +1850,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     }
   };
 
-  // Line-of-Sight raycast blocked by walls, water, and closed doors
+  // Line-of-Sight raycast blocked by walls, water, closed doors, and sight-blocking decorations
   const hasLineOfSight = (x0: number, y0: number, x1: number, y1: number): boolean => {
     const map = activeMap;
     if (!map) return false;
@@ -1533,6 +1871,15 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         if (ct?.blocksSight) return false;
         const door = map.placements.find((p) => p.x === cx && p.y === cy && p.kind === 'door');
         if (door && !isDoorOpen(door)) return false;
+        const sightDeco = map.placements.find(
+          (p) =>
+            p.x === cx &&
+            p.y === cy &&
+            p.kind === 'decoration' &&
+            !isEventOrDecoGone(p) &&
+            p.blocksSight === true
+        );
+        if (sightDeco) return false;
       }
       const e2 = 2 * err;
       if (e2 > -dy) {
@@ -1550,7 +1897,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   const isMapPaused =
     inCombat ||
     isDefeat ||
-    Boolean(activeEvent || activeShop || activeSavepoint || ambushPrompt || rollOverlay || bagOpen);
+    Boolean(activeEvent || activeShop || activeSavepoint || ambushPrompt || rollOverlay || combatTransition || victoryResult || exitFade || bagOpen);
   const resolveEncounterRef = useRef(resolveDirectionalEncounter);
   useEffect(() => {
     resolveEncounterRef.current = resolveDirectionalEncounter;
@@ -1733,9 +2080,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
             const relDx = fx - px;
             const relDy = fy - py;
             let encDir: 'player_behind' | 'enemy_behind' | 'front' = 'front';
-            if (playerMoved && isBackstab(relDx, relDy, facing)) {
-              encDir = 'player_behind';
-            } else if (chasing && isBackstab(-relDx, -relDy, curPlayerFacing)) {
+            if (chasing && isBackstab(-relDx, -relDy, curPlayerFacing)) {
               encDir = 'enemy_behind';
             }
             caughtBy = { foe: { ...foe, x: fx, y: fy, chasing, facing }, encDir };
@@ -1789,7 +2134,70 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isMapPaused, activeMap, defeatedPlacementIds]);
 
-  // Keyboard held movement (WASD / Arrows) & [E] Interact
+  const swingSword = (overrideFacing?: FacingDir) => {
+    if (isMapPaused || !activeMap) return;
+    const now = performance.now();
+    if (now - lastSwingAtRef.current < 340) return;
+    lastSwingAtRef.current = now;
+
+    const facing = overrideFacing ?? playerFacingRef.current;
+    if (overrideFacing) {
+      playerFacingRef.current = overrideFacing;
+      setPlayerFacing(overrideFacing);
+    }
+    const [fxDir, fyDir] = FACING_VEC[facing];
+    setSwordSwing({ facing, key: Date.now() });
+    audioEngine.playSound('sfx_sword', scenario.mediaPool ?? []);
+    setTimeout(() => {
+      setSwordSwing((cur) => (cur && Date.now() - cur.key >= 300 ? null : cur));
+    }, 320);
+
+    const px = partyPosRef.current.x;
+    const py = partyPosRef.current.y;
+    const hitFoe = liveEnemiesRef.current.find((foe) => {
+      if (defeatedPlacementIds.includes(foe.id) || foe.id === activeCombatPlacementId) return false;
+      const dx = foe.x - px;
+      const dy = foe.y - py;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 1.55) return false;
+      const dot = dx * fxDir + dy * fyDir;
+      return dist < 0.75 || dot >= 0.15 * dist;
+    });
+
+    if (hitFoe) {
+      encounterCooldownRef.current = now + 900;
+      if (!hitFoe.ambushable) {
+        resolveEncounterRef.current(
+          {
+            id: hitFoe.id,
+            kind: 'enemy',
+            refId: hitFoe.enemyIds[0] ?? '',
+            enemyIds: hitFoe.enemyIds,
+            ambushable: false,
+            x: Math.round(hitFoe.x),
+            y: Math.round(hitFoe.y),
+            label: hitFoe.label,
+          },
+          hitFoe.label,
+          hitFoe.enemyIds,
+          false,
+          { x: px, y: py },
+          'front'
+        );
+      } else if (isBossEnemyIds(hitFoe.enemyIds)) {
+        setBanner(`⚔️ Engaged ${hitFoe.label}!`);
+        launchCombatWithTransition(hitFoe.enemyIds, hitFoe.label, 'none', hitFoe.id, false);
+      } else if (!hitFoe.chasing) {
+        setBanner(`⚔️ AMBUSH!! Struck ${hitFoe.label} unaware — All Heroes First + 3 Shield!`);
+        launchCombatWithTransition(hitFoe.enemyIds, `${hitFoe.label} (AMBUSH!)`, 'hero', hitFoe.id, true);
+      } else {
+        setBanner(`⚔️ Sword Clash with ${hitFoe.label}!`);
+        launchCombatWithTransition(hitFoe.enemyIds, hitFoe.label, 'none', hitFoe.id, false);
+      }
+    }
+  };
+
+  // Keyboard held movement (WASD / Arrows), [E] Interact, and [Space]/[F] Swing Sword
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (activeEvent || activeShop || activeSavepoint || rollOverlay || ambushPrompt || inCombat) return;
@@ -1803,6 +2211,9 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         e.preventDefault();
         const near = getNearbyInteractable(partyPosRef.current.x, partyPosRef.current.y, activeMap);
         if (near) interactWith(near.placement);
+      } else if (e.key === ' ' || e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        swingSword();
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -1881,20 +2292,25 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   const handleEventChoice = (choice: SceneChoice) => {
     const evt = activeEvent;
     setActiveEvent(null);
-    if (evt) setResolvedEventIds((prev) => [...prev, evt.id]);
+    if (evt) {
+      setResolvedEventIds((prev) => (prev.includes(evt.id) ? prev : [...prev, evt.id]));
+      if (evt.onInteractBlocks && evt.onInteractBlocks.length > 0) {
+        runPlacementInteractBlocks(evt);
+      }
+    }
 
     const applyOutcome = (succeeded: boolean) => {
       if (succeeded) {
         setBanner(choice.successText);
         if (choice.combatEnemyIds && choice.combatEnemyIds.length > 0) {
-          startCombatWithEnemyIds(choice.combatEnemyIds, evt?.eventTitle ?? 'Ambush');
+          launchCombatWithTransition(choice.combatEnemyIds, evt?.eventTitle ?? 'Ambush', 'none', undefined, false);
         } else if (choice.successMapId) {
           switchMapArea(choice.successMapId, choice.successX, choice.successY);
         }
       } else {
         setBanner(choice.failText ?? 'Failed!');
         if (choice.failEnemyIds && choice.failEnemyIds.length > 0) {
-          startCombatWithEnemyIds(choice.failEnemyIds, `${evt?.eventTitle ?? 'Encounter'} (Caught!)`);
+          launchCombatWithTransition(choice.failEnemyIds, `${evt?.eventTitle ?? 'Encounter'} (Caught!)`, 'none', undefined, false);
         }
       }
     };
@@ -1999,15 +2415,79 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     );
   };
 
-  const handleEscapeBattle = () => {
-    setCombatants([]);
-    setActiveCombatPlacementId(null);
-    setBanner('Escaped from battle!');
-    onLog({
-      category: 'system',
-      title: 'Escaped Battle',
-      details: ['Party retreated to explore the map.'],
+  const activeCombatPlacement = activeCombatPlacementId
+    ? activeMap?.placements.find((p) => p.id === activeCombatPlacementId)
+    : undefined;
+  const isBossCombat =
+    activeCombatPlacement?.ambushable === false ||
+    combatants.some((c) => {
+      if (c.kind !== 'enemy') return false;
+      const tmpl = scenario.enemies.find((e) => e.id === c.sourceId);
+      return tmpl?.tier === 'boss' || tmpl?.encounterBehavior === 'direct_fight';
     });
+
+  const handleEscapeBattle = () => {
+    if (!inCombat || isBossCombat || battleAnim || luckAnim || escapeBonusQueue || activeActor?.kind !== 'character') return;
+    setPendingTargetAction(null);
+    setPendingConfirmSkill(null);
+
+    const totalHeroes = Math.max(1, battleHeroes.length);
+    const totalEnemies = Math.max(1, battleEnemies.length);
+    const allyLivingPct = (livingHeroes.length / totalHeroes) * 100;
+    const enemyLivingPct = (livingEnemies.length / totalEnemies) * 100;
+    const avgHeroLv = battleHeroes.reduce((s, h) => s + (h.level ?? 1), 0) / totalHeroes;
+    const avgEnemyLv = battleEnemies.reduce((s, e) => s + (e.level ?? 1), 0) / totalEnemies;
+    const chancePct = Math.max(
+      10,
+      Math.min(95, Math.round(50 + (allyLivingPct - enemyLivingPct) * 0.35 + (avgHeroLv - avgEnemyLv) * 6))
+    );
+
+    const flip = tossCoin(Math.random, chancePct);
+    const succeeded = flip === 'Heads';
+    const escapedPlacementId = activeCombatPlacementId;
+
+    playLuckAnimation(
+      activeActor.name,
+      'Escape Attempt',
+      [{ kind: 'coin', result: flip, chancePct, label: `Escape (${chancePct}% Heads)` }],
+      () => {
+        if (succeeded) {
+          if (escapedPlacementId && !isBossCombat) {
+            setDefeatedPlacementIds((prev) =>
+              prev.includes(escapedPlacementId) ? prev : [...prev, escapedPlacementId]
+            );
+          }
+          setCombatants([]);
+          setActiveCombatPlacementId(null);
+          setPendingTargetAction(null);
+          setPendingConfirmSkill(null);
+          setEscapeBonusQueue(null);
+          setBanner('Escaped from battle!');
+          onLog({
+            category: 'coin_toss',
+            title: `Escaped Battle (${chancePct}% Heads -> HEADS)`,
+            details: [
+              `Allies: ${livingHeroes.length}/${totalHeroes} (${Math.round(allyLivingPct)}%) vs Enemies: ${livingEnemies.length}/${totalEnemies} (${Math.round(enemyLivingPct)}%), Lv gap ${(avgHeroLv - avgEnemyLv).toFixed(1)}`,
+              'Party retreated safely to explore the map.',
+            ],
+          });
+        } else {
+          const bonusIds = livingEnemies.map((e) => e.instanceId);
+          setBanner(`Escape failed (${chancePct}% Heads -> TAILS)! Enemies get 1 bonus turn!`);
+          onLog({
+            category: 'coin_toss',
+            title: `Escape Failed (${chancePct}% Heads -> TAILS)`,
+            details: [
+              `Allies: ${livingHeroes.length}/${totalHeroes} (${Math.round(allyLivingPct)}%) vs Enemies: ${livingEnemies.length}/${totalEnemies} (${Math.round(enemyLivingPct)}%), Lv gap ${(avgHeroLv - avgEnemyLv).toFixed(1)}`,
+              `${bonusIds.length} living enemy unit(s) get 1 bonus turn before ${activeActor.name} acts.`,
+            ],
+          });
+          if (bonusIds.length > 0) {
+            setEscapeBonusQueue({ enemyIds: bonusIds, returnTurnIndex: turnIndex });
+          }
+        }
+      }
+    );
   };
 
   const displayHeroes =
@@ -2021,6 +2501,10 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   useEffect(() => {
     setHoveredCombatantId(null);
     setPendingConfirmSkill(null);
+    if (!inCombat) {
+      setPendingTargetAction(null);
+      setEscapeBonusQueue(null);
+    }
   }, [inCombat, turnIndex, activeEvent, pendingTargetAction]);
 
   useEffect(() => {
@@ -2061,9 +2545,23 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       }}
     >
       {/* ===================== FULLSCREEN MAP SCREEN ===================== */}
-      {!inCombat && activeMap && (
+      {!(inCombat || Boolean(victoryResult)) && activeMap && (
         <>
           <div
+            onPointerDown={(e) => {
+              if (e.button !== 0 || e.pointerType === 'touch') return;
+              const rect = viewportRef.current?.getBoundingClientRect();
+              if (!rect) {
+                swingSword();
+                return;
+              }
+              const worldX = (e.clientX - rect.left - camX) / TILE_PX;
+              const worldY = (e.clientY - rect.top - camY) / TILE_PX;
+              const dx = worldX - (partyPosRef.current.x + 0.5);
+              const dy = worldY - (partyPosRef.current.y + 0.5);
+              const aimed = dirFromDelta(dx, dy, playerFacingRef.current);
+              swingSword(aimed);
+            }}
             style={{
               position: 'absolute',
               left: 0,
@@ -2071,6 +2569,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
               width: mapPixelW,
               height: mapPixelH,
               transform: `translate3d(${camX}px, ${camY}px, 0)`,
+              cursor: 'crosshair',
             }}
           >
             {/* Visible Terrain Tiles (seamless, no grid lines) */}
@@ -2123,13 +2622,46 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
               });
             })}
 
-            {/* Map Entities (Chests, Portals, Events, Doors, Shops) */}
+            {/* Map Entities (Decorations, Chests, Portals, Events, Doors, Shops) */}
             {activeMap.placements
               .filter((p) => p.kind !== 'hero' && p.kind !== 'enemy' && p.kind !== 'spawn_zone')
               .map((p) => {
                 const chestOpened = p.kind === 'chest' && openedChestIds.includes(p.refId);
-                const evtDone = p.kind === 'event' && resolvedEventIds.includes(p.id);
+                const evtDone = isEventOrDecoGone(p);
                 if (chestOpened || evtDone) return null;
+
+                if (p.kind === 'decoration') {
+                  const def = DECORATION_BY_ID[p.decorationId ?? p.refId];
+                  return (
+                    <div
+                      key={p.id}
+                      onClick={() => handleMapTileClick(p.x, p.y)}
+                      title={p.label || def?.name || 'Decoration'}
+                      style={{
+                        position: 'absolute',
+                        left: p.x * TILE_PX + 2,
+                        top: p.y * TILE_PX + 2,
+                        width: TILE_PX - 4,
+                        height: TILE_PX - 4,
+                        borderRadius: '50%',
+                        background: def?.glowColor
+                          ? `radial-gradient(circle, ${def.glowColor} 0%, transparent 72%)`
+                          : 'transparent',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: `${Math.max(16, Math.round(TILE_PX * 0.62))}px`,
+                        lineHeight: 1,
+                        filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.75))',
+                        cursor: p.interactable ? 'pointer' : 'default',
+                        zIndex: p.passable === false ? 3 : 2,
+                      }}
+                    >
+                      {def?.icon ?? '🪴'}
+                    </div>
+                  );
+                }
+
                 const doorOpen = p.kind === 'door' && isDoorOpen(p);
 
                 return (
@@ -2319,6 +2851,67 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
               >
                 {FACING_ARROW[playerFacing]}
               </span>
+              {swordSwing && (
+                <div
+                  key={swordSwing.key}
+                  style={{
+                    position: 'absolute',
+                    left: '50%',
+                    top: '50%',
+                    width: TILE_PX * 2.2,
+                    height: TILE_PX * 2.2,
+                    marginLeft: -(TILE_PX * 1.1),
+                    marginTop: -(TILE_PX * 1.1),
+                    pointerEvents: 'none',
+                    zIndex: 30,
+                    transform:
+                      swordSwing.facing === 'N'
+                        ? 'rotate(0deg)'
+                        : swordSwing.facing === 'E'
+                        ? 'rotate(90deg)'
+                        : swordSwing.facing === 'S'
+                        ? 'rotate(180deg)'
+                        : 'rotate(-90deg)',
+                  }}
+                >
+                  <div
+                    className="anim-sword-sweep"
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      position: 'relative',
+                      borderRadius: '50%',
+                      borderTop: '6px solid #fef08a',
+                      borderRight: '4px solid rgba(250, 204, 21, 0.55)',
+                      borderLeft: '4px solid transparent',
+                      borderBottom: '4px solid transparent',
+                      boxShadow: '0 -6px 22px rgba(250, 204, 21, 0.95)',
+                    }}
+                  >
+                    <svg
+                      width="32"
+                      height="32"
+                      viewBox="0 0 24 24"
+                      style={{
+                        position: 'absolute',
+                        left: '50%',
+                        top: -14,
+                        transform: 'translateX(-50%) rotate(-45deg)',
+                        filter: 'drop-shadow(0 0 6px #fde047)',
+                      }}
+                    >
+                      <path
+                        d="M14.5 17.5L3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2"
+                        stroke="#fef08a"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        fill="none"
+                      />
+                    </svg>
+                  </div>
+                </div>
+              )}
               YOU
             </div>
           </div>
@@ -2797,6 +3390,37 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
 
               <button
                 type="button"
+                onClick={() => swingSword()}
+                style={{
+                  position: 'absolute',
+                  bottom: 32,
+                  right: 118,
+                  zIndex: 25,
+                  width: 72,
+                  height: 72,
+                  borderRadius: '50%',
+                  background: 'radial-gradient(circle, #ef4444, #991b1b)',
+                  border: '2px solid #fecaca',
+                  boxShadow: '0 0 18px rgba(239, 68, 68, 0.55)',
+                  color: '#fff',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 2,
+                  fontSize: '0.66rem',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  touchAction: 'manipulation',
+                }}
+                title="Swing Sword (Space)"
+              >
+                <Swords size={20} />
+                <span>Sword</span>
+              </button>
+
+              <button
+                type="button"
                 disabled={!nearbyInteractable}
                 onClick={() => {
                   if (nearbyInteractable) interactWith(nearbyInteractable.placement);
@@ -2837,8 +3461,9 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       )}
 
       {/* ===================== FULLSCREEN BATTLE SCREEN ===================== */}
-      {inCombat && (
+      {(inCombat || Boolean(victoryResult)) && (
         <div
+          ref={battleContainerRef}
           onPointerDown={(e) => {
             if (!(e.target as HTMLElement).closest('[data-combatant-token]')) {
               setHoveredCombatantId(null);
@@ -2874,6 +3499,37 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
               </button>
             )}
           </div>
+
+          {combatEntryTag && (
+            <div
+              style={{
+                position: 'absolute',
+                top: 14,
+                left: '50%',
+                transform: 'translateX(-50%) skewX(-12deg)',
+                zIndex: 12,
+                pointerEvents: 'none',
+                padding: '5px 22px',
+                background:
+                  combatEntryTag === 'ambush'
+                    ? 'linear-gradient(135deg, rgba(6,78,59,0.96), rgba(16,185,129,0.92))'
+                    : 'linear-gradient(135deg, rgba(127,29,29,0.96), rgba(220,38,38,0.92))',
+                border: combatEntryTag === 'ambush' ? '2px solid #fde047' : '2px solid #fca5a5',
+                boxShadow:
+                  combatEntryTag === 'ambush'
+                    ? '0 0 22px rgba(250,204,21,0.55), 0 6px 18px rgba(0,0,0,0.7)'
+                    : '0 0 22px rgba(239,68,68,0.6), 0 6px 18px rgba(0,0,0,0.7)',
+                color: combatEntryTag === 'ambush' ? '#fef08a' : '#fff',
+                fontSize: '1.15rem',
+                fontWeight: 900,
+                letterSpacing: '0.1em',
+                textShadow: '0 2px 8px rgba(0,0,0,0.85)',
+                userSelect: 'none',
+              }}
+            >
+              {combatEntryTag === 'ambush' ? 'AMBUSH!!' : 'DANGER!!'}
+            </div>
+          )}
 
           {/* Center Arena: Left Party Tokens vs Right Enemy Tokens */}
           <div
@@ -2961,6 +3617,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
 
                     {/* Blue Hero Circle + Active Turn Ring */}
                     <div
+                      data-combatant-id={h.instanceId}
                       style={{
                         position: 'relative',
                         width: 68,
@@ -2975,12 +3632,13 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                         fontSize: '0.88rem',
                         boxShadow: isAllyPickable
                           ? '0 0 0 5px #10b981, 0 0 24px rgba(16, 185, 129, 0.85)'
+                          : enemyAiPreview?.targetId === h.instanceId &&
+                            (enemyAiPreview.step === 'moving_target' || enemyAiPreview.step === 'clicking_target')
+                          ? '0 0 0 5px #ef4444, 0 0 24px rgba(239, 68, 68, 0.85)'
                           : isTurn
                           ? '0 0 0 6px #0f172a, 0 0 0 11px #facc15, 0 0 24px rgba(250, 204, 21, 0.7)'
                           : isSelectedTarget
                           ? '0 0 0 4px #34d399, 0 0 18px rgba(52, 211, 153, 0.65)'
-                          : enemyAiPreview?.targetId === h.instanceId
-                          ? '0 0 0 4px #ef4444, 0 0 20px rgba(239, 68, 68, 0.75)'
                           : isHit
                           ? '0 0 22px #ef4444'
                           : '0 6px 18px rgba(0,0,0,0.55)',
@@ -3083,6 +3741,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                   >
                     {/* Red Enemy Circle */}
                     <div
+                      data-combatant-id={c.instanceId}
                       style={{
                         position: 'relative',
                         width: 72,
@@ -3095,13 +3754,17 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                         color: '#fff',
                         fontWeight: 900,
                         fontSize: '0.82rem',
-                        boxShadow: isTurn
-                          ? '0 0 0 5px #0f172a, 0 0 0 9px #a855f7, 0 0 22px rgba(168, 85, 247, 0.7)'
-                          : isTarget && c.currentHp > 0
-                          ? '0 0 0 4px #facc15, 0 0 20px rgba(250, 204, 21, 0.65)'
-                          : isHit
-                          ? '0 0 24px #ffffff'
-                          : '0 6px 18px rgba(0,0,0,0.55)',
+                        boxShadow:
+                          enemyAiPreview?.targetId === c.instanceId &&
+                          (enemyAiPreview.step === 'moving_target' || enemyAiPreview.step === 'clicking_target')
+                            ? '0 0 0 5px #10b981, 0 0 24px rgba(16, 185, 129, 0.85)'
+                            : isTurn
+                            ? '0 0 0 5px #0f172a, 0 0 0 9px #a855f7, 0 0 22px rgba(168, 85, 247, 0.7)'
+                            : isTarget && c.currentHp > 0
+                            ? '0 0 0 4px #facc15, 0 0 20px rgba(250, 204, 21, 0.65)'
+                            : isHit
+                            ? '0 0 24px #ffffff'
+                            : '0 6px 18px rgba(0,0,0,0.55)',
                         border: '2px solid #fecaca',
                       }}
                     >
@@ -3197,6 +3860,102 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                   )}
               </div>
             )}
+            {luckAnim && (
+              <div
+                style={{
+                  position: 'absolute',
+                  bottom: 14,
+                  left: '50%',
+                  transform: 'translateX(-50%)',
+                  zIndex: 35,
+                  pointerEvents: 'none',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '10px 18px',
+                  borderRadius: 14,
+                  background: 'rgba(15, 23, 42, 0.92)',
+                  border: '1px solid rgba(250, 204, 21, 0.5)',
+                  boxShadow: '0 10px 28px rgba(0,0,0,0.75)',
+                }}
+              >
+                <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#e2e8f0' }}>
+                  {luckAnim.actorName} — <span style={{ color: 'var(--gold)' }}>{luckAnim.skillName}</span>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 12 }}>
+                  {luckAnim.events.map((ev, idx) =>
+                    ev.kind === 'coin' ? (
+                      <div key={idx} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+                        <div
+                          className={luckAnim.phase === 'rolling' ? 'anim-coin-spin' : ''}
+                          style={{
+                            width: 48,
+                            height: 48,
+                            borderRadius: '50%',
+                            background:
+                              luckAnim.phase === 'rolling'
+                                ? 'radial-gradient(circle, #fde047, #ca8a04)'
+                                : ev.result === 'Heads'
+                                ? 'radial-gradient(circle, #fde047, #eab308)'
+                                : 'radial-gradient(circle, #cbd5e1, #475569)',
+                            border: '3px solid #fef08a',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontWeight: 900,
+                            fontSize: '0.78rem',
+                            color: luckAnim.phase === 'rolling' || ev.result === 'Heads' ? '#422006' : '#f8fafc',
+                            boxShadow:
+                              luckAnim.phase === 'settled' && ev.result === 'Heads'
+                                ? '0 0 18px rgba(250, 204, 21, 0.85)'
+                                : '0 4px 12px rgba(0,0,0,0.5)',
+                          }}
+                        >
+                          {luckAnim.phase === 'rolling' ? '?' : ev.result === 'Heads' ? 'HEADS' : 'TAILS'}
+                        </div>
+                        <span style={{ fontSize: '0.68rem', color: '#94a3b8' }}>{ev.label}</span>
+                      </div>
+                    ) : (
+                      <div key={idx} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+                        <div
+                          className={luckAnim.phase === 'rolling' ? 'anim-dice-tumble' : ''}
+                          style={{
+                            width: 48,
+                            height: 48,
+                            borderRadius: 10,
+                            background:
+                              luckAnim.phase === 'rolling'
+                                ? 'linear-gradient(135deg, #6366f1, #4338ca)'
+                                : ev.pass
+                                ? 'linear-gradient(135deg, #10b981, #047857)'
+                                : 'linear-gradient(135deg, #ef4444, #991b1b)',
+                            border: '2px solid #e0e7ff',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontWeight: 900,
+                            fontSize: '1.05rem',
+                            color: '#fff',
+                            boxShadow:
+                              luckAnim.phase === 'settled'
+                                ? ev.pass
+                                  ? '0 0 18px rgba(16, 185, 129, 0.85)'
+                                  : '0 0 18px rgba(239, 68, 68, 0.8)'
+                                : '0 4px 12px rgba(0,0,0,0.5)',
+                          }}
+                        >
+                          {luckAnim.phase === 'rolling' ? `d${ev.sides}` : ev.roll}
+                        </div>
+                        <span style={{ fontSize: '0.68rem', color: '#94a3b8' }}>
+                          {ev.label} {luckAnim.phase === 'settled' ? (ev.pass ? '✓' : '✗') : ''}
+                        </span>
+                      </div>
+                    )
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Bottom-Center HUD: Active Player HP/SP + Usable Skills */}
@@ -3256,9 +4015,11 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                     >
                       <Sparkles size={13} /> Bag ({inventory.length})
                     </button>
-                    <button type="button" className="btn btn-sm btn-danger" onClick={handleEscapeBattle} style={{ marginLeft: 'auto' }}>
-                      Escape
-                    </button>
+                    {!isBossCombat && (
+                      <button type="button" className="btn btn-sm btn-danger" onClick={handleEscapeBattle} style={{ marginLeft: 'auto' }}>
+                        Escape
+                      </button>
+                    )}
                   </div>
 
                   {pendingConfirmSkill ? (
@@ -3407,7 +4168,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                   >
                     {(activeActor?.skills ?? []).map((skill) => {
                       const isPicked = enemyAiPreview?.skillId === skill.id;
-                      const isClicking = isPicked && enemyAiPreview?.step === 'clicking';
+                      const isClicking = isPicked && enemyAiPreview?.step === 'clicking_skill';
                       const cost = skill.spCost ?? 0;
                       const atkType =
                         skill.attackType ??
@@ -3445,53 +4206,53 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                         </div>
                       );
                     })}
-
-                    {/* Animated Fake Mouse Cursor for Enemy AI */}
-                    {enemyAiPreview && (
-                      <div
-                        style={{
-                          position: 'absolute',
-                          left: enemyAiPreview.cursorX,
-                          top: enemyAiPreview.cursorY,
-                          transform:
-                            enemyAiPreview.step === 'clicking'
-                              ? 'translate(-2px, -2px) scale(0.82)'
-                              : 'translate(-2px, -2px) scale(1)',
-                          transition: 'left 0.42s cubic-bezier(0.22, 1, 0.36, 1), top 0.42s cubic-bezier(0.22, 1, 0.36, 1), transform 0.12s ease',
-                          pointerEvents: 'none',
-                          zIndex: 40,
-                        }}
-                      >
-                        {enemyAiPreview.step === 'clicking' && (
-                          <span
-                            style={{
-                              position: 'absolute',
-                              left: -10,
-                              top: -10,
-                              width: 24,
-                              height: 24,
-                              borderRadius: '50%',
-                              border: '2px solid #facc15',
-                              boxShadow: '0 0 12px #facc15',
-                            }}
-                          />
-                        )}
-                        <svg width="24" height="24" viewBox="0 0 24 24" style={{ filter: 'drop-shadow(0 3px 5px rgba(0,0,0,0.85))' }}>
-                          <path
-                            d="M4 2 L4 19 L9 14.5 L12.5 21.5 L15 20.2 L11.5 13.2 L18 13 Z"
-                            fill="#ffffff"
-                            stroke="#0f172a"
-                            strokeWidth="1.5"
-                            strokeLinejoin="round"
-                          />
-                        </svg>
-                      </div>
-                    )}
                   </div>
                 </div>
               )}
             </div>
           </div>
+
+          {/* Animated Fake Mouse Cursor for Enemy AI (spans skill bar + battle stage) */}
+          {enemyAiPreview && (
+            <div
+              style={{
+                position: 'absolute',
+                left: enemyAiPreview.cursorX,
+                top: enemyAiPreview.cursorY,
+                transform:
+                  enemyAiPreview.step === 'clicking_skill' || enemyAiPreview.step === 'clicking_target'
+                    ? 'translate(-2px, -2px) scale(0.82)'
+                    : 'translate(-2px, -2px) scale(1)',
+                transition: 'left 0.4s cubic-bezier(0.22, 1, 0.36, 1), top 0.4s cubic-bezier(0.22, 1, 0.36, 1), transform 0.12s ease',
+                pointerEvents: 'none',
+                zIndex: 60,
+              }}
+            >
+              {(enemyAiPreview.step === 'clicking_skill' || enemyAiPreview.step === 'clicking_target') && (
+                <span
+                  style={{
+                    position: 'absolute',
+                    left: -10,
+                    top: -10,
+                    width: 24,
+                    height: 24,
+                    borderRadius: '50%',
+                    border: `2px solid ${enemyAiPreview.step === 'clicking_target' ? '#ef4444' : '#facc15'}`,
+                    boxShadow: `0 0 12px ${enemyAiPreview.step === 'clicking_target' ? '#ef4444' : '#facc15'}`,
+                  }}
+                />
+              )}
+              <svg width="24" height="24" viewBox="0 0 24 24" style={{ filter: 'drop-shadow(0 3px 5px rgba(0,0,0,0.85))' }}>
+                <path
+                  d="M4 2 L4 19 L9 14.5 L12.5 21.5 L15 20.2 L11.5 13.2 L18 13 Z"
+                  fill="#ffffff"
+                  stroke="#0f172a"
+                  strokeWidth="1.5"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
+          )}
         </div>
       )}
 
@@ -3743,7 +4504,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                     onClick={() => {
                       const p = ambushPrompt;
                       setAmbushPrompt(null);
-                      startCombatWithEnemyIds(p.enemyIds, p.enemyName, 'none', p.placement.id);
+                      launchCombatWithTransition(p.enemyIds, p.enemyName, 'none', p.placement.id, false);
                     }}
                   >
                     <span>⚔️ Engage &amp; Fight!</span>
@@ -3770,6 +4531,128 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         </div>
         );
       })()}
+
+      {/* Persona/JRPG-style Combat Entry Transition */}
+      {combatTransition && (
+        <div
+          key={combatTransition.key}
+          className="combat-transition-backdrop"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 90,
+            pointerEvents: 'all',
+            overflow: 'hidden',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            background:
+              combatTransition.variant === 'ambush'
+                ? 'radial-gradient(circle, rgba(18,32,26,0.97) 0%, rgba(4,6,12,0.99) 75%)'
+                : combatTransition.variant === 'danger'
+                ? 'radial-gradient(circle, rgba(36,10,14,0.97) 0%, rgba(6,4,8,0.99) 75%)'
+                : 'radial-gradient(circle, rgba(14,18,34,0.97) 0%, rgba(4,6,12,0.99) 75%)',
+          }}
+        >
+          {/* Screen flash */}
+          <div
+            className="combat-transition-flash"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background:
+                combatTransition.variant === 'ambush'
+                  ? 'rgba(254, 240, 138, 0.85)'
+                  : combatTransition.variant === 'danger'
+                  ? 'rgba(254, 202, 202, 0.85)'
+                  : 'rgba(224, 231, 255, 0.8)',
+            }}
+          />
+          {/* Diagonal slash bars */}
+          <div
+            className="combat-slash-bar"
+            style={{
+              position: 'absolute',
+              top: '18%',
+              left: '-20%',
+              width: '140%',
+              height: 44,
+              background:
+                combatTransition.variant === 'ambush'
+                  ? 'linear-gradient(90deg, transparent, #facc15, #34d399, transparent)'
+                  : combatTransition.variant === 'danger'
+                  ? 'linear-gradient(90deg, transparent, #ef4444, #991b1b, transparent)'
+                  : 'linear-gradient(90deg, transparent, #60a5fa, #a855f7, transparent)',
+              boxShadow: '0 0 28px rgba(0,0,0,0.6)',
+            }}
+          />
+          <div
+            className="combat-slash-bar-rev"
+            style={{
+              position: 'absolute',
+              top: '44%',
+              left: '-20%',
+              width: '140%',
+              height: 76,
+              background:
+                combatTransition.variant === 'ambush'
+                  ? 'linear-gradient(90deg, transparent, rgba(16,185,129,0.92), rgba(250,204,21,0.95), transparent)'
+                  : combatTransition.variant === 'danger'
+                  ? 'linear-gradient(90deg, transparent, rgba(185,28,28,0.95), rgba(248,113,113,0.95), transparent)'
+                  : 'linear-gradient(90deg, transparent, rgba(79,70,229,0.9), rgba(56,189,248,0.9), transparent)',
+              boxShadow: '0 0 36px rgba(0,0,0,0.75)',
+            }}
+          />
+          <div
+            className="combat-slash-bar"
+            style={{
+              position: 'absolute',
+              top: '72%',
+              left: '-20%',
+              width: '140%',
+              height: 36,
+              background:
+                combatTransition.variant === 'ambush'
+                  ? 'linear-gradient(90deg, transparent, #34d399, #facc15, transparent)'
+                  : combatTransition.variant === 'danger'
+                  ? 'linear-gradient(90deg, transparent, #dc2626, #f87171, transparent)'
+                  : 'linear-gradient(90deg, transparent, #818cf8, #38bdf8, transparent)',
+              boxShadow: '0 0 24px rgba(0,0,0,0.6)',
+            }}
+          />
+          {/* AMBUSH!! / DANGER!! Banner */}
+          {combatTransition.label && (
+            <div
+              className="combat-banner-slam"
+              style={{
+                position: 'relative',
+                zIndex: 2,
+                padding: '14px 44px',
+                background:
+                  combatTransition.variant === 'ambush'
+                    ? 'linear-gradient(135deg, rgba(6,78,59,0.96), rgba(16,185,129,0.92))'
+                    : 'linear-gradient(135deg, rgba(127,29,29,0.96), rgba(220,38,38,0.92))',
+                border:
+                  combatTransition.variant === 'ambush'
+                    ? '3px solid #fde047'
+                    : '3px solid #fca5a5',
+                boxShadow:
+                  combatTransition.variant === 'ambush'
+                    ? '0 0 48px rgba(250,204,21,0.75), 0 10px 30px rgba(0,0,0,0.8)'
+                    : '0 0 48px rgba(239,68,68,0.8), 0 10px 30px rgba(0,0,0,0.8)',
+                color: combatTransition.variant === 'ambush' ? '#fef08a' : '#fff',
+                fontSize: 'clamp(2.2rem, 6vw, 4rem)',
+                fontWeight: 900,
+                letterSpacing: '0.1em',
+                textShadow: '0 4px 14px rgba(0,0,0,0.85)',
+                userSelect: 'none',
+              }}
+            >
+              {combatTransition.label}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Savepoint Node Modal (.vsp) */}
       {activeSavepoint && (
@@ -4060,9 +4943,12 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                   onClick={() => {
                     const evt = activeEvent;
                     setActiveEvent(null);
-                    setResolvedEventIds((prev) => [...prev, evt.id]);
+                    setResolvedEventIds((prev) => (prev.includes(evt.id) ? prev : [...prev, evt.id]));
+                    if (evt.onInteractBlocks && evt.onInteractBlocks.length > 0) {
+                      runPlacementInteractBlocks(evt);
+                    }
                     if (evt.enemyIds && evt.enemyIds.length > 0) {
-                      startCombatWithEnemyIds(evt.enemyIds, evt.eventTitle ?? evt.label ?? 'Ambush');
+                      launchCombatWithTransition(evt.enemyIds, evt.eventTitle ?? evt.label ?? 'Ambush', 'none', undefined, false);
                     }
                   }}
                 >
@@ -4096,11 +4982,264 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         </div>
       )}
 
-      {/* Victory Banner */}
-      {!inCombat && !isDefeat && isVictory && (
-        <div className="badge badge-emerald" style={{ padding: '8px 12px', borderRadius: 8, fontSize: '0.88rem' }}>
-          <Trophy size={15} /> Victory! Area cleared — keep exploring!
+      {/* Victory Result Screen */}
+      {victoryResult && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 82,
+            background: 'rgba(6, 9, 16, 0.84)',
+            backdropFilter: 'blur(6px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 20,
+          }}
+        >
+          <div
+            className="victory-card-slam"
+            style={{
+              maxWidth: 660,
+              width: '100%',
+              background: 'linear-gradient(155deg, rgba(16, 22, 36, 0.98) 0%, rgba(10, 14, 24, 0.98) 100%)',
+              border: '2px solid rgba(250, 204, 21, 0.75)',
+              boxShadow: '0 0 50px rgba(250, 204, 21, 0.2), 0 20px 50px rgba(0, 0, 0, 0.85)',
+              borderRadius: 12,
+              overflow: 'hidden',
+            }}
+          >
+            {/* Slanted Header */}
+            <div
+              style={{
+                background: 'linear-gradient(105deg, #facc15 0%, #f59e0b 65%, #d97706 100%)',
+                padding: '14px 24px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, transform: 'skewX(-8deg)' }}>
+                <Trophy size={24} color="#111827" />
+                <span
+                  style={{
+                    color: '#111827',
+                    fontSize: '1.55rem',
+                    fontWeight: 900,
+                    letterSpacing: '0.08em',
+                  }}
+                >
+                  VICTORY!!
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <span
+                  style={{
+                    background: 'rgba(17, 24, 39, 0.88)',
+                    color: '#fde047',
+                    padding: '4px 10px',
+                    borderRadius: 6,
+                    fontWeight: 800,
+                    fontSize: '0.88rem',
+                  }}
+                >
+                  +{victoryResult.totalXp} XP
+                </span>
+                <span
+                  style={{
+                    background: 'rgba(17, 24, 39, 0.88)',
+                    color: '#fbbf24',
+                    padding: '4px 10px',
+                    borderRadius: 6,
+                    fontWeight: 800,
+                    fontSize: '0.88rem',
+                  }}
+                >
+                  +{victoryResult.totalGold} Gold
+                </span>
+              </div>
+            </div>
+
+            <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 16 }}>
+              {/* Party Levels & Stat Gains */}
+              <div>
+                <div
+                  style={{
+                    fontSize: '0.75rem',
+                    fontWeight: 800,
+                    letterSpacing: '0.1em',
+                    color: '#94a3b8',
+                    textTransform: 'uppercase',
+                    marginBottom: 8,
+                  }}
+                >
+                  Party Experience &amp; Growth
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {victoryResult.heroSummaries.map((h) => {
+                    const leveledUp = h.newLevel > h.prevLevel;
+                    const xpPct = Math.max(0, Math.min(100, Math.round((h.xp / Math.max(1, h.xpNeeded)) * 100)));
+                    return (
+                      <div
+                        key={h.instanceId}
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: 8,
+                          background: leveledUp ? 'rgba(250, 204, 21, 0.08)' : 'rgba(255, 255, 255, 0.03)',
+                          border: leveledUp ? '1px solid rgba(250, 204, 21, 0.45)' : '1px solid rgba(148, 163, 184, 0.16)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 6,
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <strong style={{ color: h.survived ? '#f8fafc' : '#94a3b8', fontSize: '0.96rem' }}>
+                              {h.name}
+                            </strong>
+                            {!h.survived && (
+                              <span className="badge badge-crimson" style={{ fontSize: '0.7rem' }}>KO (No XP)</span>
+                            )}
+                            {leveledUp && (
+                              <span
+                                style={{
+                                  background: 'linear-gradient(90deg, #facc15, #f59e0b)',
+                                  color: '#111827',
+                                  padding: '2px 8px',
+                                  borderRadius: 4,
+                                  fontWeight: 900,
+                                  fontSize: '0.72rem',
+                                  letterSpacing: '0.06em',
+                                  transform: 'skewX(-8deg)',
+                                }}
+                              >
+                                LEVEL UP!
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.84rem' }}>
+                            {leveledUp ? (
+                              <span style={{ color: '#fde047', fontWeight: 800 }}>
+                                Lv.{h.prevLevel} → Lv.{h.newLevel}
+                              </span>
+                            ) : (
+                              <span style={{ color: '#cbd5e1', fontWeight: 700 }}>Lv.{h.newLevel}</span>
+                            )}
+                            {h.hpGain > 0 && (
+                              <span style={{ color: '#4ade80', fontWeight: 700 }}>+{h.hpGain} Max HP</span>
+                            )}
+                            {h.atkGain > 0 && (
+                              <span style={{ color: '#fb923c', fontWeight: 700 }}>+{h.atkGain} ATK</span>
+                            )}
+                          </div>
+                        </div>
+                        {/* XP Bar */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <div
+                            style={{
+                              flex: 1,
+                              height: 7,
+                              borderRadius: 999,
+                              background: 'rgba(15, 23, 42, 0.9)',
+                              overflow: 'hidden',
+                              border: '1px solid rgba(148, 163, 184, 0.2)',
+                            }}
+                          >
+                            <div
+                              style={{
+                                width: `${xpPct}%`,
+                                height: '100%',
+                                background: leveledUp
+                                  ? 'linear-gradient(90deg, #facc15, #4ade80)'
+                                  : 'linear-gradient(90deg, #38bdf8, #818cf8)',
+                                transition: 'width 0.35s ease',
+                              }}
+                            />
+                          </div>
+                          <span style={{ fontSize: '0.75rem', color: '#94a3b8', minWidth: 88, textAlign: 'right' }}>
+                            {h.xp} / {h.xpNeeded} XP
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Loot Obtained */}
+              <div>
+                <div
+                  style={{
+                    fontSize: '0.75rem',
+                    fontWeight: 800,
+                    letterSpacing: '0.1em',
+                    color: '#94a3b8',
+                    textTransform: 'uppercase',
+                    marginBottom: 8,
+                  }}
+                >
+                  Items Obtained
+                </div>
+                {victoryResult.droppedItems.length === 0 ? (
+                  <div style={{ fontSize: '0.84rem', color: '#64748b', fontStyle: 'italic' }}>
+                    No items dropped.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {victoryResult.droppedItems.map((drop, i) => (
+                      <div
+                        key={`${drop.item.id}_${i}`}
+                        style={{
+                          padding: '6px 12px',
+                          borderRadius: 6,
+                          background: 'rgba(56, 189, 248, 0.1)',
+                          border: '1px solid rgba(56, 189, 248, 0.35)',
+                          color: '#e0f2fe',
+                          fontSize: '0.85rem',
+                          fontWeight: 700,
+                        }}
+                      >
+                        {drop.quantity}x {drop.item.name}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleCloseVictoryResult}
+                  style={{
+                    padding: '10px 26px',
+                    fontWeight: 800,
+                    letterSpacing: '0.05em',
+                    transform: 'skewX(-6deg)',
+                  }}
+                >
+                  Continue to Map →
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
+      )}
+
+      {/* Smooth Screen Cross-Fade Curtain (Result Screen -> Map) */}
+      {exitFade && (
+        <div
+          key={exitFade}
+          className="screen-cross-fade"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 95,
+            background: 'rgba(4, 6, 12, 0.98)',
+            pointerEvents: 'all',
+          }}
+        />
       )}
     </div>
   );

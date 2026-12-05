@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { Package, Plus, Skull, Swords, Trash2, User } from 'lucide-react';
-import type { Character, Enemy, ItemRarity, ItemType, LootItem, Skill, SkillAttackType } from '../types/scenario';
+import React, { useEffect, useState } from 'react';
+import { ClipboardPaste, Copy, GripVertical, Package, Plus, Skull, Swords, Trash2, User } from 'lucide-react';
+import type { Character, EffectBlock, Enemy, ItemRarity, ItemType, LootItem, Skill, SkillAttackType, VariableDef } from '../types/scenario';
 import { EffectBuilder } from './EffectBuilder';
 import { nextBlockId } from '../engine/scriptCodec';
 
@@ -9,6 +9,7 @@ interface EntityCreatorProps {
   enemies: Enemy[];
   advancedMode?: boolean;
   varNames?: string[];
+  variableDefs?: VariableDef[];
   itemNames?: string[];
   onChangeCharacters: (chars: Character[]) => void;
   onChangeEnemies: (enemies: Enemy[]) => void;
@@ -29,6 +30,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
   enemies,
   advancedMode = true,
   varNames = [],
+  variableDefs = [],
   itemNames = [],
   onChangeCharacters,
   onChangeEnemies,
@@ -253,6 +255,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                 skills={activeChar.skills}
                 advancedMode={advancedMode}
                 varNames={varNames}
+                variableDefs={variableDefs}
                 itemNames={itemNames}
                 onChange={(skills) => updateChar({ ...activeChar, skills })}
               />
@@ -263,6 +266,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                     blocks={activeChar.onCombatStart ?? []}
                     advancedMode={advancedMode}
                     varNames={varNames}
+                variableDefs={variableDefs}
                     itemNames={itemNames}
                     onChange={(onCombatStart) => updateChar({ ...activeChar, onCombatStart })}
                     title="Character On Combat Start Script"
@@ -271,6 +275,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                     blocks={activeChar.onCombatEnd ?? []}
                     advancedMode={advancedMode}
                     varNames={varNames}
+                variableDefs={variableDefs}
                     itemNames={itemNames}
                     onChange={(onCombatEnd) => updateChar({ ...activeChar, onCombatEnd })}
                     title="Character On Combat End Script"
@@ -279,6 +284,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                     blocks={activeChar.onTurnStart ?? []}
                     advancedMode={advancedMode}
                     varNames={varNames}
+                variableDefs={variableDefs}
                     itemNames={itemNames}
                     onChange={(onTurnStart) => updateChar({ ...activeChar, onTurnStart })}
                     title="Character On Turn Start Script"
@@ -287,6 +293,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                     blocks={activeChar.onTurnEnd ?? []}
                     advancedMode={advancedMode}
                     varNames={varNames}
+                variableDefs={variableDefs}
                     itemNames={itemNames}
                     onChange={(onTurnEnd) => updateChar({ ...activeChar, onTurnEnd })}
                     title="Character On Turn End Script"
@@ -557,6 +564,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                           title={`On-Use Script: ${drop.name}`}
                           advancedMode={advancedMode}
                           varNames={varNames}
+                variableDefs={variableDefs}
                           itemNames={itemNames}
                         />
                       )}
@@ -580,6 +588,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                 skills={activeEnemy.combatSkills}
                 advancedMode={advancedMode}
                 varNames={varNames}
+                variableDefs={variableDefs}
                 itemNames={itemNames}
                 onChange={(combatSkills) => updateEnemy({ ...activeEnemy, combatSkills })}
               />
@@ -590,6 +599,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                     blocks={activeEnemy.onCombatStart ?? []}
                     advancedMode={advancedMode}
                     varNames={varNames}
+                variableDefs={variableDefs}
                     itemNames={itemNames}
                     onChange={(onCombatStart) => updateEnemy({ ...activeEnemy, onCombatStart })}
                     title="Enemy On Combat Start Script"
@@ -598,6 +608,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                     blocks={activeEnemy.onCombatEnd ?? []}
                     advancedMode={advancedMode}
                     varNames={varNames}
+                variableDefs={variableDefs}
                     itemNames={itemNames}
                     onChange={(onCombatEnd) => updateEnemy({ ...activeEnemy, onCombatEnd })}
                     title="Enemy On Combat End Script"
@@ -606,6 +617,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                     blocks={activeEnemy.onTurnStart ?? []}
                     advancedMode={advancedMode}
                     varNames={varNames}
+                variableDefs={variableDefs}
                     itemNames={itemNames}
                     onChange={(onTurnStart) => updateEnemy({ ...activeEnemy, onTurnStart })}
                     title="Enemy On Turn Start Script"
@@ -614,6 +626,7 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                     blocks={activeEnemy.onTurnEnd ?? []}
                     advancedMode={advancedMode}
                     varNames={varNames}
+                variableDefs={variableDefs}
                     itemNames={itemNames}
                     onChange={(onTurnEnd) => updateEnemy({ ...activeEnemy, onTurnEnd })}
                     title="Enemy On Turn End Script"
@@ -630,35 +643,183 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
   );
 };
 
+const COPIED_SKILL_KEY = 'voyagescript_copied_skill_v1';
+
+function cloneBlocksWithNewIds(blocks: EffectBlock[]): EffectBlock[] {
+  return blocks.map((b) => {
+    const id = nextBlockId(b.type);
+    if (b.type === 'repeat') {
+      return { ...b, id, children: cloneBlocksWithNewIds(b.children) };
+    }
+    if (b.type === 'if') {
+      return {
+        ...b,
+        id,
+        thenBlocks: cloneBlocksWithNewIds(b.thenBlocks),
+        elifBranches: b.elifBranches?.map((el) => ({
+          ...el,
+          id: nextBlockId('elif'),
+          blocks: cloneBlocksWithNewIds(el.blocks),
+        })),
+        elseBlocks: cloneBlocksWithNewIds(b.elseBlocks),
+      };
+    }
+    if (b.type === 'coin_flip') {
+      return {
+        ...b,
+        id,
+        onHeads: cloneBlocksWithNewIds(b.onHeads),
+        onTails: cloneBlocksWithNewIds(b.onTails),
+      };
+    }
+    return { ...b, id };
+  });
+}
+
+function cloneSkillWithNewIds(skill: Skill): Skill {
+  return {
+    ...skill,
+    id: `sk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    blocks: cloneBlocksWithNewIds(skill.blocks),
+  };
+}
+
+function readCopiedSkill(): Skill | null {
+  try {
+    const raw = localStorage.getItem(COPIED_SKILL_KEY);
+    return raw ? (JSON.parse(raw) as Skill) : null;
+  } catch {
+    return null;
+  }
+}
+
 const SkillListEditor: React.FC<{
   title: string;
   skills: Skill[];
   advancedMode?: boolean;
   varNames?: string[];
+  variableDefs?: VariableDef[];
   itemNames?: string[];
   onChange: (skills: Skill[]) => void;
-}> = ({ title, skills, advancedMode = true, varNames = [], itemNames = [], onChange }) => {
+}> = ({ title, skills, advancedMode = true, varNames = [], variableDefs = [], itemNames = [], onChange }) => {
+  const [dragArmedIdx, setDragArmedIdx] = useState<number | null>(null);
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+  const [copiedSkill, setCopiedSkill] = useState<Skill | null>(() => readCopiedSkill());
+  const [justCopiedId, setJustCopiedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const sync = () => setCopiedSkill(readCopiedSkill());
+    window.addEventListener('voyagescript-skill-copied', sync);
+    return () => window.removeEventListener('voyagescript-skill-copied', sync);
+  }, []);
+
+  const handleCopySkill = (skill: Skill) => {
+    try {
+      localStorage.setItem(COPIED_SKILL_KEY, JSON.stringify(skill));
+    } catch {
+      // ignore storage errors
+    }
+    setCopiedSkill(skill);
+    setJustCopiedId(skill.id);
+    window.dispatchEvent(new Event('voyagescript-skill-copied'));
+    setTimeout(() => setJustCopiedId((cur) => (cur === skill.id ? null : cur)), 1200);
+  };
+
+  const handlePasteSkill = () => {
+    const src = copiedSkill ?? readCopiedSkill();
+    if (!src) return;
+    onChange([...skills, cloneSkillWithNewIds(src)]);
+  };
+
   const updateSkill = (idx: number, updated: Skill) => {
     const next = [...skills];
     next[idx] = updated;
     onChange(next);
   };
 
+  const reorderSkills = (fromIdx: number, toIdx: number) => {
+    if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= skills.length || toIdx >= skills.length) return;
+    const next = [...skills];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    onChange(next);
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <h4 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
           <Swords size={15} color="var(--gold)" /> {title}
         </h4>
-        <button type="button" className="btn btn-sm btn-primary" onClick={() => onChange([...skills, makeBlankSkill()])}>
-          <Plus size={13} /> Add Skill
-        </button>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          {copiedSkill && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={handlePasteSkill}
+              title={`Paste copied skill "${copiedSkill.name}"`}
+            >
+              <ClipboardPaste size={13} /> Paste "{copiedSkill.name}"
+            </button>
+          )}
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => onChange([...skills, makeBlankSkill()])}>
+            <Plus size={13} /> Add Skill
+          </button>
+        </div>
       </div>
 
       {skills.map((skill, idx) => (
-        <div key={skill.id} className="card" style={{ background: 'var(--surface-2)' }}>
+        <div
+          key={skill.id}
+          className="card"
+          draggable={dragArmedIdx === idx}
+          onDragStart={(e) => {
+            if (dragArmedIdx !== idx) {
+              e.preventDefault();
+              return;
+            }
+            e.stopPropagation();
+            setDragIdx(idx);
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', String(idx));
+          }}
+          onDragOver={(e) => {
+            if (dragIdx === null) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (dragOverIdx !== idx) setDragOverIdx(idx);
+          }}
+          onDrop={(e) => {
+            if (dragIdx === null) return;
+            e.preventDefault();
+            e.stopPropagation();
+            reorderSkills(dragIdx, idx);
+            setDragIdx(null);
+            setDragOverIdx(null);
+            setDragArmedIdx(null);
+          }}
+          onDragEnd={() => {
+            setDragIdx(null);
+            setDragOverIdx(null);
+            setDragArmedIdx(null);
+          }}
+          style={{
+            background: 'var(--surface-2)',
+            opacity: dragIdx === idx ? 0.55 : 1,
+            outline: dragOverIdx === idx && dragIdx !== idx ? '2px dashed var(--gold)' : undefined,
+          }}
+        >
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, flex: 1 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, flex: 1, alignItems: 'center' }}>
+              <span
+                title="Drag to reorder skill"
+                onMouseDown={() => setDragArmedIdx(idx)}
+                onMouseUp={() => setDragArmedIdx(null)}
+                style={{ cursor: 'grab', display: 'inline-flex', alignItems: 'center', color: 'var(--muted)' }}
+              >
+                <GripVertical size={16} />
+              </span>
               <input
                 style={{ minWidth: 160, fontWeight: 600 }}
                 value={skill.name}
@@ -714,19 +875,32 @@ const SkillListEditor: React.FC<{
                 placeholder="Skill description..."
               />
             </div>
-            <button
-              type="button"
-              className="btn btn-sm btn-danger"
-              onClick={() => onChange(skills.filter((_, i) => i !== idx))}
-            >
-              <Trash2 size={13} />
-            </button>
+            <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => handleCopySkill(skill)}
+                title="Copy skill (can be pasted onto any Hero or Enemy)"
+              >
+                <Copy size={13} />
+                {justCopiedId === skill.id ? ' Copied!' : ''}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-danger"
+                onClick={() => onChange(skills.filter((_, i) => i !== idx))}
+                title="Delete skill"
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
           </div>
 
           <EffectBuilder
             blocks={skill.blocks}
             advancedMode={advancedMode}
             varNames={varNames}
+                variableDefs={variableDefs}
             itemNames={itemNames}
             onChange={(blocks) => updateSkill(idx, { ...skill, blocks })}
             title="Skill Logic (Auto-Execution)"

@@ -117,6 +117,10 @@ class AudioEngine {
     // 2. Built-in Web Audio starter SFX
     const v = 0.25 * volume;
     switch (soundId) {
+      case 'sfx_sword':
+        this.playTone(520, 0.09, 'triangle', v * 0.95, 0, 150);
+        this.playTone(980, 0.08, 'sine', v * 0.5, 0.02, 340);
+        break;
       case 'sfx_hit':
         this.playTone(220, 0.11, 'sawtooth', v, 0, 75);
         this.playTone(140, 0.09, 'square', v * 0.7, 0.02, 55);
