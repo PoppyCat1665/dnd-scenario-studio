@@ -16,8 +16,11 @@ import {
   Swords,
   Upload,
   Users,
+  Wifi,
 } from 'lucide-react';
 import type { AwardedItem, Scenario, ScenarioRules, SessionLogEntry, VoyageScriptSave } from './types/scenario';
+import type { MultiplayerRole } from './types/multiplayer';
+import { generateRoomCode, parseRoomCodeFromUrl } from './engine/p2pTransport';
 import { STARTER_SCENARIO } from './data/starterScenario';
 import { SHOWCASE_CAMPAIGN } from './data/showcaseCampaign';
 import { AETHELGARD_CAMPAIGN } from './data/aethelgardCampaign';
@@ -164,8 +167,24 @@ export function App() {
 
   const [isPlayerMode, setIsPlayerMode] = useState<boolean>(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('mode') === 'play';
+    return params.get('mode') === 'play' || Boolean(parseRoomCodeFromUrl());
   });
+  const [multiplayerRole, setMultiplayerRole] = useState<MultiplayerRole>(() => {
+    const room = parseRoomCodeFromUrl();
+    if (!room) return 'singleplayer';
+    const params = new URLSearchParams(window.location.search);
+    return params.get('role') === 'host' ? 'host' : 'peer';
+  });
+  const [roomCode, setRoomCode] = useState<string>(() => parseRoomCodeFromUrl() ?? '');
+  const [displayName, setDisplayName] = useState<string>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const name = params.get('name')?.trim();
+    if (name) return name;
+    return parseRoomCodeFromUrl() ? 'Player' : 'Host';
+  });
+  const [joinRoomInput, setJoinRoomInput] = useState<string>('');
+  const [joinNameInput, setJoinNameInput] = useState<string>('Player');
+  const [joinModalOpen, setJoinModalOpen] = useState<boolean>(false);
 
   const [view, setView] = useState<'home' | 'studio'>('home');
   const [advancedMode, setAdvancedMode] = useState<boolean>(true);
@@ -329,22 +348,78 @@ export function App() {
     } catch {
       // ignore
     }
+    setMultiplayerRole('singleplayer');
+    setRoomCode('');
     const url = new URL(window.location.href);
     url.searchParams.set('mode', 'play');
+    url.searchParams.delete('room');
+    url.searchParams.delete('role');
     const win = window.open(url.toString(), '_blank');
     if (!win) {
       setIsPlayerMode(true);
     }
   };
 
+  const handleHostMultiplayer = (target: Scenario = scenario) => {
+    const code = generateRoomCode(6);
+    setActiveId(target.meta.id);
+    try {
+      localStorage.setItem(LIBRARY_KEY, JSON.stringify(library));
+      localStorage.setItem(ACTIVE_KEY, target.meta.id);
+    } catch {
+      // ignore
+    }
+    setPendingSave(null);
+    setMultiplayerRole('host');
+    setRoomCode(code);
+    setDisplayName(joinNameInput.trim() || 'Host');
+    setJoinModalOpen(false);
+    const url = new URL(window.location.href);
+    url.searchParams.set('mode', 'play');
+    url.searchParams.set('room', code);
+    url.searchParams.set('role', 'host');
+    window.history.replaceState({}, '', url.toString());
+    setIsPlayerMode(true);
+  };
+
+  const handleJoinRoom = (rawCode: string, rawName: string) => {
+    const normalized = rawCode.trim().toUpperCase();
+    if (!normalized) {
+      setStatusMsg('Please enter a room code to join.');
+      return;
+    }
+    const cleanName = rawName.trim() || 'Player';
+    setPendingSave(null);
+    setMultiplayerRole('peer');
+    setRoomCode(normalized);
+    setDisplayName(cleanName);
+    setJoinModalOpen(false);
+    const url = new URL(window.location.href);
+    url.searchParams.set('mode', 'play');
+    url.searchParams.set('room', normalized);
+    url.searchParams.delete('role');
+    url.searchParams.set('name', cleanName);
+    window.history.replaceState({}, '', url.toString());
+    setIsPlayerMode(true);
+  };
+
   const handleExitPlayerMode = () => {
     const url = new URL(window.location.href);
-    if (url.searchParams.get('mode') === 'play') {
+    const hadUrlParams =
+      url.searchParams.has('mode') ||
+      url.searchParams.has('room') ||
+      url.searchParams.has('role') ||
+      url.searchParams.has('name');
+    if (hadUrlParams) {
       url.searchParams.delete('mode');
-      window.location.href = url.toString();
-    } else {
-      setIsPlayerMode(false);
+      url.searchParams.delete('room');
+      url.searchParams.delete('role');
+      url.searchParams.delete('name');
+      window.history.replaceState({}, '', url.toString());
     }
+    setMultiplayerRole('singleplayer');
+    setRoomCode('');
+    setIsPlayerMode(false);
   };
 
   if (isPlayerMode) {
@@ -355,6 +430,9 @@ export function App() {
         inventory={inventory}
         logs={logs}
         initialSave={pendingSave}
+        multiplayerRole={multiplayerRole}
+        roomCode={roomCode}
+        displayName={displayName}
         onAwardLoot={handleAwardLoot}
         onConsumeItem={handleConsumeItem}
         onRestoreState={(gold, items) => {
@@ -374,6 +452,58 @@ export function App() {
   if (view === 'home') {
     return (
       <div style={{ minHeight: '100vh', background: 'var(--bg)' }}>
+        <div
+          style={{
+            maxWidth: 1200,
+            margin: '0 auto',
+            padding: '12px 24px 0',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span className="badge badge-purple">
+              <Wifi size={12} /> P2P Co-op
+            </span>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={() => handleHostMultiplayer(scenario)}
+              title={`Host "${scenario.meta.name}" as a P2P Multiplayer Room`}
+            >
+              <Users size={14} /> Host Multiplayer ({scenario.meta.name})
+            </button>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <input
+              type="text"
+              className="input"
+              placeholder="Room Code (e.g. ABC123)"
+              value={joinRoomInput}
+              onChange={(e) => setJoinRoomInput(e.target.value.toUpperCase())}
+              style={{ width: 170, padding: '5px 10px', fontSize: '0.82rem' }}
+            />
+            <input
+              type="text"
+              className="input"
+              placeholder="Your Name"
+              value={joinNameInput}
+              onChange={(e) => setJoinNameInput(e.target.value)}
+              style={{ width: 120, padding: '5px 10px', fontSize: '0.82rem' }}
+            />
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => handleJoinRoom(joinRoomInput, joinNameInput)}
+              disabled={!joinRoomInput.trim()}
+            >
+              Join Room
+            </button>
+          </div>
+        </div>
         <FileManager
           scenarios={library}
           activeScenarioId={scenario.meta.id}
@@ -471,6 +601,22 @@ export function App() {
           <button type="button" className="btn btn-sm btn-primary" onClick={() => handleStartScenario(scenario)}>
             <Play size={14} /> <span className="topbar-desktop-only">Start Scenario</span>
             <span className="topbar-mobile-only">Play</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm topbar-desktop-only"
+            onClick={() => handleHostMultiplayer(scenario)}
+            title="Host P2P Multiplayer Room"
+          >
+            <Wifi size={14} color="var(--cyan)" /> Host MP
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm topbar-desktop-only"
+            onClick={() => setJoinModalOpen((v) => !v)}
+            title="Join P2P Multiplayer Room"
+          >
+            <Users size={14} /> Join Room
           </button>
           <button
             type="button"
@@ -775,6 +921,50 @@ export function App() {
       </div>
       {changelogOpen && <ChangelogModal onClose={() => setChangelogOpen(false)} />}
       {docsOpen && <ScriptingDocsModal onClose={() => setDocsOpen(false)} />}
+      {joinModalOpen && (
+        <div className="modal-backdrop" onClick={() => setJoinModalOpen(false)}>
+          <div className="modal-card" style={{ maxWidth: 400 }} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0, color: 'var(--gold)' }}>Join Multiplayer Room</h3>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <label style={{ fontSize: '0.84rem', color: 'var(--muted)' }}>
+                Room Code
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="e.g. ABC123"
+                  value={joinRoomInput}
+                  onChange={(e) => setJoinRoomInput(e.target.value.toUpperCase())}
+                  style={{ width: '100%', marginTop: 4 }}
+                />
+              </label>
+              <label style={{ fontSize: '0.84rem', color: 'var(--muted)' }}>
+                Display Name
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="Player"
+                  value={joinNameInput}
+                  onChange={(e) => setJoinNameInput(e.target.value)}
+                  style={{ width: '100%', marginTop: 4 }}
+                />
+              </label>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
+                <button type="button" className="btn btn-sm" onClick={() => setJoinModalOpen(false)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  disabled={!joinRoomInput.trim()}
+                  onClick={() => handleJoinRoom(joinRoomInput, joinNameInput)}
+                >
+                  Join Room
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

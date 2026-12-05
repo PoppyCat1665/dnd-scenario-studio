@@ -332,13 +332,27 @@ export const API_DOCS: ApiEntry[] = [
     ],
   },
   {
+    id: 'multiplayer_overview',
+    name: 'Multiplayer & Proximity Encounters (v2.8.0-dev21)',
+    category: 'Formulas & Hooks',
+    signature: 'Host room code -> Lobby (1 hero per player) -> Host-authoritative encounters',
+    summary:
+      'Serverless WebRTC multiplayer: the Host holds canonical state, runs enemy AI, proximity pulls and SP coin flips; peers send intents and render broadcasts. Combat starts a single-tile encounter pulling everything within aggroRadius. Free-roam heroes stepping on the combat tile (SP coin flip, Heads fires On Ambush) and free-roam enemies (no scripts) join after the current action, inserted by advantage / normal / disadvantage rules. Disconnected peers re-bind to their hero and teleport to the Host tile.',
+    examples: [
+      '# Invite link:\nhttps://<host>/?room=ABC123',
+    ],
+  },
+  {
     id: 'hooks_overview',
     name: 'Lifecycle Hooks (Combat & Turn)',
     category: 'Formulas & Hooks',
-    signature: 'On Combat Start | On Combat End | On Turn Start | On Turn End',
-    summary: 'Attach scripts to Characters, Enemies, or Global Rules to run automatically when combat starts/ends or at the start/end of every turn.',
+    signature: 'On Combat Start | On Combat End | On Turn Start | On Turn End | On Combat Enter | On Ambush',
+    summary:
+      'Attach scripts to Characters, Enemies, or Global Rules to run automatically when combat starts/ends or at the start/end of every turn. Characters also support On Combat Enter (fires on initial combat start and mid-combat join-in) and On Ambush (fires on a mid-combat join-in when the SP-weighted coin flip lands Heads, targeting a random living enemy).',
     examples: [
       '# Example Global On Turn End (Burn tick):\nif actor.Burn["turns"] > 0:\n  dmg(actor.Burn["dmg"], self)\n  self.Burn["turns"] -= 1',
+      '# Example Character On Combat Enter:\nshield(4, self)\nlog("Entered the fray!")',
+      '# Example Character On Ambush (target = random living enemy):\ndmg(8, target)\nlog("Ambush strike!")',
     ],
   },
   {

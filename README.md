@@ -44,6 +44,12 @@ npm test         # Run Vitest suite
 
 ## Changelog
 
+### v2.8.0-dev21 (2026-12-05)
+- **Serverless P2P Multiplayer:** Host-authoritative WebRTC (trystero) rooms with shareable room codes / invite links, a 1-hero-per-player lobby, and reconnect recovery that re-binds your hero and teleports it to the Host tile.
+- **Proximity Combat Encounters:** Single-tile encounters pull heroes and enemies within `aggroRadius`; free-roam enemies chase free-roamers; mid-combat hero (SP coin-flip ambush) and enemy join-ins are buffered until the current action ends and inserted by advantage state.
+- **New Character Scripts:** `On Combat Enter` and `On Ambush` slots.
+- **Hardening:** Peers cannot hijack the Host `controllerId`; non-finite SP, turn-index and timestep inputs are sanitized.
+
 ### v2.8.0-dev13 (2026-12-04)
 - **Gemini Presets & Fetch Models:** Replaced deprecated Gemini 2.5 presets with `gemini-4-hydrogen` (default), `gemini-3.8-flash`, `gemini-3.5-flash-lite`, and `gemini-2.5-flash-lite`, and added a **Fetch Models** button in **AI GM Config** to dynamically list text `generateContent` models.
 - **Reasoning Tier Toggle:** Added a `Low` / `Medium` / `High` Reasoning Tier toggle (`localStorage`) that sends `generationConfig.thinkingConfig.thinkingLevel` for Gemini 3+ / 4 models and omits it for legacy 2.5 models and non-Gemini providers.

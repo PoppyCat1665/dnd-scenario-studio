@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.8.0-dev20';
+export const APP_VERSION = 'v2.8.0-dev21';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,18 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.8.0-dev21',
+    date: '2026-12-05',
+    type: 'major',
+    title: 'Serverless P2P Multiplayer & Proximity Combat Encounters',
+    highlights: [
+      'Host-authoritative WebRTC (trystero) multiplayer with shareable room codes / invite links, a 1-hero-per-player lobby that locks claimed heroes, and reconnect recovery that re-binds your hero and teleports it to the Host tile (buffering into an active encounter).',
+      'Localized single-tile combat encounters: heroes and enemies inside aggroRadius are pulled into an encounter while everyone else stays free-roaming; free-roam enemies chase free-roamers and ignore heroes locked in combat.',
+      'Mid-combat join-ins buffered until the current action ends: hero tile entry flips an SP-weighted ambush coin; enemy walk-ins join silently. Joiners are inserted by advantage / normal / disadvantage rules.',
+      'New character script slots: On Combat Enter and On Ambush. Hardening: host controllerId cannot be hijacked by other peers; non-finite SP, turn index and timestep inputs are sanitized.',
+    ],
+  },
   {
     version: 'v2.8.0-dev20',
     date: '2026-12-05',

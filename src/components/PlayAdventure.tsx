@@ -23,10 +23,14 @@ import {
 } from 'lucide-react';
 import type {
   AwardedItem,
+  Character,
   Chest,
   CombatantState,
+  CombatEncounter,
   CustomTerrainDef,
+  EncounterAdvantageState,
   Enemy,
+  HeroWorldState,
   LootItem,
   MapPlacement,
   Scenario,
@@ -47,6 +51,13 @@ import type {
   DmWorldNote,
   FloorItem,
 } from '../types/aiDm';
+import type {
+  AmbushEventPayload,
+  LobbyState,
+  MultiplayerRole,
+  PeerIntent,
+  WorldSnapshot,
+} from '../types/multiplayer';
 import { evaluateCondition, executeEffectBlocks } from '../engine/scriptRunner';
 import { summarizeOutcomeRange } from '../engine/scriptCodec';
 import { randomInt, rollDice, tossCoin } from '../engine/dice';
@@ -54,6 +65,17 @@ import { evaluateFormula } from '../engine/formula';
 import { openChest } from '../engine/loot';
 import { audioEngine } from '../engine/audioEngine';
 import { exportSaveVsp, importSaveVsp } from '../engine/scenarioIO';
+import {
+  createEncounterFromProximity,
+  DEFAULT_TILE_CONTACT_RADIUS,
+  drainPendingJoinersPostAction,
+  enqueueHeroTileJoiner,
+  initializeHeroWorldStates,
+  reconnectHeroToHost,
+  tickFreeRoamEnemies,
+  type EnemyWanderState,
+} from '../engine/encounterEngine';
+import type { P2PRoomSession } from '../engine/p2pTransport';
 import {
   applyAiDmMutations,
   buildWorldContextJson,
@@ -75,6 +97,15 @@ interface PlayAdventureProps {
   inventory: AwardedItem[];
   logs?: SessionLogEntry[];
   initialSave?: VoyageScriptSave | null;
+  multiplayerRole?: MultiplayerRole;
+  localControllerId?: string;
+  p2pSession?: P2PRoomSession | null;
+  claimedHeroes?: Array<Character & { controllerId: string }>;
+  lobbyState?: LobbyState | null;
+  initialWorldSnapshot?: WorldSnapshot | null;
+  onRegisterWorldSnapshotHandler?: (handler: ((snap: WorldSnapshot) => void) | null) => void;
+  onRegisterPeerIntentHandler?: (handler: ((intent: PeerIntent, peerId: string) => void) | null) => void;
+  onRegisterIntentRejectedHandler?: (handler: ((reason: string) => void) | null) => void;
   onAwardLoot: (gold: number, items: AwardedItem[]) => void;
   onConsumeItem: (itemId: string) => void;
   onRestoreState?: (gold: number, items: AwardedItem[]) => void;
@@ -130,9 +161,14 @@ function evalLevelFormula(formula: string | undefined, level: number, fallback: 
   return res.error ? fallback : Math.max(0, Math.round(res.value));
 }
 
-function buildHeroCombatants(scenario: Scenario): CombatantState[] {
+function buildHeroCombatants(
+  scenario: Scenario,
+  claimedHeroes?: Array<Character & { controllerId: string }>
+): CombatantState[] {
   const dmgFormula = scenario.rules?.dmgPerLevelFormula ?? 'level * 2';
-  return scenario.characters.map((ch) => {
+  const sourceChars: Array<Character & { controllerId?: string }> =
+    claimedHeroes && claimedHeroes.length > 0 ? claimedHeroes : scenario.characters;
+  return sourceChars.map((ch) => {
     const lvl = ch.level ?? 1;
     return {
       instanceId: `hero_${ch.id}`,
@@ -158,6 +194,10 @@ function buildHeroCombatants(scenario: Scenario): CombatantState[] {
       onTurnEnd: ch.onTurnEnd,
       onCombatStart: ch.onCombatStart,
       onCombatEnd: ch.onCombatEnd,
+      onCombatEnter: ch.onCombatEnter,
+      onAmbush: ch.onAmbush,
+      controllerId: ch.controllerId ?? 'local',
+      encounterId: null,
       localVars: buildInitialLocalVars(scenario.variables),
     };
   });
@@ -201,6 +241,15 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
   inventory,
   logs = [],
   initialSave,
+  multiplayerRole = 'singleplayer',
+  localControllerId = 'local',
+  p2pSession = null,
+  claimedHeroes,
+  lobbyState = null,
+  initialWorldSnapshot = null,
+  onRegisterWorldSnapshotHandler,
+  onRegisterPeerIntentHandler,
+  onRegisterIntentRejectedHandler,
   onAwardLoot,
   onConsumeItem,
   onRestoreState,
@@ -247,18 +296,33 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
   const [currentMapId, setCurrentMapId] = useState<string>(initialSave?.currentMapId ?? maps[0]?.id ?? '');
   const activeMap = maps.find((m) => m.id === currentMapId) ?? maps[0];
 
-  const [heroes, setHeroes] = useState<CombatantState[]>(() => initialSave?.heroes ?? buildHeroCombatants(scenario));
+  const [heroes, setHeroes] = useState<CombatantState[]>(() =>
+    initialSave?.heroes ?? buildHeroCombatants(scenario, claimedHeroes)
+  );
+  const [heroWorlds, setHeroWorlds] = useState<Record<string, HeroWorldState>>(() => {
+    const initHeroList = initialSave?.heroes ?? buildHeroCombatants(scenario, claimedHeroes);
+    const startMap = initialSave?.currentMapId ?? baseMaps[0]?.id ?? '';
+    const mapObj = baseMaps.find((m) => m.id === startMap) ?? baseMaps[0];
+    const heroPlc = mapObj?.placements.find((p) => p.kind === 'hero');
+    const spawn = initialSave?.playerPos ?? (heroPlc ? { x: heroPlc.x, y: heroPlc.y } : { x: 1, y: 2 });
+    return initializeHeroWorldStates(initHeroList, {
+      mapId: startMap,
+      x: spawn.x,
+      y: spawn.y,
+      facing: initialSave?.playerFacing ?? 'E',
+      defaultControllerId: 'local',
+    }).heroWorlds;
+  });
+  const [encounters, setEncounters] = useState<Record<string, CombatEncounter>>({});
+  const [activeAmbushEvent, setActiveAmbushEvent] = useState<AmbushEventPayload | null>(null);
   const [globalVars, setGlobalVars] = useState<Record<string, VariableState>>(() =>
     initialSave?.globalVars ?? buildInitialGlobalVars(scenario.variables)
   );
-  const [combatants, setCombatants] = useState<CombatantState[]>([]);
-  const [turnIndex, setTurnIndex] = useState(0);
   const [selectedTargetId, setSelectedTargetId] = useState<string>('');
   const [openedChestIds, setOpenedChestIds] = useState<string[]>(() => initialSave?.openedChestIds ?? []);
   const [resolvedEventIds, setResolvedEventIds] = useState<string[]>(() => initialSave?.resolvedEventIds ?? []);
   const [defeatedPlacementIds, setDefeatedPlacementIds] = useState<string[]>(() => initialSave?.defeatedPlacementIds ?? []);
   const [unlockedDoorIds, setUnlockedDoorIds] = useState<string[]>(() => initialSave?.unlockedDoorIds ?? []);
-  const [activeCombatPlacementId, setActiveCombatPlacementId] = useState<string | null>(null);
   const [battleSubMenu, setBattleSubMenu] = useState<'skills' | 'items'>('skills');
   const [bagOpen, setBagOpen] = useState(false);
   const [equippedGear, setEquippedGear] = useState<Record<string, { weapon?: LootItem; armor?: LootItem }>>(
@@ -324,15 +388,6 @@ function dirFromDelta(dx: number, dy: number, fallback: FacingDir = 'E'): Facing
   return dy > 0 ? 'S' : 'N';
 }
 
-function isInSightCone(fx: number, fy: number, facing: FacingDir, tx: number, ty: number): boolean {
-  const dx = tx - fx;
-  const dy = ty - fy;
-  const [vx, vy] = FACING_VEC[facing];
-  const dot = dx * vx + dy * vy;
-  const perp = Math.abs(dx * vy - dy * vx);
-  return dot > 0 && perp <= dot;
-}
-
 function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): boolean {
   const [vx, vy] = FACING_VEC[targetFacing];
   return moveDx * vx + moveDy * vy > 0;
@@ -375,7 +430,6 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   const [joystickKnob, setJoystickKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const lastTrapTileRef = useRef<string | null>(null);
   const lastTerrainTouchRef = useRef<{ key: string; at: number } | null>(null);
-  const enemyWanderRef = useRef<Record<string, { dx: number; dy: number; timer: number }>>({});
   const encounterCooldownRef = useRef<number>(0);
   const [muted, setMuted] = useState(() => audioEngine.isMuted());
   const [combatMusicContext, setCombatMusicContext] = useState<{
@@ -391,6 +445,94 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     }
   };
 
+  const localHeroId =
+    multiplayerRole !== 'singleplayer'
+      ? heroes.find((h) => h.controllerId === localControllerId)?.instanceId ?? heroes[0]?.instanceId ?? ''
+      : heroes[0]?.instanceId ?? '';
+  const localHeroWorld = heroWorlds[localHeroId];
+  const localEncounterId = localHeroWorld?.encounterId ?? null;
+  const localEncounter = localEncounterId ? encounters[localEncounterId] ?? null : null;
+  const combatants = localEncounter ? localEncounter.combatants : [];
+  const turnIndex = localEncounter ? localEncounter.turnIndex : 0;
+
+  const heroWorldsRef = useRef(heroWorlds);
+  heroWorldsRef.current = heroWorlds;
+  const heroesRef = useRef(heroes);
+  heroesRef.current = heroes;
+  const encountersRef = useRef(encounters);
+  encountersRef.current = encounters;
+  const globalVarsRef = useRef(globalVars);
+  globalVarsRef.current = globalVars;
+  const lobbyStateRef = useRef(lobbyState);
+  lobbyStateRef.current = lobbyState;
+  const activeMapRef = useRef(activeMap);
+  activeMapRef.current = activeMap;
+  const latestWorldSnapshotDataRef = useRef({
+    partyGold,
+    inventory,
+    equippedGear,
+    openedChestIds,
+    resolvedEventIds,
+    unlockedDoorIds,
+    floorItems,
+    aiMessages,
+    dmWorldNotes,
+    banner,
+    currentMapId,
+    liveMaps,
+    liveEnemiesCatalog,
+    liveChests,
+    liveCustomTerrains,
+    globalVars,
+    logs,
+    defeatedPlacementIds,
+    p2pSession,
+  });
+  latestWorldSnapshotDataRef.current = {
+    partyGold,
+    inventory,
+    equippedGear,
+    openedChestIds,
+    resolvedEventIds,
+    unlockedDoorIds,
+    floorItems,
+    aiMessages,
+    dmWorldNotes,
+    banner,
+    currentMapId,
+    liveMaps,
+    liveEnemiesCatalog,
+    liveChests,
+    liveCustomTerrains,
+    globalVars,
+    logs,
+    defeatedPlacementIds,
+    p2pSession,
+  };
+  const enemyWanderEngineRef = useRef<Record<string, EnemyWanderState>>({});
+  const snapshotSeqRef = useRef(0);
+  const lastAppliedSeqRef = useRef(-1);
+  const lastMoveSyncAtRef = useRef(0);
+  const lastMoveIntentAtRef = useRef(0);
+
+  const setCombatants = (
+    updater: CombatantState[] | ((prev: CombatantState[]) => CombatantState[]),
+    targetEncId: string | null = localEncounterId
+  ) => {
+    if (!targetEncId) return;
+    setEncounters((prev) => {
+      const enc = prev[targetEncId];
+      if (!enc) return prev;
+      const nextCombatants = typeof updater === 'function' ? updater(enc.combatants) : updater;
+      const next = {
+        ...prev,
+        [targetEncId]: { ...enc, combatants: nextCombatants },
+      };
+      encountersRef.current = next;
+      return next;
+    });
+  };
+
   useEffect(() => {
     liveEnemiesRef.current = liveEnemies;
   }, [liveEnemies]);
@@ -403,140 +545,234 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     playerFacingRef.current = playerFacing;
   }, [playerFacing]);
 
+  const broadcastWorldSnapshot = (overrides?: {
+    heroWorlds?: Record<string, HeroWorldState>;
+    heroes?: CombatantState[];
+    liveEnemies?: AiLiveEnemyInstance[];
+    encounters?: Record<string, CombatEncounter>;
+    globalVars?: Record<string, VariableState>;
+    ambushEvent?: AmbushEventPayload | null;
+    banner?: string | null;
+    currentMapId?: string;
+    openedChestIds?: string[];
+    resolvedEventIds?: string[];
+    defeatedPlacementIds?: string[];
+    unlockedDoorIds?: string[];
+    floorItems?: FloorItem[];
+    aiMessages?: AiDmChatMessage[];
+    dmWorldNotes?: DmWorldNote[];
+    partyGold?: number;
+    inventory?: AwardedItem[];
+    equippedGear?: Record<string, { weapon?: LootItem; armor?: LootItem }>;
+  }) => {
+    const latest = latestWorldSnapshotDataRef.current;
+    if (multiplayerRole !== 'host' || !latest.p2pSession) return;
+    snapshotSeqRef.current += 1;
+    const snapshot: WorldSnapshot = {
+      seq: snapshotSeqRef.current,
+      timestamp: Date.now(),
+      currentMapId: overrides?.currentMapId ?? latest.currentMapId,
+      heroWorlds: overrides?.heroWorlds ?? heroWorldsRef.current,
+      heroes: overrides?.heroes ?? heroesRef.current,
+      liveEnemies: overrides?.liveEnemies ?? liveEnemiesRef.current,
+      encounters: overrides?.encounters ?? encountersRef.current,
+      globalVars: overrides?.globalVars ?? latest.globalVars,
+      partyGold: overrides?.partyGold ?? latest.partyGold,
+      inventory: overrides?.inventory ?? latest.inventory,
+      equippedGear: overrides?.equippedGear ?? latest.equippedGear,
+      openedChestIds: overrides?.openedChestIds ?? latest.openedChestIds,
+      resolvedEventIds: overrides?.resolvedEventIds ?? latest.resolvedEventIds,
+      defeatedPlacementIds: overrides?.defeatedPlacementIds ?? latest.defeatedPlacementIds,
+      unlockedDoorIds: overrides?.unlockedDoorIds ?? latest.unlockedDoorIds,
+      floorItems: overrides?.floorItems ?? latest.floorItems,
+      liveMaps: latest.liveMaps,
+      liveEnemiesCatalog: latest.liveEnemiesCatalog,
+      liveChests: latest.liveChests,
+      liveCustomTerrains: latest.liveCustomTerrains,
+      logs: latest.logs,
+      aiMessages: overrides?.aiMessages ?? latest.aiMessages,
+      dmWorldNotes: overrides?.dmWorldNotes ?? latest.dmWorldNotes,
+      ambushEvent: overrides?.ambushEvent ?? null,
+      banner: overrides?.banner !== undefined ? overrides.banner : latest.banner,
+    };
+    void latest.p2pSession.sendBroadcast({ type: 'WorldSnapshot', snapshot });
+  };
+
+  const applyWorldSnapshot = (snap: WorldSnapshot) => {
+    if (multiplayerRole !== 'peer') return;
+    if (snap.seq <= lastAppliedSeqRef.current) return;
+    lastAppliedSeqRef.current = snap.seq;
+
+    heroWorldsRef.current = snap.heroWorlds;
+    setHeroWorlds(snap.heroWorlds);
+    heroesRef.current = snap.heroes;
+    setHeroes(snap.heroes);
+    liveEnemiesRef.current = snap.liveEnemies;
+    setLiveEnemies(snap.liveEnemies);
+    encountersRef.current = snap.encounters;
+    setEncounters(snap.encounters);
+    globalVarsRef.current = snap.globalVars;
+    setGlobalVars(snap.globalVars);
+    setEquippedGear(snap.equippedGear);
+    setOpenedChestIds(snap.openedChestIds);
+    setResolvedEventIds(snap.resolvedEventIds);
+    setDefeatedPlacementIds(snap.defeatedPlacementIds);
+    setUnlockedDoorIds(snap.unlockedDoorIds);
+    setFloorItems(snap.floorItems);
+    if (snap.liveMaps) setLiveMaps(snap.liveMaps);
+    if (snap.liveEnemiesCatalog) setLiveEnemiesCatalog(snap.liveEnemiesCatalog);
+    if (snap.liveChests) setLiveChests(snap.liveChests);
+    if (snap.liveCustomTerrains) setLiveCustomTerrains(snap.liveCustomTerrains);
+    if (snap.aiMessages) setAiMessages(snap.aiMessages);
+    if (snap.dmWorldNotes) setDmWorldNotes(snap.dmWorldNotes);
+    if (snap.ambushEvent) setActiveAmbushEvent(snap.ambushEvent);
+    if (snap.banner !== undefined) setBanner(snap.banner);
+    onRestoreState?.(snap.partyGold, snap.inventory);
+
+    const myHero =
+      snap.heroes.find((h) => h.controllerId === localControllerId) ?? snap.heroes[0];
+    const myHw = myHero ? snap.heroWorlds[myHero.instanceId] : undefined;
+    if (myHw) {
+      if (myHw.mapId !== currentMapId) setCurrentMapId(myHw.mapId);
+      const drift = Math.hypot(myHw.x - partyPosRef.current.x, myHw.y - partyPosRef.current.y);
+      if (drift > 1.5 || myHw.mapId !== currentMapId || myHw.encounterId !== null) {
+        const nextPos = { x: myHw.x, y: myHw.y };
+        partyPosRef.current = nextPos;
+        setPartyPos(nextPos);
+        playerFacingRef.current = myHw.facing;
+        setPlayerFacing(myHw.facing);
+      }
+    } else if (snap.currentMapId !== currentMapId) {
+      setCurrentMapId(snap.currentMapId);
+    }
+  };
+
+  useEffect(() => {
+    if (multiplayerRole === 'peer' && initialWorldSnapshot) {
+      applyWorldSnapshot(initialWorldSnapshot);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!onRegisterWorldSnapshotHandler) return;
+    onRegisterWorldSnapshotHandler((snap) => {
+      applyWorldSnapshot(snap);
+    });
+    return () => onRegisterWorldSnapshotHandler(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onRegisterWorldSnapshotHandler, localControllerId, currentMapId]);
+
+  useEffect(() => {
+    if (!onRegisterIntentRejectedHandler) return;
+    onRegisterIntentRejectedHandler((reason) => {
+      setBanner(`Action rejected: ${reason}`);
+    });
+    return () => onRegisterIntentRejectedHandler(null);
+  }, [onRegisterIntentRejectedHandler]);
+
   const startCombatWithEnemyIds = (
     enemyIds: string[],
     reason: string,
     advantage: boolean | 'hero' | 'enemy' | 'none' = 'none',
     placementId?: string,
     overrideCatalog?: Enemy[],
-    overrideHeroes?: CombatantState[]
+    overrideHeroes?: CombatantState[],
+    triggerHeroIdOverride?: string,
+    combatTileOverride?: { x: number; y: number }
   ) => {
     const advMode: 'hero' | 'enemy' | 'none' =
       advantage === true ? 'hero' : advantage === false ? 'none' : advantage;
-    const firstStrike = advMode === 'hero';
-    const enemyFirst = advMode === 'enemy';
+    const advantageState: EncounterAdvantageState =
+      advMode === 'hero' ? 'advantage' : advMode === 'enemy' ? 'disadvantage' : 'normal';
     if (enemyIds.length === 0) return;
-    if (placementId) setActiveCombatPlacementId(placementId);
     const catalog = overrideCatalog ?? liveEnemiesCatalog;
-    const liveFoeMatch = placementId ? liveEnemies.find((e) => e.id === placementId) : undefined;
-
-    const spawnedEnemies: CombatantState[] = enemyIds
-      .map((eid, idx): CombatantState | null => {
-        const tmpl = catalog.find((e) => e.id === eid);
-        if (!tmpl) return null;
-        const baseLocal = buildInitialLocalVars(scenario.variables);
-        const buffs: CombatantState['buffs'] = [];
-        let startHp = tmpl.maxHp;
-        let skipTurns = 0;
-        if (idx === 0 && liveFoeMatch) {
-          if (liveFoeMatch.preCombatHpDelta) {
-            startHp = Math.max(1, Math.min(tmpl.maxHp, tmpl.maxHp + liveFoeMatch.preCombatHpDelta));
-          }
-          for (const st of liveFoeMatch.preCombatStatuses ?? []) {
-            baseLocal[st.statusName] = {
-              mode: 'single',
-              value: st.stacks,
-              dict: {},
-            };
-            if (st.acDelta) buffs.push({ stat: 'ac', amount: st.acDelta, turnsRemaining: st.turns ?? 2 });
-            if (st.atkDelta) buffs.push({ stat: 'atk', amount: st.atkDelta, turnsRemaining: st.turns ?? 2 });
-            if (st.skipTurns) skipTurns += st.skipTurns;
-          }
-        }
-        return {
-          instanceId: `enemy_${tmpl.id}_${idx}_${Date.now().toString(36)}`,
-          sourceId: tmpl.id,
-          kind: 'enemy',
-          name: tmpl.name,
-          level: tmpl.level ?? 1,
-          maxHp: tmpl.maxHp,
-          currentHp: startHp,
-          maxSp: tmpl.maxSp ?? 100,
-          currentSp: tmpl.maxSp ?? 100,
-          spRegen: tmpl.spRegen ?? 15,
-          maxMana: tmpl.maxMana ?? 50,
-          currentMana: tmpl.maxMana ?? 50,
-          shield: 0,
-          skipTurns,
-          ac: tmpl.ac,
-          initiative: rollDice(20, 1, tmpl.initiativeBonus).total,
-          buffs,
-          skills: tmpl.combatSkills,
-          onTurnStart: tmpl.onTurnStart,
-          onTurnEnd: tmpl.onTurnEnd,
-          onCombatStart: tmpl.onCombatStart,
-          onCombatEnd: tmpl.onCombatEnd,
-          localVars: baseLocal,
-        };
-      })
-      .filter((x): x is CombatantState => x !== null);
-
-    if (spawnedEnemies.length === 0) return;
-
-    const isBoss = spawnedEnemies.some((e) => catalog.find((t) => t.id === e.sourceId)?.tier === 'boss');
     const plc = placementId ? activeMap?.placements.find((p) => p.id === placementId) : undefined;
-    setCombatMusicContext({ advMode, isBoss, overrideBgmId: plc?.battleBgmId });
+    const liveFoeMatch = placementId ? liveEnemiesRef.current.find((e) => e.id === placementId) : undefined;
+    const trigHeroId = triggerHeroIdOverride ?? localHeroId;
+    const trigHw = heroWorldsRef.current[trigHeroId];
+    const combatTile = combatTileOverride
+      ? combatTileOverride
+      : liveFoeMatch
+      ? { x: Math.round(liveFoeMatch.x), y: Math.round(liveFoeMatch.y) }
+      : plc
+      ? { x: plc.x, y: plc.y }
+      : { x: Math.round(trigHw?.x ?? partyPosRef.current.x), y: Math.round(trigHw?.y ?? partyPosRef.current.y) };
 
-    const preparedHeroes = (overrideHeroes ?? heroes).map((h) => {
-      const freshInit = rollDice(20, 1, h.level ?? 1).total;
-      return {
-        ...h,
-        initiative: firstStrike ? freshInit + 100 : freshInit,
-        shield: firstStrike ? h.shield + 3 : h.shield,
-      };
+    const encId = `enc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const proxRes = createEncounterFromProximity({
+      encounterId: encId,
+      mapId: trigHw?.mapId ?? currentMapId,
+      combatTile,
+      reason,
+      advantageState,
+      heroWorlds: heroWorldsRef.current,
+      heroes: overrideHeroes ?? heroesRef.current,
+      liveEnemies: liveEnemiesRef.current,
+      enemyCatalog: catalog,
+      placement: plc,
+      rules: scenario.rules,
+      triggerHeroId: trigHeroId || undefined,
+      triggerPlacementId: placementId,
+      fallbackEnemyIds: enemyIds,
+      globalCombatStart: scenario.globalCombatStart,
+      globalVars: globalVarsRef.current,
+      inventory,
     });
 
-    const turnMode = scenario.rules?.turnOrderMode ?? 'initiative';
-    let all = firstStrike
-      ? [...preparedHeroes, ...spawnedEnemies].sort((a, b) => {
-          if (a.kind !== b.kind) return a.kind === 'character' ? -1 : 1;
-          return b.initiative - a.initiative;
-        })
-      : enemyFirst
-      ? [...preparedHeroes, ...spawnedEnemies].sort((a, b) => {
-          if (a.kind !== b.kind) return a.kind === 'enemy' ? -1 : 1;
-          return b.initiative - a.initiative;
-        })
-      : turnMode === 'fixed'
-      ? [...preparedHeroes, ...spawnedEnemies]
-      : turnMode === 'level'
-      ? [...preparedHeroes, ...spawnedEnemies].sort((a, b) => (b.level ?? 1) - (a.level ?? 1))
-      : [...preparedHeroes, ...spawnedEnemies].sort((a, b) => b.initiative - a.initiative);
-    let curGlobal = globalVars;
-    const combatStartLogs: string[] = [];
+    const spawnedEnemies = proxRes.encounter.combatants.filter((c) => c.kind === 'enemy');
+    if (spawnedEnemies.length === 0) return;
 
-    for (const unit of all) {
-      const startHooks = [
-        ...(unit.onCombatStart ?? []),
-        ...(scenario.globalCombatStart ?? []),
-      ];
-      if (startHooks.length > 0 && unit.currentHp > 0) {
-        const res = executeEffectBlocks(startHooks, unit.instanceId, undefined, all, Math.random, curGlobal);
-        all = res.updatedCombatants;
-        curGlobal = res.updatedGlobalVars;
-        combatStartLogs.push(...res.logs);
-      }
+    const isLocalEncounter = !triggerHeroIdOverride || triggerHeroIdOverride === localHeroId;
+    if (isLocalEncounter) {
+      const isBoss = spawnedEnemies.some((e) => catalog.find((t) => t.id === e.sourceId)?.tier === 'boss');
+      setCombatMusicContext({ advMode, isBoss, overrideBgmId: plc?.battleBgmId });
     }
 
-    setCombatants(all);
-    setGlobalVars(curGlobal);
-    setHeroes(all.filter((c) => c.kind === 'character'));
-    const firstAlive = all.findIndex((c) => c.currentHp > 0);
-    setTurnIndex(firstAlive >= 0 ? firstAlive : 0);
-    setSelectedTargetId(spawnedEnemies[0].instanceId);
-    setBattleSubMenu('skills');
+    const nextEncounters = {
+      ...encountersRef.current,
+      [encId]: proxRes.encounter,
+    };
+    encountersRef.current = nextEncounters;
+    setEncounters(nextEncounters);
+
+    heroWorldsRef.current = proxRes.heroWorlds;
+    setHeroWorlds(proxRes.heroWorlds);
+
+    heroesRef.current = proxRes.heroes;
+    setHeroes(proxRes.heroes);
+
+    liveEnemiesRef.current = proxRes.liveEnemies;
+    setLiveEnemies(proxRes.liveEnemies);
+
+    globalVarsRef.current = proxRes.globalVars;
+    setGlobalVars(proxRes.globalVars);
+
+    if (proxRes.goldDelta !== 0) onAwardLoot(proxRes.goldDelta, []);
+    if (isLocalEncounter) {
+      setSelectedTargetId(spawnedEnemies[0].instanceId);
+      setBattleSubMenu('skills');
+    }
+    const firstStrike = advMode === 'hero';
     onLog({
       category: 'system',
       title: `${firstStrike ? 'AMBUSH! First Strike: ' : 'Combat Started: '}${reason}`,
-      details: [...spawnedEnemies.map((e) => `${e.name} (${e.maxHp} HP)`), ...combatStartLogs],
+      details: [...spawnedEnemies.map((e) => `${e.name} (${e.maxHp} HP)`), ...proxRes.logs],
+    });
+    broadcastWorldSnapshot({
+      heroWorlds: proxRes.heroWorlds,
+      heroes: proxRes.heroes,
+      liveEnemies: proxRes.liveEnemies,
+      encounters: nextEncounters,
+      globalVars: proxRes.globalVars,
     });
   };
 
   // Clear combat & initialize live roaming/spawned enemies when switching map areas
   useEffect(() => {
-    setCombatants([]);
-    setTurnIndex(0);
-    setActiveCombatPlacementId(null);
+    if (multiplayerRole === 'peer') return;
+    setEncounters({});
+    encountersRef.current = {};
     setActiveShop(null);
     setActiveSavepoint(null);
 
@@ -662,32 +898,46 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   }, []);
 
   useEffect(() => {
-    if (isVictory && activeCombatPlacementId) {
-      audioEngine.playSound('sfx_victory', scenario.mediaPool ?? []);
-      setDefeatedPlacementIds((prev) =>
-        prev.includes(activeCombatPlacementId) ? prev : [...prev, activeCombatPlacementId]
-      );
-      setActiveCombatPlacementId(null);
+    if (multiplayerRole === 'peer') return;
+    const wonEncounters = Object.values(encounters).filter(
+      (enc) =>
+        enc.victoryResult == null &&
+        enc.combatants.length > 0 &&
+        enc.combatants.filter((c) => c.kind === 'enemy' && c.currentHp > 0).length === 0
+    );
+    if (wonEncounters.length === 0) return;
 
-      // Run On Combat End hooks for surviving heroes
-      let curCombatants = combatants;
-      let curGlobal = globalVars;
-      const endLogs: string[] = [];
+    audioEngine.playSound('sfx_victory', scenario.mediaPool ?? []);
+
+    let nextDefeated = [...defeatedPlacementIds];
+    let nextHeroWorlds = { ...heroWorldsRef.current };
+    let nextHeroes = [...heroesRef.current];
+    let curGlobal = { ...globalVarsRef.current };
+    const nextEncounters = { ...encountersRef.current };
+    const allRewardParts: string[] = [];
+    const allEndLogs: string[] = [];
+    let totalGoldAward = 0;
+    const allDroppedItems: AwardedItem[] = [];
+
+    for (const enc of wonEncounters) {
+      if (enc.placementId && !nextDefeated.includes(enc.placementId)) {
+        nextDefeated.push(enc.placementId);
+      }
+
+      let curCombatants = enc.combatants;
       for (const unit of curCombatants.filter((c) => c.kind === 'character' && c.currentHp > 0)) {
         const hooks = [...(unit.onCombatEnd ?? []), ...(scenario.globalCombatEnd ?? [])];
         if (hooks.length > 0) {
           const res = executeEffectBlocks(hooks, unit.instanceId, undefined, curCombatants, Math.random, curGlobal);
           curCombatants = res.updatedCombatants;
           curGlobal = res.updatedGlobalVars;
-          endLogs.push(...res.logs);
+          allEndLogs.push(...res.logs);
         }
       }
 
-      // Roll Enemy XP, Gold, and Loot Drops
       const defeatedEnemies = curCombatants.filter((c) => c.kind === 'enemy');
       let totalXp = 0;
       let totalGold = 0;
-      const droppedItems: AwardedItem[] = [];
       for (const foe of defeatedEnemies) {
         const tmpl = liveEnemiesCatalog.find((e) => e.id === foe.sourceId);
         if (!tmpl) continue;
@@ -696,23 +946,20 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         for (const drop of tmpl.lootDrops ?? []) {
           if (Math.random() * 100 <= drop.dropChance) {
             const qty = randomInt(drop.quantityMin || 1, Math.max(drop.quantityMin || 1, drop.quantityMax || 1));
-            droppedItems.push({ item: drop, quantity: qty });
+            allDroppedItems.push({ item: drop, quantity: qty });
           }
         }
       }
+      totalGoldAward += totalGold;
 
-      if (totalGold > 0 || droppedItems.length > 0) {
-        onAwardLoot(totalGold, droppedItems);
-      }
-
-      // Apply XP & Level-Up scaling to heroes
       const xpFormula = scenario.rules?.xpToNextLevelFormula ?? 'level * 100';
       const hpFormula = scenario.rules?.hpPerLevelFormula ?? '8';
       const dmgFormula = scenario.rules?.dmgPerLevelFormula ?? 'level * 2';
       const levelUpMsgs: string[] = [];
 
       curCombatants = curCombatants.map((unit) => {
-        if (unit.kind !== 'character' || unit.currentHp <= 0) return unit;
+        if (unit.kind !== 'character') return unit;
+        if (unit.currentHp <= 0) return { ...unit, encounterId: null };
         let lvl = unit.level ?? 1;
         let xp = (unit.xp ?? 0) + totalXp;
         let maxHp = unit.maxHp;
@@ -729,40 +976,80 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         }
         const weaponAtk = equippedGear[unit.sourceId]?.weapon?.atkBonus ?? 0;
         const atkBonus = evalLevelFormula(dmgFormula, lvl, lvl * 2) + weaponAtk;
-        return { ...unit, level: lvl, xp, maxHp, currentHp: curHp, atkBonus };
+        return { ...unit, level: lvl, xp, maxHp, currentHp: curHp, atkBonus, encounterId: null };
       });
 
-      setCombatants(curCombatants);
-      setGlobalVars(curGlobal);
-      setHeroes(curCombatants.filter((c) => c.kind === 'character'));
-
-      const rewardParts: string[] = [];
-      if (totalXp > 0) rewardParts.push(`+${totalXp} XP`);
-      if (totalGold > 0) rewardParts.push(`+${totalGold}g`);
-      if (droppedItems.length > 0) {
-        rewardParts.push(droppedItems.map((d) => `+${d.quantity}x ${d.item.name}`).join(', '));
+      const updatedHeroMap = new Map<string, CombatantState>();
+      for (const c of curCombatants) {
+        if (c.kind === 'character') updatedHeroMap.set(c.instanceId, c);
       }
-      if (levelUpMsgs.length > 0) rewardParts.push(...levelUpMsgs);
-
-      if (rewardParts.length > 0 || endLogs.length > 0) {
-        setBanner(`Victory! ${rewardParts.join(' • ')}`);
-        onLog({
-          category: 'loot_chest',
-          title: 'Victory Rewards',
-          details: [...rewardParts, ...endLogs],
-        });
+      nextHeroes = nextHeroes.map((h) => {
+        const up = updatedHeroMap.get(h.instanceId);
+        if (up) return up;
+        return h.encounterId === enc.encounterId ? { ...h, encounterId: null } : h;
+      });
+      for (const [hid, hw] of Object.entries(nextHeroWorlds)) {
+        if (hw.encounterId === enc.encounterId) {
+          nextHeroWorlds[hid] = { ...hw, encounterId: null };
+        }
       }
+      delete nextEncounters[enc.encounterId];
+
+      if (totalXp > 0) allRewardParts.push(`+${totalXp} XP`);
+      if (totalGold > 0) allRewardParts.push(`+${totalGold}g`);
+      if (levelUpMsgs.length > 0) allRewardParts.push(...levelUpMsgs);
     }
+
+    if (allDroppedItems.length > 0) {
+      allRewardParts.push(allDroppedItems.map((d) => `+${d.quantity}x ${d.item.name}`).join(', '));
+    }
+    if (totalGoldAward > 0 || allDroppedItems.length > 0) {
+      onAwardLoot(totalGoldAward, allDroppedItems);
+    }
+
+    setDefeatedPlacementIds(nextDefeated);
+    encountersRef.current = nextEncounters;
+    setEncounters(nextEncounters);
+    heroWorldsRef.current = nextHeroWorlds;
+    setHeroWorlds(nextHeroWorlds);
+    heroesRef.current = nextHeroes;
+    setHeroes(nextHeroes);
+    globalVarsRef.current = curGlobal;
+    setGlobalVars(curGlobal);
+
+    const nextBanner = allRewardParts.length > 0 ? `Victory! ${allRewardParts.join(' • ')}` : banner;
+    if (allRewardParts.length > 0 || allEndLogs.length > 0) {
+      setBanner(nextBanner);
+      onLog({
+        category: 'loot_chest',
+        title: 'Victory Rewards',
+        details: [...allRewardParts, ...allEndLogs],
+      });
+    }
+
+    broadcastWorldSnapshot({
+      heroWorlds: nextHeroWorlds,
+      heroes: nextHeroes,
+      encounters: nextEncounters,
+      globalVars: curGlobal,
+      defeatedPlacementIds: nextDefeated,
+      banner: nextBanner,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isVictory, activeCombatPlacementId]);
+  }, [encounters, multiplayerRole]);
 
   const activeActor = combatants[turnIndex];
 
   const runLifecycleAndAdvance = (
     endingActor: CombatantState,
     baseCombatants: CombatantState[],
-    baseGlobalVars: Record<string, VariableState>
+    baseGlobalVars: Record<string, VariableState>,
+    targetEncounterId?: string
   ) => {
+    const encId = targetEncounterId ?? localEncounterId;
+    const baseEnc = encId ? encountersRef.current[encId] : undefined;
+    if (!baseEnc) return;
+
     let curCombatants = baseCombatants;
     let curGlobal = baseGlobalVars;
     const hookLogs: string[] = [];
@@ -786,10 +1073,58 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       hookLogs.push(...endRes.logs);
     }
 
-    // Find next living combatant (skipping any whose skipTurns > 0)
-    let nextIdx = turnIndex;
+    // 2. Drain any pending mid-combat hero/enemy joiners at post-action boundary
+    let nextHeroWorlds = heroWorldsRef.current;
+    let nextHeroes = heroesRef.current;
+    let curTurnIndex = baseEnc.turnIndex;
+    let latestAmbush: AmbushEventPayload | null = null;
+
+    if (baseEnc.pendingJoiners.length > 0) {
+      const drainRes = drainPendingJoinersPostAction({
+        encounter: {
+          ...baseEnc,
+          combatants: curCombatants,
+          turnIndex: curTurnIndex,
+          actionSeq: baseEnc.actionSeq + 1,
+        },
+        heroWorlds: nextHeroWorlds,
+        heroes: nextHeroes,
+        enemyCatalog: liveEnemiesCatalog,
+        globalVars: curGlobal,
+        inventory,
+      });
+      curCombatants = drainRes.encounter.combatants;
+      curTurnIndex = drainRes.encounter.turnIndex;
+      nextHeroWorlds = drainRes.heroWorlds;
+      nextHeroes = drainRes.heroes;
+      curGlobal = drainRes.globalVars;
+      if (drainRes.goldDelta !== 0) onAwardLoot(drainRes.goldDelta, []);
+      hookLogs.push(...drainRes.logs);
+
+      if (drainRes.ambushEvents.length > 0) {
+        latestAmbush = drainRes.ambushEvents[drainRes.ambushEvents.length - 1];
+        setActiveAmbushEvent(latestAmbush);
+        for (const ev of drainRes.ambushEvents) {
+          onLog({
+            category: 'coin_toss',
+            title: ev.ambushTriggered
+              ? `AMBUSH! ${ev.heroName} joined (${ev.coinResult}, ${ev.headsChancePct}% Heads)`
+              : `${ev.heroName} joined (${ev.coinResult}, ${ev.headsChancePct}% Heads)`,
+            details: ev.logs.length > 0 ? ev.logs : [`Target: ${ev.targetEnemyName || 'N/A'}`],
+          });
+        }
+        setBanner(
+          latestAmbush.ambushTriggered
+            ? `⚡ ${latestAmbush.heroName} won SP Coin Flip (${latestAmbush.headsChancePct}%) — AMBUSH on ${latestAmbush.targetEnemyName}!`
+            : `⚔️ ${latestAmbush.heroName} joined the battle! (Coin: ${latestAmbush.coinResult})`
+        );
+      }
+    }
+
+    // 3. Find next living combatant (skipping any whose skipTurns > 0)
+    let nextIdx = curTurnIndex;
     for (let step = 1; step <= curCombatants.length * 2; step++) {
-      const cand = (turnIndex + step) % curCombatants.length;
+      const cand = (curTurnIndex + step) % curCombatants.length;
       const candUnit = curCombatants[cand];
       if (!candUnit || candUnit.currentHp <= 0) continue;
       if ((candUnit.skipTurns ?? 0) > 0) {
@@ -832,10 +1167,37 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       });
     }
 
-    setCombatants(curCombatants);
+    const updatedEnc: CombatEncounter = {
+      ...baseEnc,
+      combatants: curCombatants,
+      turnIndex: nextIdx,
+      actionSeq: baseEnc.actionSeq + 1,
+      pendingJoiners: [],
+    };
+    const nextEncounters = { ...encountersRef.current, [encId!]: updatedEnc };
+    encountersRef.current = nextEncounters;
+    setEncounters(nextEncounters);
+
+    const combatantHeroMap = new Map<string, CombatantState>();
+    for (const c of curCombatants) {
+      if (c.kind === 'character') combatantHeroMap.set(c.instanceId, c);
+    }
+    const mergedHeroes = nextHeroes.map((h) => combatantHeroMap.get(h.instanceId) ?? h);
+
+    heroWorldsRef.current = nextHeroWorlds;
+    setHeroWorlds(nextHeroWorlds);
+    heroesRef.current = mergedHeroes;
+    setHeroes(mergedHeroes);
+    globalVarsRef.current = curGlobal;
     setGlobalVars(curGlobal);
-    setHeroes(curCombatants.filter((c) => c.kind === 'character'));
-    setTurnIndex(nextIdx);
+
+    broadcastWorldSnapshot({
+      heroWorlds: nextHeroWorlds,
+      heroes: mergedHeroes,
+      encounters: nextEncounters,
+      globalVars: curGlobal,
+      ambushEvent: latestAmbush,
+    });
   };
 
   // Track fullscreen viewport dimensions for smooth player-centered camera
@@ -924,8 +1286,13 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
 
   const isBusyAnimating = Boolean(battleAnim);
 
-  // Auto-AI for Enemy Turns (with fake player-like cursor clicking the skill button)
+  const isLocalPlayersTurn =
+    multiplayerRole === 'singleplayer' ||
+    Boolean(activeActor && activeActor.kind === 'character' && activeActor.controllerId === localControllerId);
+
+  // Auto-AI for Enemy Turns (Host / Singleplayer only)
   useEffect(() => {
+    if (multiplayerRole === 'peer') return;
     if (!inCombat || !activeActor || activeActor.kind !== 'enemy' || activeActor.currentHp <= 0 || isBusyAnimating) {
       return;
     }
@@ -1005,8 +1372,12 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     const tExecute = setTimeout(() => {
       setEnemyAiPreview(null);
       const cost = chosenSkill.spCost ?? 0;
+      const encId = localEncounterId;
       playSkillAnimation(activeActor.instanceId, target.instanceId, atkType, () => {
-        const withSpSpent = combatants.map((c) =>
+        const latestEnc = encId ? encountersRef.current[encId] : undefined;
+        const latestCombatants = latestEnc?.combatants ?? combatants;
+        const latestSnap = latestWorldSnapshotDataRef.current;
+        const withSpSpent = latestCombatants.map((c) =>
           c.instanceId === activeActor.instanceId
             ? { ...c, currentSp: Math.max(0, (c.currentSp ?? 100) - cost) }
             : c
@@ -1017,10 +1388,10 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
           target.instanceId,
           withSpSpent,
           Math.random,
-          globalVars,
-          inventory
+          latestSnap.globalVars,
+          latestSnap.inventory
         );
-        spawnPopupsFromDiff(combatants, res.updatedCombatants);
+        spawnPopupsFromDiff(latestCombatants, res.updatedCombatants);
         const summary = res.logs[0] ?? 'Executed.';
         setBanner(`${activeActor.name} used "${chosenSkill.name}" → ${summary}`);
         onLog({
@@ -1028,7 +1399,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
           title: `[Monster] ${activeActor.name} used "${chosenSkill.name}"`,
           details: res.logs.length > 0 ? res.logs : ['Executed.'],
         });
-        runLifecycleAndAdvance(activeActor, res.updatedCombatants, res.updatedGlobalVars);
+        runLifecycleAndAdvance(activeActor, res.updatedCombatants, res.updatedGlobalVars, encId ?? undefined);
       });
     }, 860);
 
@@ -1038,10 +1409,56 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       clearTimeout(tExecute);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inCombat, turnIndex, activeActor?.instanceId, isBusyAnimating]);
+  }, [inCombat, turnIndex, activeActor?.instanceId, isBusyAnimating, multiplayerRole]);
+
+  // Host-only background Auto-AI for split-world encounters that the Host's hero is not currently in
+  useEffect(() => {
+    if (multiplayerRole !== 'host') return;
+    const bgEnc = Object.values(encounters).find((enc) => {
+      if (enc.encounterId === localEncounterId || enc.victoryResult != null) return false;
+      const actor = enc.combatants[enc.turnIndex];
+      const hasAliveHeroes = enc.combatants.some((c) => c.kind === 'character' && c.currentHp > 0);
+      const hasAliveEnemies = enc.combatants.some((c) => c.kind === 'enemy' && c.currentHp > 0);
+      return Boolean(actor && actor.kind === 'enemy' && actor.currentHp > 0 && hasAliveHeroes && hasAliveEnemies);
+    });
+    if (!bgEnc) return;
+    const bgActor = bgEnc.combatants[bgEnc.turnIndex];
+    if (!bgActor) return;
+
+    const timer = setTimeout(() => {
+      const latestEnc = encountersRef.current[bgEnc.encounterId];
+      if (!latestEnc) return;
+      const actor = latestEnc.combatants[latestEnc.turnIndex];
+      if (!actor || actor.kind !== 'enemy' || actor.currentHp <= 0) return;
+      const aliveHeroes = latestEnc.combatants.filter((c) => c.kind === 'character' && c.currentHp > 0);
+      if (aliveHeroes.length === 0) return;
+      if (actor.skills.length === 0) {
+        runLifecycleAndAdvance(actor, latestEnc.combatants, globalVarsRef.current, latestEnc.encounterId);
+        return;
+      }
+      const chosenSkill = actor.skills[Math.floor(Math.random() * actor.skills.length)];
+      const target = aliveHeroes[Math.floor(Math.random() * aliveHeroes.length)];
+      const res = executeEffectBlocks(
+        chosenSkill.blocks,
+        actor.instanceId,
+        target?.instanceId,
+        latestEnc.combatants,
+        Math.random,
+        globalVarsRef.current,
+        inventory
+      );
+      runLifecycleAndAdvance(actor, res.updatedCombatants, res.updatedGlobalVars, latestEnc.encounterId);
+    }, 650);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [encounters, localEncounterId, multiplayerRole]);
 
   const executeHeroSkillOnTarget = (skill: Skill, explicitTargetId?: string) => {
     if (!activeActor || activeActor.kind !== 'character' || battleAnim) return;
+    if (!isLocalPlayersTurn) {
+      setBanner(`Waiting for ${activeActor.name}'s player...`);
+      return;
+    }
     const cost = skill.spCost ?? 0;
     const mCost = skill.manaCost ?? 0;
     const curSp = activeActor.currentSp ?? 100;
@@ -1075,6 +1492,23 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       (skill.target === 'single_monster' || skill.target === 'random_monster' || skill.target === 'all_monsters' || skill.target === 'random_all'
         ? 'melee'
         : 'support');
+
+    if (multiplayerRole === 'peer') {
+      if (p2pSession && localEncounterId) {
+        void p2pSession.sendIntent({
+          type: 'CombatActionIntent',
+          controllerId: localControllerId,
+          encounterId: localEncounterId,
+          actorInstanceId: activeActor.instanceId,
+          action: {
+            kind: 'skill',
+            skillId: skill.id,
+            targetInstanceId: explicitTargetId ?? target?.instanceId,
+          },
+        });
+      }
+      return;
+    }
 
     playSkillAnimation(activeActor.instanceId, target?.instanceId, atkType, () => {
       audioEngine.playSound(atkType === 'magic' || atkType === 'support' ? 'sfx_magic' : 'sfx_hit', scenario.mediaPool ?? []);
@@ -1156,6 +1590,18 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     const item = awarded.item;
     if (item.type !== 'weapon' && item.type !== 'armor') return;
     setPendingEquipItem(null);
+    if (multiplayerRole === 'peer') {
+      if (p2pSession) {
+        void p2pSession.sendIntent({
+          type: 'CombatActionIntent',
+          controllerId: localControllerId,
+          encounterId: localEncounterId ?? '',
+          actorInstanceId: heroInstanceId,
+          action: { kind: 'equip', itemId: item.id, heroInstanceId },
+        });
+      }
+      return;
+    }
     const targetHero = heroes.find((h) => h.instanceId === heroInstanceId);
     if (!targetHero) return;
 
@@ -1230,6 +1676,22 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
 
     setPendingTargetAction(null);
     setPendingBagItem(null);
+    if (multiplayerRole === 'peer') {
+      if (p2pSession && inCombat && localEncounterId && activeActor) {
+        void p2pSession.sendIntent({
+          type: 'CombatActionIntent',
+          controllerId: localControllerId,
+          encounterId: localEncounterId,
+          actorInstanceId: activeActor.instanceId,
+          action: {
+            kind: 'item',
+            itemId: awarded.item.id,
+            targetInstanceId: explicitTargetId,
+          },
+        });
+      }
+      return;
+    }
     const pool = combatants.length > 0 ? combatants : heroes;
     const chosenUnit = explicitTargetId ? pool.find((c) => c.instanceId === explicitTargetId) : undefined;
     const actor =
@@ -1296,10 +1758,28 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     if (!targetMap) return;
     setCurrentMapId(targetMap.id);
     const heroPlc = targetMap.placements.find((p) => p.kind === 'hero');
-    setPartyPos({
+    const nextPos = {
       x: entryX ?? heroPlc?.x ?? 1,
       y: entryY ?? heroPlc?.y ?? Math.floor(targetMap.height / 2),
-    });
+    };
+    setPartyPos(nextPos);
+    partyPosRef.current = nextPos;
+    const nextHeroWorlds = { ...heroWorldsRef.current };
+    for (const [hid, hw] of Object.entries(nextHeroWorlds)) {
+      if (
+        (multiplayerRole === 'singleplayer' && hw.controllerId === 'local') ||
+        hid === localHeroId
+      ) {
+        nextHeroWorlds[hid] = {
+          ...hw,
+          mapId: targetMap.id,
+          x: nextPos.x,
+          y: nextPos.y,
+        };
+      }
+    }
+    heroWorldsRef.current = nextHeroWorlds;
+    setHeroWorlds(nextHeroWorlds);
     setBanner(`Entered area: ${targetMap.name}`);
     onLog({
       category: 'system',
@@ -1612,6 +2092,37 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   const nearbyInteractable = getNearbyInteractable(partyPos.x, partyPos.y, activeMap);
 
   const interactWith = (p: MapPlacement) => {
+    if (multiplayerRole === 'peer') {
+      if (!p2pSession) return;
+      if (p.kind === 'shop') {
+        setActiveShop(p);
+        return;
+      }
+      if (p.kind === 'event' && !resolvedEventIds.includes(p.id)) {
+        setActiveEvent(p);
+        return;
+      }
+      if (p.kind === 'savepoint') {
+        setActiveSavepoint(p);
+        return;
+      }
+      const interactKind =
+        p.kind === 'chest'
+          ? 'chest'
+          : p.kind === 'door'
+          ? 'door'
+          : p.kind === 'portal'
+          ? 'portal'
+          : 'chest';
+      void p2pSession.sendIntent({
+        type: 'FreeRoamInteractIntent',
+        controllerId: localControllerId,
+        heroId: localHeroId,
+        interactKind,
+        placementId: p.id,
+      });
+      return;
+    }
     if (p.refId.startsWith('__floor__')) {
       const flId = p.refId.replace('__floor__', '');
       const fi = floorItems.find((f) => f.id === flId);
@@ -1707,23 +2218,24 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     return true;
   };
 
-  const isMapPaused =
+  const isLocalInputPaused =
     inCombat ||
     isDefeat ||
     Boolean(activeEvent || activeShop || activeSavepoint || ambushPrompt || rollOverlay || bagOpen || aiDmOpen || aiConfigOpen || aiBusyPhase);
+  const isMapPaused = multiplayerRole === 'singleplayer' ? isLocalInputPaused : false;
   const resolveEncounterRef = useRef(resolveDirectionalEncounter);
   useEffect(() => {
     resolveEncounterRef.current = resolveDirectionalEncounter;
   });
   useEffect(() => {
-    if (isMapPaused) {
+    if (isLocalInputPaused) {
       keysHeldRef.current = {};
     } else {
       encounterCooldownRef.current = performance.now() + 1200;
     }
-  }, [isMapPaused]);
+  }, [isLocalInputPaused]);
 
-  // 60fps smooth 2D movement, enemy patrol/sight-cone/chase, and contact encounter loop
+  // 60fps smooth 2D movement, split-world enemy patrol/chase, and contact encounter loop
   useEffect(() => {
     if (isMapPaused) return;
     const map = activeMap;
@@ -1736,209 +2248,261 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
 
-      // 1. Player continuous movement (keyboard + mobile joystick)
-      const keys = keysHeldRef.current;
-      let vx = joystickVecRef.current.x;
-      let vy = joystickVecRef.current.y;
-      if (keys['w'] || keys['W'] || keys['ArrowUp']) vy -= 1;
-      if (keys['s'] || keys['S'] || keys['ArrowDown']) vy += 1;
-      if (keys['a'] || keys['A'] || keys['ArrowLeft']) vx -= 1;
-      if (keys['d'] || keys['D'] || keys['ArrowRight']) vx += 1;
-
-      const mag = Math.hypot(vx, vy);
       let px = partyPosRef.current.x;
       let py = partyPosRef.current.y;
       let curPlayerFacing = playerFacingRef.current;
       let playerMoved = false;
 
-      if (mag > 0.08) {
-        const nxDir = vx / Math.max(1, mag);
-        const nyDir = vy / Math.max(1, mag);
-        const curTile = map.tiles[Math.floor(py + 0.5) * map.width + Math.floor(px + 0.5)];
-        const curCt = liveCustomTerrains.find((c) => c.id === curTile);
-        const speed = 4.8 * (curCt?.speedMultiplier ?? 1); // tiles per second
-        const stepX = nxDir * speed * dt;
-        const stepY = nyDir * speed * dt;
+      // 1. Local player continuous movement (paused when in combat or modal)
+      if (!isLocalInputPaused) {
+        const keys = keysHeldRef.current;
+        let vx = joystickVecRef.current.x;
+        let vy = joystickVecRef.current.y;
+        if (keys['w'] || keys['W'] || keys['ArrowUp']) vy -= 1;
+        if (keys['s'] || keys['S'] || keys['ArrowDown']) vy += 1;
+        if (keys['a'] || keys['A'] || keys['ArrowLeft']) vx -= 1;
+        if (keys['d'] || keys['D'] || keys['ArrowRight']) vx += 1;
 
-        if (canStandAt(px + stepX, py, map)) {
-          px += stepX;
-          playerMoved = true;
-        }
-        if (canStandAt(px, py + stepY, map)) {
-          py += stepY;
-          playerMoved = true;
-        }
-        curPlayerFacing = dirFromDelta(nxDir, nyDir, curPlayerFacing);
-        if (curPlayerFacing !== playerFacingRef.current) {
-          playerFacingRef.current = curPlayerFacing;
-          setPlayerFacing(curPlayerFacing);
-        }
-        if (playerMoved) {
-          partyPosRef.current = { x: px, y: py };
-          setPartyPos({ x: px, y: py });
+        const mag = Math.hypot(vx, vy);
+        if (mag > 0.08) {
+          const nxDir = vx / Math.max(1, mag);
+          const nyDir = vy / Math.max(1, mag);
+          const curTile = map.tiles[Math.floor(py + 0.5) * map.width + Math.floor(px + 0.5)];
+          const curCt = liveCustomTerrains.find((c) => c.id === curTile);
+          const speed = 4.8 * (curCt?.speedMultiplier ?? 1);
+          const stepX = nxDir * speed * dt;
+          const stepY = nyDir * speed * dt;
 
-          // Trap & custom terrain touch checks
-          const tileX = Math.floor(px + 0.5);
-          const tileY = Math.floor(py + 0.5);
-          const tileKey = `${tileX}_${tileY}`;
-          const tile = map.tiles[tileY * map.width + tileX];
-          if (tile === 'trap') {
-            if (lastTrapTileRef.current !== tileKey) {
-              lastTrapTileRef.current = tileKey;
-              audioEngine.playSound('sfx_trap', scenario.mediaPool ?? []);
-              triggerTrapAtTile(tileX, tileY);
-            }
-          } else {
-            lastTrapTileRef.current = null;
+          if (canStandAt(px + stepX, py, map)) {
+            px += stepX;
+            playerMoved = true;
           }
-
-          const ct = liveCustomTerrains.find((c) => c.id === tile);
-          if (ct && ((ct.damageOnTouch ?? 0) > 0 || (ct.onTouchBlocks?.length ?? 0) > 0 || ct.onTouchSoundId)) {
-            const cdMs = (ct.touchCooldownSec ?? 0) * 1000;
-            const prevTouch = lastTerrainTouchRef.current;
-            const shouldTrigger =
-              !prevTouch ||
-              prevTouch.key !== tileKey ||
-              (cdMs > 0 && now - prevTouch.at >= cdMs);
-            if (shouldTrigger) {
-              lastTerrainTouchRef.current = { key: tileKey, at: now };
-              triggerCustomTerrainTouch(ct);
-            }
-          } else {
-            lastTerrainTouchRef.current = null;
+          if (canStandAt(px, py + stepY, map)) {
+            py += stepY;
+            playerMoved = true;
           }
-        }
-      }
+          curPlayerFacing = dirFromDelta(nxDir, nyDir, curPlayerFacing);
+          if (curPlayerFacing !== playerFacingRef.current) {
+            playerFacingRef.current = curPlayerFacing;
+            setPlayerFacing(curPlayerFacing);
+          }
+          if (playerMoved) {
+            partyPosRef.current = { x: px, y: py };
+            setPartyPos({ x: px, y: py });
 
-      // 2. Smooth 60fps enemy patrol / sight-cone / chase
-      const sightRange = scenario.rules?.enemySightRange ?? 7;
-      const useCone =
-        (scenario.rules?.directionalAmbushEnabled ?? true) && (scenario.rules?.enemySightConeEnabled ?? true);
-      const prevEnemies = liveEnemiesRef.current;
-      let caughtBy: {
-        foe: (typeof prevEnemies)[number];
-        encDir: 'player_behind' | 'enemy_behind' | 'front';
-      } | null = null;
-      let enemiesChanged = false;
-
-      const nextEnemies = prevEnemies.map((foe) => {
-        if (defeatedPlacementIds.includes(foe.id) || foe.id === activeCombatPlacementId) return foe;
-        let fx = foe.x;
-        let fy = foe.y;
-        let chasing = foe.chasing;
-        let facing = foe.facing;
-
-        if (foe.roamMode === 'wander_chase') {
-          const dist = Math.hypot(px - fx, py - fy);
-          const hasLOS =
-            dist <= sightRange &&
-            hasLineOfSight(Math.floor(fx + 0.5), Math.floor(fy + 0.5), Math.floor(px + 0.5), Math.floor(py + 0.5));
-          const seesPlayer = hasLOS && (!useCone || foe.chasing || isInSightCone(fx, fy, foe.facing, px, py));
-
-          if (seesPlayer) {
-            chasing = true;
-            const dLen = Math.hypot(px - fx, py - fy) || 1;
-            const exDir = (px - fx) / dLen;
-            const eyDir = (py - fy) / dLen;
-            const chaseSpeed = 2.9;
-            if (canStandAt(fx + exDir * chaseSpeed * dt, fy, map, 0.3)) {
-              fx += exDir * chaseSpeed * dt;
-            }
-            if (canStandAt(fx, fy + eyDir * chaseSpeed * dt, map, 0.3)) {
-              fy += eyDir * chaseSpeed * dt;
-            }
-            facing = dirFromDelta(exDir, eyDir, facing);
-          } else {
-            chasing = false;
-            let w = enemyWanderRef.current[foe.id];
-            if (!w || w.timer <= 0) {
-              const angle = Math.random() * Math.PI * 2;
-              const pause = Math.random() < 0.3;
-              w = {
-                dx: pause ? 0 : Math.cos(angle),
-                dy: pause ? 0 : Math.sin(angle),
-                timer: 1.0 + Math.random() * 1.4,
+            if (multiplayerRole === 'singleplayer') {
+              const nextHwMap = { ...heroWorldsRef.current };
+              let hwChanged = false;
+              for (const [hid, hw] of Object.entries(nextHwMap)) {
+                if (hw.encounterId === null) {
+                  nextHwMap[hid] = {
+                    ...hw,
+                    mapId: map.id,
+                    x: px,
+                    y: py,
+                    facing: curPlayerFacing,
+                  };
+                  hwChanged = true;
+                }
+              }
+              if (hwChanged) {
+                heroWorldsRef.current = nextHwMap;
+                setHeroWorlds(nextHwMap);
+              }
+            } else if (localHeroId && heroWorldsRef.current[localHeroId]) {
+              const updatedHw: HeroWorldState = {
+                ...heroWorldsRef.current[localHeroId],
+                mapId: map.id,
+                x: px,
+                y: py,
+                facing: curPlayerFacing,
               };
-              enemyWanderRef.current[foe.id] = w;
+              const nextHwMap = { ...heroWorldsRef.current, [localHeroId]: updatedHw };
+              heroWorldsRef.current = nextHwMap;
+              setHeroWorlds(nextHwMap);
+
+              if (multiplayerRole === 'peer' && p2pSession && now - lastMoveIntentAtRef.current >= 60) {
+                lastMoveIntentAtRef.current = now;
+                void p2pSession.sendIntent({
+                  type: 'MoveIntent',
+                  controllerId: localControllerId,
+                  heroId: localHeroId,
+                  mapId: map.id,
+                  x: px,
+                  y: py,
+                  facing: curPlayerFacing,
+                });
+              }
             }
-            w.timer -= dt;
-            if (w.dx !== 0 || w.dy !== 0) {
-              const wanderSpeed = 1.65;
-              let moved = false;
-              if (canStandAt(fx + w.dx * wanderSpeed * dt, fy, map, 0.3)) {
-                fx += w.dx * wanderSpeed * dt;
-                moved = true;
+
+            if (multiplayerRole !== 'peer') {
+              // Trap & custom terrain touch checks
+              const tileX = Math.floor(px + 0.5);
+              const tileY = Math.floor(py + 0.5);
+              const tileKey = `${tileX}_${tileY}`;
+              const tile = map.tiles[tileY * map.width + tileX];
+              if (tile === 'trap') {
+                if (lastTrapTileRef.current !== tileKey) {
+                  lastTrapTileRef.current = tileKey;
+                  audioEngine.playSound('sfx_trap', scenario.mediaPool ?? []);
+                  triggerTrapAtTile(tileX, tileY);
+                }
               } else {
-                w.dx = -w.dx;
+                lastTrapTileRef.current = null;
               }
-              if (canStandAt(fx, fy + w.dy * wanderSpeed * dt, map, 0.3)) {
-                fy += w.dy * wanderSpeed * dt;
-                moved = true;
+
+              const ct = liveCustomTerrains.find((c) => c.id === tile);
+              if (ct && ((ct.damageOnTouch ?? 0) > 0 || (ct.onTouchBlocks?.length ?? 0) > 0 || ct.onTouchSoundId)) {
+                const cdMs = (ct.touchCooldownSec ?? 0) * 1000;
+                const prevTouch = lastTerrainTouchRef.current;
+                const shouldTrigger =
+                  !prevTouch ||
+                  prevTouch.key !== tileKey ||
+                  (cdMs > 0 && now - prevTouch.at >= cdMs);
+                if (shouldTrigger) {
+                  lastTerrainTouchRef.current = { key: tileKey, at: now };
+                  triggerCustomTerrainTouch(ct);
+                }
               } else {
-                w.dy = -w.dy;
+                lastTerrainTouchRef.current = null;
               }
-              if (moved) facing = dirFromDelta(w.dx, w.dy, facing);
             }
           }
         }
-
-        if (fx !== foe.x || fy !== foe.y || chasing !== foe.chasing || facing !== foe.facing) {
-          enemiesChanged = true;
-        }
-
-        // Contact collision check
-        if (!caughtBy && now > encounterCooldownRef.current) {
-          const contactDist = Math.hypot(px - fx, py - fy);
-          if (contactDist < 0.68) {
-            const relDx = fx - px;
-            const relDy = fy - py;
-            let encDir: 'player_behind' | 'enemy_behind' | 'front' = 'front';
-            if (playerMoved && isBackstab(relDx, relDy, facing)) {
-              encDir = 'player_behind';
-            } else if (chasing && isBackstab(-relDx, -relDy, curPlayerFacing)) {
-              encDir = 'enemy_behind';
-            }
-            caughtBy = { foe: { ...foe, x: fx, y: fy, chasing, facing }, encDir };
-          }
-        }
-
-        return { ...foe, x: fx, y: fy, chasing, facing };
-      });
-
-      if (enemiesChanged) {
-        liveEnemiesRef.current = nextEnemies;
-        setLiveEnemies(nextEnemies);
       }
 
-      if (caughtBy) {
-        const { foe, encDir } = caughtBy as {
-          foe: (typeof prevEnemies)[number];
-          encDir: 'player_behind' | 'enemy_behind' | 'front';
-        };
-        encounterCooldownRef.current = now + 900;
-        // Compute safe step-back position away from Guardian
-        const awayLen = Math.hypot(px - foe.x, py - foe.y) || 1;
-        const backX = foe.x + ((px - foe.x) / awayLen) * 0.98;
-        const backY = foe.y + ((py - foe.y) / awayLen) * 0.98;
-        const prevSafe = canStandAt(backX, backY, map) ? { x: backX, y: backY } : { x: px, y: py };
+      // 2. Host / Singleplayer authoritative free-roam enemy tick, tile join-ins, & proximity pulls
+      if (multiplayerRole !== 'peer') {
+        let curEncounters = encountersRef.current;
+        let encChanged = false;
 
-        resolveEncounterRef.current(
-          {
-            id: foe.id,
-            kind: 'enemy',
-            refId: foe.enemyIds[0] ?? '',
-            enemyIds: foe.enemyIds,
-            ambushable: foe.ambushable,
-            x: Math.round(foe.x),
-            y: Math.round(foe.y),
-            label: foe.label,
-          },
-          foe.label,
-          foe.enemyIds,
-          foe.ambushable,
-          prevSafe,
-          encDir
-        );
+        // Check if any free-roaming hero stepped onto an active encounter's combatTile
+        for (const hw of Object.values(heroWorldsRef.current)) {
+          if (hw.encounterId !== null || hw.mapId !== map.id) continue;
+          for (const enc of Object.values(curEncounters)) {
+            if (enc.mapId !== map.id || enc.victoryResult != null) continue;
+            const joinRes = enqueueHeroTileJoiner(enc, hw, DEFAULT_TILE_CONTACT_RADIUS);
+            if (joinRes.enqueued) {
+              curEncounters = { ...curEncounters, [enc.encounterId]: joinRes.encounter };
+              encChanged = true;
+              setBanner(`${heroesRef.current.find((h) => h.instanceId === hw.heroId)?.name ?? 'Hero'} stepped onto battle tile — joining after current action!`);
+            }
+          }
+        }
+
+        const sightRange = scenario.rules?.enemySightRange ?? 7;
+        const useCone =
+          (scenario.rules?.directionalAmbushEnabled ?? true) && (scenario.rules?.enemySightConeEnabled ?? true);
+        const prevEnemies = liveEnemiesRef.current;
+
+        const tickRes = tickFreeRoamEnemies({
+          liveEnemies: prevEnemies.filter((f) => !defeatedPlacementIds.includes(f.id)),
+          heroWorlds: heroWorldsRef.current,
+          encounters: curEncounters,
+          mapId: map.id,
+          dtSeconds: dt,
+          sightRange,
+          useSightCone: useCone,
+          tileContactRadius: DEFAULT_TILE_CONTACT_RADIUS,
+          canStandAt: (tx, ty) => canStandAt(tx, ty, map, 0.3),
+          hasLineOfSight,
+          wanderStates: enemyWanderEngineRef.current,
+        });
+
+        enemyWanderEngineRef.current = tickRes.wanderStates;
+        if (tickRes.joinedPlacements.length > 0) {
+          encChanged = true;
+          curEncounters = tickRes.encounters;
+          setBanner('A roaming enemy walked onto the battle tile and will join after the current action!');
+        }
+
+        if (encChanged) {
+          encountersRef.current = curEncounters;
+          setEncounters(curEncounters);
+        }
+
+        const enemiesChanged =
+          tickRes.liveEnemies.length !== prevEnemies.length ||
+          tickRes.liveEnemies.some((e, idx) => {
+            const p = prevEnemies[idx];
+            return !p || e.x !== p.x || e.y !== p.y || e.chasing !== p.chasing || e.facing !== p.facing;
+          });
+
+        if (enemiesChanged) {
+          liveEnemiesRef.current = tickRes.liveEnemies;
+          setLiveEnemies(tickRes.liveEnemies);
+        }
+
+        // Contact collision check for free-roaming heroes
+        if (now > encounterCooldownRef.current) {
+          for (const hw of Object.values(heroWorldsRef.current)) {
+            if (hw.encounterId !== null || hw.mapId !== map.id) continue;
+            const collided = tickRes.liveEnemies.find(
+              (foe) => Math.hypot(hw.x - foe.x, hw.y - foe.y) < DEFAULT_TILE_CONTACT_RADIUS
+            );
+            if (collided) {
+              encounterCooldownRef.current = now + 900;
+              if (hw.heroId === localHeroId) {
+                const relDx = collided.x - hw.x;
+                const relDy = collided.y - hw.y;
+                let encDir: 'player_behind' | 'enemy_behind' | 'front' = 'front';
+                if (playerMoved && isBackstab(relDx, relDy, collided.facing)) {
+                  encDir = 'player_behind';
+                } else if (collided.chasing && isBackstab(-relDx, -relDy, hw.facing)) {
+                  encDir = 'enemy_behind';
+                }
+                const awayLen = Math.hypot(hw.x - collided.x, hw.y - collided.y) || 1;
+                const backX = collided.x + ((hw.x - collided.x) / awayLen) * 0.98;
+                const backY = collided.y + ((hw.y - collided.y) / awayLen) * 0.98;
+                const prevSafe = canStandAt(backX, backY, map) ? { x: backX, y: backY } : { x: hw.x, y: hw.y };
+
+                resolveEncounterRef.current(
+                  {
+                    id: collided.id,
+                    kind: 'enemy',
+                    refId: collided.enemyIds[0] ?? '',
+                    enemyIds: collided.enemyIds,
+                    ambushable: collided.ambushable,
+                    x: Math.round(collided.x),
+                    y: Math.round(collided.y),
+                    label: collided.label,
+                  },
+                  collided.label,
+                  collided.enemyIds,
+                  collided.ambushable,
+                  prevSafe,
+                  encDir
+                );
+              } else {
+                // Peer hero collided with a roaming enemy: Host starts split-world encounter for that Peer
+                startCombatWithEnemyIds(
+                  collided.enemyIds,
+                  collided.label,
+                  'none',
+                  collided.id,
+                  undefined,
+                  undefined,
+                  hw.heroId,
+                  { x: Math.round(collided.x), y: Math.round(collided.y) }
+                );
+              }
+              break;
+            }
+          }
+        }
+
+        if (
+          multiplayerRole === 'host' &&
+          (playerMoved || enemiesChanged || encChanged) &&
+          now - lastMoveSyncAtRef.current >= 65
+        ) {
+          lastMoveSyncAtRef.current = now;
+          broadcastWorldSnapshot({
+            heroWorlds: heroWorldsRef.current,
+            liveEnemies: tickRes.liveEnemies,
+            encounters: encountersRef.current,
+          });
+        }
       }
 
       rafId = requestAnimationFrame(tick);
@@ -1947,7 +2511,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isMapPaused, activeMap, defeatedPlacementIds]);
+  }, [isMapPaused, isLocalInputPaused, activeMap, defeatedPlacementIds, multiplayerRole, localHeroId]);
 
   // Keyboard held movement (WASD / Arrows) & [E] Interact
   useEffect(() => {
@@ -2041,6 +2605,19 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   const handleEventChoice = (choice: SceneChoice) => {
     const evt = activeEvent;
     setActiveEvent(null);
+    if (multiplayerRole === 'peer') {
+      if (p2pSession && evt) {
+        void p2pSession.sendIntent({
+          type: 'FreeRoamInteractIntent',
+          controllerId: localControllerId,
+          heroId: localHeroId,
+          interactKind: 'event_choice',
+          placementId: evt.id,
+          choiceId: choice.id,
+        });
+      }
+      return;
+    }
     if (evt) setResolvedEventIds((prev) => [...prev, evt.id]);
 
     const applyOutcome = (succeeded: boolean) => {
@@ -2112,6 +2689,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   };
 
   const restartAdventure = () => {
+    if (multiplayerRole === 'peer') return;
     const freshMaps: ScenarioMap[] = JSON.parse(JSON.stringify(baseMaps));
     setLiveMaps(freshMaps);
     setLiveEnemiesCatalog(JSON.parse(JSON.stringify(scenario.enemies)));
@@ -2124,7 +2702,26 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     setLastSummarizedIndex(0);
     setAiMessages([]);
     setAiErrorMsg(null);
-    setHeroes(buildHeroCombatants(scenario));
+    const freshHeroes = buildHeroCombatants(scenario, claimedHeroes);
+    const startMapId = freshMaps[0]?.id ?? '';
+    const heroPlc = freshMaps[0]?.placements.find((p) => p.kind === 'hero');
+    const spawn = {
+      x: heroPlc?.x ?? 1,
+      y: heroPlc?.y ?? Math.floor((freshMaps[0]?.height ?? 8) / 2),
+    };
+    const initHw = initializeHeroWorldStates(freshHeroes, {
+      mapId: startMapId,
+      x: spawn.x,
+      y: spawn.y,
+      facing: 'E',
+      defaultControllerId: 'local',
+    });
+    setHeroes(initHw.heroes);
+    heroesRef.current = initHw.heroes;
+    setHeroWorlds(initHw.heroWorlds);
+    heroWorldsRef.current = initHw.heroWorlds;
+    setEncounters({});
+    encountersRef.current = {};
     setGlobalVars(buildInitialGlobalVars(scenario.variables));
     setOpenedChestIds([]);
     setResolvedEventIds([]);
@@ -2132,19 +2729,20 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     setUnlockedDoorIds([]);
     setEquippedGear({});
     setPendingEquipItem(null);
-    setActiveCombatPlacementId(null);
     setAmbushPrompt(null);
     setActiveEvent(null);
-    setCombatants([]);
     setBanner('Adventure restarted!');
     if (freshMaps[0]) {
       setCurrentMapId(freshMaps[0].id);
-      const heroPlc = freshMaps[0].placements.find((p) => p.kind === 'hero');
-      setPartyPos({
-        x: heroPlc?.x ?? 1,
-        y: heroPlc?.y ?? Math.floor(freshMaps[0].height / 2),
-      });
+      setPartyPos(spawn);
     }
+    broadcastWorldSnapshot({
+      currentMapId: startMapId,
+      heroWorlds: initHw.heroWorlds,
+      heroes: initHw.heroes,
+      encounters: {},
+      banner: 'Adventure restarted!',
+    });
   };
 
   const buildCurrentMutableWorldState = (): MutableAiWorldState => ({
@@ -2186,8 +2784,18 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     partyPosRef.current = snap.partyPos;
     setPlayerFacing(snap.playerFacing);
     setHeroes(snap.heroes);
-    setCombatants(snap.combatants);
-    setTurnIndex(snap.turnIndex);
+    if (localEncounterId) {
+      setEncounters((prev) => {
+        const enc = prev[localEncounterId];
+        if (!enc) return prev;
+        const next = {
+          ...prev,
+          [localEncounterId]: { ...enc, combatants: snap.combatants, turnIndex: snap.turnIndex },
+        };
+        encountersRef.current = next;
+        return next;
+      });
+    }
     setGlobalVars(snap.globalVars);
     setOpenedChestIds(snap.openedChestIds);
     setResolvedEventIds(snap.resolvedEventIds);
@@ -2276,10 +2884,23 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     }
   };
 
-  const handleAiDmAction = async (actionText: string) => {
+  const handleAiDmAction = async (actionText: string, overrideActorId?: string) => {
+    if (multiplayerRole === 'peer') {
+      if (!p2pSession) return;
+      void p2pSession.sendIntent({
+        type: 'FreeRoamInteractIntent',
+        controllerId: localControllerId,
+        heroId: localHeroId,
+        interactKind: 'ai_dm_prompt',
+        promptText: actionText,
+      });
+      return;
+    }
+
+    const targetId = overrideActorId ?? aiSelectedActorId;
     const actor =
-      heroes.find((h) => h.instanceId === aiSelectedActorId && h.currentHp > 0) ??
-      combatants.find((c) => c.instanceId === aiSelectedActorId && c.kind === 'character' && c.currentHp > 0) ??
+      heroes.find((h) => h.instanceId === targetId && h.currentHp > 0) ??
+      combatants.find((c) => c.instanceId === targetId && c.kind === 'character' && c.currentHp > 0) ??
       (inCombat && activeActor?.kind === 'character' ? activeActor : undefined) ??
       livingHeroes[0] ??
       heroes[0];
@@ -2549,6 +3170,19 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         runLifecycleAndAdvance(activeActor, latestState.combatants, latestState.globalVars);
       }
 
+      broadcastWorldSnapshot({
+        aiMessages: finalMsgs,
+        dmWorldNotes: updatedNotes,
+        liveEnemies: latestState.liveEnemies,
+        floorItems: latestState.floorItems,
+        heroes: latestState.heroes,
+        globalVars: latestState.globalVars,
+        unlockedDoorIds: latestState.unlockedDoorIds,
+        equippedGear: latestState.equippedGear,
+        partyGold: latestState.partyGold,
+        inventory: latestState.inventory,
+      });
+
       void maybeUpdateRollingSummary(finalMsgs);
     } catch (err) {
       setAiErrorMsg((err as Error).message);
@@ -2559,6 +3193,23 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
 
   const handleLuckStrike = () => {
     if (!activeActor || activeActor.kind !== 'character') return;
+    if (!isLocalPlayersTurn) {
+      setBanner(`Waiting for ${activeActor.name}'s player...`);
+      return;
+    }
+    if (multiplayerRole === 'peer') {
+      const firstSkill = activeActor.skills[0];
+      if (firstSkill && p2pSession && localEncounterId) {
+        void p2pSession.sendIntent({
+          type: 'CombatActionIntent',
+          controllerId: localControllerId,
+          encounterId: localEncounterId,
+          actorInstanceId: activeActor.instanceId,
+          action: { kind: 'skill', skillId: firstSkill.id, targetInstanceId: selectedTargetId || undefined },
+        });
+      }
+      return;
+    }
     const target =
       combatants.find((c) => c.instanceId === selectedTargetId && c.currentHp > 0) ??
       livingEnemies[0];
@@ -2589,15 +3240,334 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   };
 
   const handleEscapeBattle = () => {
-    setCombatants([]);
-    setActiveCombatPlacementId(null);
+    if (multiplayerRole === 'peer' || !localEncounterId) return;
+    const nextEncounters = { ...encountersRef.current };
+    delete nextEncounters[localEncounterId];
+    const nextHeroWorlds = { ...heroWorldsRef.current };
+    for (const [hid, hw] of Object.entries(nextHeroWorlds)) {
+      if (hw.encounterId === localEncounterId) {
+        nextHeroWorlds[hid] = { ...hw, encounterId: null };
+      }
+    }
+    const nextHeroes = heroesRef.current.map((h) =>
+      h.encounterId === localEncounterId ? { ...h, encounterId: null } : h
+    );
+    encountersRef.current = nextEncounters;
+    setEncounters(nextEncounters);
+    heroWorldsRef.current = nextHeroWorlds;
+    setHeroWorlds(nextHeroWorlds);
+    heroesRef.current = nextHeroes;
+    setHeroes(nextHeroes);
     setBanner('Escaped from battle!');
     onLog({
       category: 'system',
       title: 'Escaped Battle',
       details: ['Party retreated to explore the map.'],
     });
+    broadcastWorldSnapshot({
+      heroWorlds: nextHeroWorlds,
+      heroes: nextHeroes,
+      encounters: nextEncounters,
+      banner: 'Escaped from battle!',
+    });
   };
+
+  // Host-authoritative PeerIntent handler
+  const handlePeerIntentRef = useRef<(intent: PeerIntent, peerId: string) => void>(() => {});
+  handlePeerIntentRef.current = (intent: PeerIntent, peerId: string) => {
+    if (multiplayerRole !== 'host') return;
+    const reject = (reason: string) => {
+      void p2pSession?.sendBroadcast(
+        { type: 'IntentRejected', targetControllerId: intent.controllerId, reason },
+        peerId
+      );
+    };
+
+    const verifyPeerControllerOwnership = (controllerId: string): boolean => {
+      const curLobby = lobbyStateRef.current;
+      if (!curLobby) return true;
+      return curLobby.players.some(
+        (p) => p.peerId === peerId && p.controllerId === controllerId
+      );
+    };
+
+    if (intent.type === 'MoveIntent') {
+      if (!verifyPeerControllerOwnership(intent.controllerId)) {
+        reject('Sender peerId does not own controllerId');
+        return;
+      }
+      const hw = heroWorldsRef.current[intent.heroId];
+      if (!hw || hw.controllerId !== intent.controllerId) {
+        reject('Invalid hero controller for MoveIntent');
+        return;
+      }
+      if (hw.encounterId !== null) {
+        reject('Cannot move while locked in combat');
+        return;
+      }
+      if (intent.mapId !== hw.mapId) {
+        reject('Invalid mapId for MoveIntent');
+        return;
+      }
+      const moveMap =
+        latestWorldSnapshotDataRef.current.liveMaps.find((m) => m.id === intent.mapId) ??
+        activeMapRef.current;
+      if (moveMap && !canStandAt(intent.x, intent.y, moveMap)) {
+        reject('Blocked or out-of-bounds MoveIntent');
+        return;
+      }
+      const nextHw: HeroWorldState = {
+        ...hw,
+        mapId: intent.mapId,
+        x: intent.x,
+        y: intent.y,
+        facing: intent.facing,
+      };
+      const nextHeroWorlds = { ...heroWorldsRef.current, [intent.heroId]: nextHw };
+      heroWorldsRef.current = nextHeroWorlds;
+      setHeroWorlds(nextHeroWorlds);
+
+      let curEncounters = encountersRef.current;
+      let encUpdated = false;
+      for (const enc of Object.values(curEncounters)) {
+        if (enc.mapId !== intent.mapId || enc.victoryResult != null) continue;
+        const joinRes = enqueueHeroTileJoiner(enc, nextHw, DEFAULT_TILE_CONTACT_RADIUS);
+        if (joinRes.enqueued) {
+          curEncounters = { ...curEncounters, [enc.encounterId]: joinRes.encounter };
+          encUpdated = true;
+        }
+      }
+      if (encUpdated) {
+        encountersRef.current = curEncounters;
+        setEncounters(curEncounters);
+        broadcastWorldSnapshot({ heroWorlds: nextHeroWorlds, encounters: curEncounters });
+      }
+      return;
+    }
+
+    if (intent.type === 'CombatActionIntent') {
+      if (!verifyPeerControllerOwnership(intent.controllerId)) {
+        reject('Sender peerId does not own controllerId');
+        return;
+      }
+      if (intent.action.kind === 'equip') {
+        const equipAction = intent.action;
+        const hero = heroesRef.current.find((h) => h.instanceId === equipAction.heroInstanceId);
+        if (!hero || hero.controllerId !== intent.controllerId) {
+          reject('You do not control that hero');
+          return;
+        }
+        const awarded = inventory.find((e) => e.item.id === equipAction.itemId);
+        if (!awarded) {
+          reject('Item not found in inventory');
+          return;
+        }
+        equipItemOnHero(awarded, hero.instanceId);
+        broadcastWorldSnapshot();
+        return;
+      }
+
+      const enc = encountersRef.current[intent.encounterId];
+      if (!enc) {
+        reject('Encounter not found');
+        return;
+      }
+      const actor = enc.combatants[enc.turnIndex];
+      if (!actor || actor.instanceId !== intent.actorInstanceId || actor.controllerId !== intent.controllerId) {
+        reject('Not your turn');
+        return;
+      }
+
+      if (intent.action.kind === 'skill') {
+        const skillId = intent.action.skillId;
+        const skill = actor.skills.find((s) => s.id === skillId);
+        if (!skill) {
+          reject('Skill not found');
+          return;
+        }
+        const cost = skill.spCost ?? 0;
+        const mCost = skill.manaCost ?? 0;
+        if ((actor.currentSp ?? 100) < cost || (actor.currentMana ?? 50) < mCost) {
+          reject('Insufficient SP or Mana');
+          return;
+        }
+        const targetId = intent.action.targetInstanceId;
+        const withSpSpent = enc.combatants.map((c) =>
+          c.instanceId === actor.instanceId
+            ? {
+                ...c,
+                currentSp: Math.max(0, (c.currentSp ?? 100) - cost),
+                currentMana: Math.max(0, (c.currentMana ?? 50) - mCost),
+              }
+            : c
+        );
+        const res = executeEffectBlocks(
+          skill.blocks,
+          actor.instanceId,
+          targetId,
+          withSpSpent,
+          Math.random,
+          globalVarsRef.current,
+          inventory
+        );
+        if (res.goldDelta !== 0) onAwardLoot(res.goldDelta, []);
+        onLog({
+          category: 'auto_skill',
+          title: `${actor.name} used "${skill.name}"`,
+          details: res.logs.length > 0 ? res.logs : ['Executed.'],
+        });
+        runLifecycleAndAdvance(actor, res.updatedCombatants, res.updatedGlobalVars, enc.encounterId);
+        return;
+      }
+
+      if (intent.action.kind === 'item') {
+        const itemId = intent.action.itemId;
+        const awarded = inventory.find((e) => e.item.id === itemId);
+        if (!awarded) {
+          reject('Item not in inventory');
+          return;
+        }
+        const blocks = awarded.item.useBlocks ?? [];
+        const targetId = intent.action.targetInstanceId ?? actor.instanceId;
+        const res = executeEffectBlocks(
+          blocks,
+          actor.instanceId,
+          targetId,
+          enc.combatants,
+          Math.random,
+          globalVarsRef.current,
+          inventory
+        );
+        if (res.goldDelta !== 0) onAwardLoot(res.goldDelta, []);
+        onConsumeItem(awarded.item.id);
+        const nextEncounters = {
+          ...encountersRef.current,
+          [enc.encounterId]: { ...enc, combatants: res.updatedCombatants },
+        };
+        encountersRef.current = nextEncounters;
+        setEncounters(nextEncounters);
+        globalVarsRef.current = res.updatedGlobalVars;
+        setGlobalVars(res.updatedGlobalVars);
+        broadcastWorldSnapshot({
+          encounters: nextEncounters,
+          globalVars: res.updatedGlobalVars,
+        });
+      }
+      return;
+    }
+
+    if (intent.type === 'FreeRoamInteractIntent') {
+      if (!verifyPeerControllerOwnership(intent.controllerId)) {
+        reject('Sender peerId does not own controllerId');
+        return;
+      }
+      const hw = heroWorldsRef.current[intent.heroId];
+      if (!hw || hw.controllerId !== intent.controllerId) {
+        reject('Invalid hero controller for interaction');
+        return;
+      }
+      const targetMap = maps.find((m) => m.id === hw.mapId) ?? activeMap;
+      const plc = intent.placementId ? targetMap?.placements.find((p) => p.id === intent.placementId) : undefined;
+
+      if (intent.interactKind === 'ai_dm_prompt' && intent.promptText) {
+        void handleAiDmAction(intent.promptText, intent.heroId);
+        return;
+      }
+      if (intent.interactKind === 'chest' && plc) {
+        interactWith(plc);
+        broadcastWorldSnapshot();
+        return;
+      }
+      if (intent.interactKind === 'door' && plc) {
+        interactWith(plc);
+        broadcastWorldSnapshot();
+        return;
+      }
+      if (intent.interactKind === 'portal' && plc) {
+        const destMapId = plc.refId;
+        const nextX = plc.targetX ?? 1;
+        const nextY = plc.targetY ?? 2;
+        const nextHw: HeroWorldState = { ...hw, mapId: destMapId, x: nextX, y: nextY };
+        const nextHeroWorlds = { ...heroWorldsRef.current, [intent.heroId]: nextHw };
+        heroWorldsRef.current = nextHeroWorlds;
+        setHeroWorlds(nextHeroWorlds);
+        broadcastWorldSnapshot({ heroWorlds: nextHeroWorlds });
+        return;
+      }
+      if (intent.interactKind === 'event_choice' && plc && intent.choiceId) {
+        const choice = (plc.eventChoices ?? []).find((c) => c.id === intent.choiceId);
+        if (choice) {
+          setResolvedEventIds((prev) => [...prev, plc.id]);
+          if (choice.combatEnemyIds && choice.combatEnemyIds.length > 0) {
+            startCombatWithEnemyIds(choice.combatEnemyIds, plc.eventTitle ?? 'Event', 'none', plc.id, undefined, undefined, intent.heroId);
+          } else {
+            broadcastWorldSnapshot({ resolvedEventIds: [...resolvedEventIds, plc.id] });
+          }
+        }
+        return;
+      }
+      if (intent.interactKind === 'shop_buy' && plc && intent.shopItemId) {
+        const si = (plc.shopItems ?? []).find((s) => s.item.id === intent.shopItemId);
+        const latestSnap = latestWorldSnapshotDataRef.current;
+        if (si && latestSnap.partyGold >= si.price) {
+          onAwardLoot(-si.price, [{ item: si.item, quantity: 1 }]);
+          const curInv = latestSnap.inventory;
+          const existingIdx = curInv.findIndex((e) => e.item.id === si.item.id);
+          const nextInv =
+            existingIdx >= 0
+              ? curInv.map((e, i) => (i === existingIdx ? { ...e, quantity: e.quantity + 1 } : e))
+              : [...curInv, { item: si.item, quantity: 1 }];
+          broadcastWorldSnapshot({
+            partyGold: latestSnap.partyGold - si.price,
+            inventory: nextInv,
+          });
+        } else {
+          reject('Not enough gold or item unavailable');
+        }
+      }
+      return;
+    }
+
+    if (intent.type === 'RequestReconnectSyncIntent') {
+      const hero = heroesRef.current.find((h) => h.controllerId === intent.controllerId);
+      if (!hero) {
+        broadcastWorldSnapshot();
+        return;
+      }
+      const recon = reconnectHeroToHost({
+        heroId: hero.instanceId,
+        controllerId: intent.controllerId,
+        hostHeroId: localHeroId,
+        heroWorlds: heroWorldsRef.current,
+        heroes: heroesRef.current,
+        encounters: encountersRef.current,
+      });
+      heroWorldsRef.current = recon.heroWorlds;
+      setHeroWorlds(recon.heroWorlds);
+      heroesRef.current = recon.heroes;
+      setHeroes(recon.heroes);
+      encountersRef.current = recon.encounters;
+      setEncounters(recon.encounters);
+      const reconMsg = recon.queuedForEncounterId
+        ? `${hero.name} reconnected and is joining Host's active battle!`
+        : `${hero.name} reconnected at Host's location.`;
+      setBanner(reconMsg);
+      broadcastWorldSnapshot({
+        heroWorlds: recon.heroWorlds,
+        heroes: recon.heroes,
+        encounters: recon.encounters,
+        banner: reconMsg,
+      });
+    }
+  };
+
+  useEffect(() => {
+    if (!onRegisterPeerIntentHandler) return;
+    onRegisterPeerIntentHandler((intent, peerId) => {
+      handlePeerIntentRef.current(intent, peerId);
+    });
+    return () => onRegisterPeerIntentHandler(null);
+  }, [onRegisterPeerIntentHandler]);
 
   const displayHeroes =
     combatants.length > 0 ? combatants.filter((c) => c.kind === 'character') : heroes;
@@ -2618,7 +3588,8 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     return () => window.removeEventListener('blur', onBlur);
   }, []);
 
-  // Map camera math (fixed 52px tile size, smoothly centered on partyPos)
+  // Map camera math (fixed 52px tile size, smoothly centered on local hero)
+  const camPos = localHeroWorld ? { x: localHeroWorld.x, y: localHeroWorld.y } : partyPos;
   const isCompactMobile = viewportSize.h <= 520;
   const TILE_PX = isCompactMobile ? 38 : 52;
   const mapPixelW = (activeMap?.width ?? 10) * TILE_PX;
@@ -2626,11 +3597,11 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   const camX =
     mapPixelW <= viewportSize.w
       ? (viewportSize.w - mapPixelW) / 2
-      : Math.min(0, Math.max(viewportSize.w - mapPixelW, viewportSize.w / 2 - (partyPos.x + 0.5) * TILE_PX));
+      : Math.min(0, Math.max(viewportSize.w - mapPixelW, viewportSize.w / 2 - (camPos.x + 0.5) * TILE_PX));
   const camY =
     mapPixelH <= viewportSize.h
       ? (viewportSize.h - mapPixelH) / 2
-      : Math.min(0, Math.max(viewportSize.h - mapPixelH, viewportSize.h / 2 - (partyPos.y + 0.5) * TILE_PX));
+      : Math.min(0, Math.max(viewportSize.h - mapPixelH, viewportSize.h / 2 - (camPos.y + 0.5) * TILE_PX));
 
   // Slice visible tile window for 60fps even on 100x100 maps
   const minVisX = Math.max(0, Math.floor(-camX / TILE_PX) - 2);
@@ -2900,48 +3871,109 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
               </div>
             )}
 
-            {/* Player Token ("You") */}
-            <div
-              style={{
-                position: 'absolute',
-                left: partyPos.x * TILE_PX + 6,
-                top: partyPos.y * TILE_PX + 6,
-                width: TILE_PX - 12,
-                height: TILE_PX - 12,
-                borderRadius: '50%',
-                background: 'radial-gradient(circle, #38bdf8, #0284c7)',
-                border: '2px solid #ffffff',
-                boxShadow: '0 0 18px rgba(56, 189, 248, 0.9)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#fff',
-                fontSize: '0.75rem',
-                fontWeight: 900,
-                pointerEvents: 'none',
-              }}
-            >
-              <span
-                style={{
-                  position: 'absolute',
-                  fontSize: '0.62rem',
-                  lineHeight: 1,
-                  color: '#e0f2fe',
-                  textShadow: '0 1px 3px rgba(0,0,0,0.95)',
-                  pointerEvents: 'none',
-                  ...(playerFacing === 'N'
-                    ? { top: -8, left: '50%', transform: 'translateX(-50%)' }
-                    : playerFacing === 'S'
-                    ? { bottom: -8, left: '50%', transform: 'translateX(-50%)' }
-                    : playerFacing === 'E'
-                    ? { right: -8, top: '50%', transform: 'translateY(-50%)' }
-                    : { left: -8, top: '50%', transform: 'translateY(-50%)' }),
-                }}
-              >
-                {FACING_ARROW[playerFacing]}
-              </span>
-              YOU
-            </div>
+            {/* Active Split-World Encounter Markers */}
+            {Object.values(encounters)
+              .filter((enc) => enc.mapId === activeMap.id && enc.victoryResult == null)
+              .map((enc) => (
+                <div
+                  key={enc.encounterId}
+                  style={{
+                    position: 'absolute',
+                    left: enc.combatTile.x * TILE_PX + 4,
+                    top: enc.combatTile.y * TILE_PX + 4,
+                    width: TILE_PX - 8,
+                    height: TILE_PX - 8,
+                    borderRadius: '50%',
+                    border: '2px dashed #f59e0b',
+                    background: 'rgba(245, 158, 11, 0.22)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '0.85rem',
+                    zIndex: 8,
+                    pointerEvents: 'none',
+                  }}
+                  title={`Active Battle: ${enc.reason} (Step onto tile to join!)`}
+                >
+                  ⚔️
+                </div>
+              ))}
+
+            {/* All Active Hero Tokens (Split-World / Co-op) */}
+            {(Object.keys(heroWorlds).length > 0
+              ? Object.values(heroWorlds).filter(
+                  (hw) =>
+                    hw.mapId === activeMap.id &&
+                    (multiplayerRole !== 'singleplayer' ||
+                      hw.heroId === localHeroId ||
+                      hw.controllerId !== 'local')
+                )
+              : [
+                  {
+                    heroId: localHeroId || 'local_hero',
+                    sourceId: '',
+                    controllerId: localControllerId,
+                    mapId: activeMap.id,
+                    x: partyPos.x,
+                    y: partyPos.y,
+                    facing: playerFacing,
+                    encounterId: null,
+                  },
+                ]
+            ).map((hw) => {
+              const isLocal = hw.heroId === localHeroId || Object.keys(heroWorlds).length === 0;
+              const heroMeta = heroes.find((h) => h.instanceId === hw.heroId);
+              const label = isLocal ? 'YOU' : (heroMeta?.name ?? 'P2').slice(0, 4).toUpperCase();
+              return (
+                <div
+                  key={hw.heroId}
+                  style={{
+                    position: 'absolute',
+                    left: hw.x * TILE_PX + 6,
+                    top: hw.y * TILE_PX + 6,
+                    width: TILE_PX - 12,
+                    height: TILE_PX - 12,
+                    borderRadius: '50%',
+                    background: isLocal
+                      ? 'radial-gradient(circle, #38bdf8, #0284c7)'
+                      : 'radial-gradient(circle, #34d399, #059669)',
+                    border: hw.encounterId ? '2px solid #f59e0b' : '2px solid #ffffff',
+                    boxShadow: isLocal
+                      ? '0 0 18px rgba(56, 189, 248, 0.9)'
+                      : '0 0 12px rgba(52, 211, 153, 0.75)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: '#fff',
+                    fontSize: '0.68rem',
+                    fontWeight: 900,
+                    zIndex: isLocal ? 12 : 11,
+                    pointerEvents: 'none',
+                  }}
+                >
+                  <span
+                    style={{
+                      position: 'absolute',
+                      fontSize: '0.62rem',
+                      lineHeight: 1,
+                      color: isLocal ? '#e0f2fe' : '#d1fae5',
+                      textShadow: '0 1px 3px rgba(0,0,0,0.95)',
+                      pointerEvents: 'none',
+                      ...(hw.facing === 'N'
+                        ? { top: -8, left: '50%', transform: 'translateX(-50%)' }
+                        : hw.facing === 'S'
+                        ? { bottom: -8, left: '50%', transform: 'translateX(-50%)' }
+                        : hw.facing === 'E'
+                        ? { right: -8, top: '50%', transform: 'translateY(-50%)' }
+                        : { left: -8, top: '50%', transform: 'translateY(-50%)' }),
+                    }}
+                  >
+                    {FACING_ARROW[hw.facing]}
+                  </span>
+                  {label}
+                </div>
+              );
+            })}
           </div>
 
           {/* TOP-LEFT OVERLAY: Area Header + Compact Collapsible Party Stats */}
@@ -3008,7 +4040,19 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                       setPartyPos(save.playerPos);
                       partyPosRef.current = save.playerPos;
                       setPlayerFacing(save.playerFacing ?? 'E');
-                      setHeroes(save.heroes);
+                      const restoredHw = initializeHeroWorldStates(save.heroes, {
+                        mapId: save.currentMapId,
+                        x: save.playerPos.x,
+                        y: save.playerPos.y,
+                        facing: save.playerFacing ?? 'E',
+                        defaultControllerId: 'local',
+                      });
+                      setHeroes(restoredHw.heroes);
+                      heroesRef.current = restoredHw.heroes;
+                      setHeroWorlds(restoredHw.heroWorlds);
+                      heroWorldsRef.current = restoredHw.heroWorlds;
+                      setEncounters({});
+                      encountersRef.current = {};
                       setGlobalVars(save.globalVars ?? {});
                       setOpenedChestIds(save.openedChestIds ?? []);
                       setResolvedEventIds(save.resolvedEventIds ?? []);
@@ -3958,7 +5002,11 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
               }}
             >
               <strong style={{ color: '#fff', fontSize: isCompactMobile ? '0.76rem' : '0.92rem' }}>
-                {activeActor?.kind === 'character' ? `${activeActor.name} — Ready` : `${activeActor?.name} — Enemy Turn`}
+                {activeActor?.kind === 'character'
+                  ? isLocalPlayersTurn
+                    ? `${activeActor.name} — Ready`
+                    : `Waiting for ${activeActor.name}'s player...`
+                  : `${activeActor?.name} — Enemy Turn`}
               </strong>
               {activeActor && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: isCompactMobile ? 10 : 14, fontSize: isCompactMobile ? '0.72rem' : '0.82rem', color: '#fff', fontWeight: 700 }}>
@@ -3967,6 +5015,38 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                 </div>
               )}
             </div>
+
+            {activeAmbushEvent && (
+              <div
+                style={{
+                  background: activeAmbushEvent.ambushTriggered
+                    ? 'rgba(250, 204, 21, 0.18)'
+                    : 'rgba(56, 189, 248, 0.14)',
+                  borderBottom: '1px solid rgba(255,255,255,0.12)',
+                  padding: '6px 12px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  fontSize: '0.78rem',
+                  color: '#fef08a',
+                }}
+              >
+                <span>
+                  {activeAmbushEvent.ambushTriggered
+                    ? `⚡ AMBUSH! ${activeAmbushEvent.heroName} flipped Heads (${activeAmbushEvent.headsChancePct}%) vs ${activeAmbushEvent.targetEnemyName}`
+                    : `⚔️ ${activeAmbushEvent.heroName} joined (${activeAmbushEvent.coinResult}, ${activeAmbushEvent.headsChancePct}% Heads)`}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ padding: '1px 6px', fontSize: '0.7rem' }}
+                  onClick={() => setActiveAmbushEvent(null)}
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
 
             {/* Dark Grey Bar: Usable Skills / Bag / Escape */}
             <div
@@ -3977,7 +5057,11 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                 overflowY: 'auto',
               }}
             >
-              {activeActor?.kind === 'character' ? (
+              {activeActor?.kind === 'character' && !isLocalPlayersTurn ? (
+                <div style={{ padding: '10px 4px', textAlign: 'center', color: 'var(--muted)', fontSize: '0.86rem' }}>
+                  Waiting for <strong style={{ color: 'var(--gold)' }}>{activeActor.name}</strong>&apos;s player to act...
+                </div>
+              ) : activeActor?.kind === 'character' ? (
                 <>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: isCompactMobile ? 4 : 6, marginBottom: isCompactMobile ? 6 : 10 }}>
                     <button
@@ -3997,9 +5081,11 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                     >
                       <Sparkles size={12} /> Bag ({inventory.length})
                     </button>
-                    <button type="button" className="btn btn-sm btn-danger" onClick={handleEscapeBattle} style={{ marginLeft: 'auto' }}>
-                      Escape
-                    </button>
+                    {multiplayerRole !== 'peer' && (
+                      <button type="button" className="btn btn-sm btn-danger" onClick={handleEscapeBattle} style={{ marginLeft: 'auto' }}>
+                        Escape
+                      </button>
+                    )}
                   </div>
 
                   {pendingConfirmSkill ? (
@@ -4885,17 +5971,21 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         </div>
       )}
 
-      {/* Slide-out AI DM Drawer & Config Modal */}
+      {/* Slide-out AI DM Drawer & Config Modal (Host-only BYOK config) */}
       <AiDmDrawer
         open={aiDmOpen}
         config={aiConfig}
-        configOpen={aiConfigOpen}
+        configOpen={multiplayerRole === 'peer' ? false : aiConfigOpen}
         onClose={() => setAiDmOpen(false)}
         onChangeConfig={(next) => {
+          if (multiplayerRole === 'peer') return;
           setAiConfig(next);
           saveAiDmConfig(next);
         }}
-        onChangeConfigOpen={setAiConfigOpen}
+        onChangeConfigOpen={(open) => {
+          if (multiplayerRole === 'peer') return;
+          setAiConfigOpen(open);
+        }}
         actors={livingHeroes.length > 0 ? livingHeroes : heroes}
         selectedActorId={
           (livingHeroes.some((h) => h.instanceId === aiSelectedActorId)
@@ -4911,10 +6001,17 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         snapshotCount={worldSnapshots.length}
         busyPhase={aiBusyPhase}
         errorMsg={aiErrorMsg}
-        onSubmitAction={handleAiDmAction}
-        onManualOracle={handleManualOracle}
-        onUndoLastAiEdit={handleUndoLastAiEdit}
+        onSubmitAction={(txt) => void handleAiDmAction(txt)}
+        onManualOracle={(hint) => {
+          if (multiplayerRole === 'peer') return;
+          void handleManualOracle(hint);
+        }}
+        onUndoLastAiEdit={() => {
+          if (multiplayerRole === 'peer') return;
+          handleUndoLastAiEdit();
+        }}
         onClearChat={() => {
+          if (multiplayerRole === 'peer') return;
           setAiMessages([]);
           setDmWorldNotes([]);
           setRollingSummary('');

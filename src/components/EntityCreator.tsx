@@ -291,6 +291,22 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
                     onChange={(onTurnEnd) => updateChar({ ...activeChar, onTurnEnd })}
                     title="Character On Turn End Script"
                   />
+                  <EffectBuilder
+                    blocks={activeChar.onCombatEnter ?? []}
+                    advancedMode={advancedMode}
+                    varNames={varNames}
+                    itemNames={itemNames}
+                    onChange={(onCombatEnter) => updateChar({ ...activeChar, onCombatEnter })}
+                    title="Character On Combat Enter Script"
+                  />
+                  <EffectBuilder
+                    blocks={activeChar.onAmbush ?? []}
+                    advancedMode={advancedMode}
+                    varNames={varNames}
+                    itemNames={itemNames}
+                    onChange={(onAmbush) => updateChar({ ...activeChar, onAmbush })}
+                    title="Character On Ambush Script"
+                  />
                 </>
               )}
             </div>

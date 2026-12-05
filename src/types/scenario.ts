@@ -58,6 +58,7 @@ export interface MapPlacement {
   enemyIds?: string[];
   ambushable?: boolean;
   roamMode?: 'stationary' | 'wander_chase';
+  aggroRadius?: number;
   battleBgmId?: string;
   spawnRadius?: number;
   spawnCount?: number;
@@ -259,6 +260,8 @@ export interface Character {
   onTurnEnd?: EffectBlock[];
   onCombatStart?: EffectBlock[];
   onCombatEnd?: EffectBlock[];
+  onCombatEnter?: EffectBlock[];
+  onAmbush?: EffectBlock[];
 }
 
 export interface Enemy {
@@ -360,6 +363,7 @@ export interface ScenarioRules {
   directionalAmbushEnabled?: boolean; // default true: facing, sight cones, directional advantage
   enemySightConeEnabled?: boolean; // default true: require 90° forward sight cone before chasing
   enemySightRange?: number; // default 7 tiles
+  aggroRadius?: number; // default e.g. 2.5 tiles (proximity pull radius at combat start)
   backstabCheckMode?: 'd20' | 'coin'; // default 'd20'
   backstabSuccessMin?: number; // default 12 (on d20 -> Hero Ambush)
   backstabFumbleMax?: number; // default 1 (on d20 -> Enemy Advantage)
@@ -422,6 +426,10 @@ export interface CombatantState {
   onTurnEnd?: EffectBlock[];
   onCombatStart?: EffectBlock[];
   onCombatEnd?: EffectBlock[];
+  onCombatEnter?: EffectBlock[];
+  onAmbush?: EffectBlock[];
+  controllerId?: string;
+  encounterId?: string | null;
   localVars?: Record<string, VariableState>;
 }
 
@@ -457,4 +465,54 @@ export interface VoyageScriptSave {
   inventory: AwardedItem[];
   equippedGear: Record<string, { weapon?: LootItem; armor?: LootItem }>;
   aiSession?: AiDmSessionData;
+}
+
+export type FacingDir = 'N' | 'S' | 'E' | 'W';
+
+export type EncounterAdvantageState = 'advantage' | 'normal' | 'disadvantage';
+
+export interface HeroWorldState {
+  heroId: string;
+  sourceId: string;
+  controllerId: string;
+  mapId: string;
+  x: number;
+  y: number;
+  facing: FacingDir;
+  encounterId: string | null;
+}
+
+export interface PendingJoiner {
+  id: string;
+  kind: 'character' | 'enemy';
+  heroId?: string;
+  placementId?: string;
+  enemyIds?: string[];
+  enqueuedAtAction: number;
+}
+
+export interface EncounterVictoryResult {
+  totalXp: number;
+  totalGold: number;
+  droppedItems: AwardedItem[];
+  levelUpMsgs: string[];
+  endLogs: string[];
+}
+
+export interface CombatEncounter {
+  encounterId: string;
+  mapId: string;
+  combatTile: { x: number; y: number };
+  placementId: string | null;
+  pulledPlacementIds?: string[];
+  reason: string;
+  advantageState: EncounterAdvantageState;
+  combatants: CombatantState[];
+  turnIndex: number;
+  actionSeq: number;
+  pendingJoiners: PendingJoiner[];
+  battleBgmId?: string;
+  isBoss: boolean;
+  combatEntryTag?: string;
+  victoryResult?: EncounterVictoryResult | null;
 }
