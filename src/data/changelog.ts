@@ -19,6 +19,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       'Added live **Coin Flip & Dice Roll animations** above the bottom battle action bar whenever a Hero or Enemy skill triggers `coin_flip`, `coin_toss`, or `dice_gte`, revealing the Heads/Tails or dice result before impact.',
       'Added **6-dot drag handles (`GripVertical`)** with drag-and-drop reordering to `EffectBuilder` script blocks (including nested blocks), `EntityCreator` skill cards, and `MapEditor` enemy skill sequence steps.',
       'Fixed dictionary key input losing focus after typing one character in `VariablesEditor` by using a stable row key and `onBlur` empty-key fallback.',
+      'Added **IndexedDB + `localStorage` dual autosave** (`autosave.ts`) with a live `Autosaved` status badge in the top bar so large campaigns never silently lose edits on refresh.',
     ],
   },
   {
