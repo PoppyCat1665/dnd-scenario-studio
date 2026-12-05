@@ -44,6 +44,22 @@ npm test         # Run Vitest suite
 
 ## Changelog
 
+### v2.8.0-dev11 (2026-12-04)
+- Added automatic **Compact Mobile Landscape Mode** (`height <= 520px`) in Play Mode: `38px` map tiles, slim Exploration HUD, auto-collapsed `Party Stats` & `Log`, and compact touch controls (`92×92` Joystick, `66×66` Interact).
+- Overhauled **Mobile Battle Screen**: pinned bottom Action Bar (`maxHeight: 34vh`, scrollable compact skill cards), scrollable center arena, smaller tokens (`42px` heroes / `44px` enemies), tighter HP/SP/MP bars, and `Sanity` → `SP` label cleanup.
+- Fixed **Mobile Portrait** studio layout and enforced **Landscape Mode** when playing.
+- Compacted **EffectBuilder** add-block buttons into a categorized dropdown menu.
+
+### v2.8.0-dev10 (2026-12-04)
+- Added **AI Dungeon Master Mode** slide-out drawer in Play Mode supporting **Google Gemini API**, **OpenAI-Compatible (OpenRouter)**, and **Local Ollama** (`localStorage` only), with tone presets and **Rolling Campaign Summary** memory.
+- Added **Organic World Reality** (`dmWorldNotes` + **2d6 Oracle**), **Two-Step Free-Form Action Loop**, and live session-local world mutations (`MODIFY_ENTITY_HP`, `ADD_STATUS`, `TRANSFER_ITEM`, `UPDATE_MAP_TILE`, `SPAWN_ENTITY`, `SPAWN_CHEST`, `CREATE_CONNECTED_MAP`, `PLAY_AUDIO`) with an **Undo Last AI Edit** snapshot stack.
+
+### v2.8.0-dev9 (2026-12-04)
+- Rebranded the studio to **VoyageScript**, introduced native **`.vss`** scenario files, and added **Savepoint** nodes with **`.vsp`** progress save/load.
+
+### v2.8.0-dev8 (2026-12-04)
+- Added **Custom Ground Creator**, **Media & Audio Pool** with a built-in **Pixel Art Texture Painter**, **Web Audio Starter Sounds & Music**, `play_sound()` script block, and downloadable Project ZIPs for dev builds.
+
 ### v2.8.0-dev7 (2026-12-04)
 - Updated `apiDocs.ts` and `README.md` with full documentation for all latest features and changelog history.
 

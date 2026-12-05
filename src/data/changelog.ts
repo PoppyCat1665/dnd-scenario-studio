@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.8.0-dev10';
+export const APP_VERSION = 'v2.8.0-dev11';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,20 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.8.0-dev11',
+    date: '2026-12-04',
+    type: 'fix',
+    title: 'Mobile Landscape & Portrait UI Overhaul + EffectBuilder Dropdown',
+    downloadZip: './downloads/voyagescript-v2.8.0-dev11.zip',
+    highlights: [
+      'Added automatic **Compact Mobile Landscape Mode** (`viewport height <= 520px`) in Play Mode: shrinks map tiles (`52px` → `38px`), slims top-left/top-right Exploration HUD bars, hides duplicate map title when area selector is shown, and auto-collapses `Party Stats` and `Log` by default.',
+      'Shrunk mobile touch controls on compact landscape screens: Virtual Joystick `92×92` (knob `36×36`) and Interact button `66×66` so they no longer block the map.',
+      'Reworked the **Mobile Battle Screen**: pinned bottom Action Bar (`flexShrink: 0`, `maxHeight: 34vh`, scrollable compact skill cards) so Skills & Items stay visible and tappable, added scrollable center arena, shrunk combatant tokens (`42px` heroes / `44px` enemies), tightened HP/SP/MP bars, and renamed `Sanity` → `SP` on battle hero bars.',
+      'Fixed **Mobile Portrait** studio layout and enforced **Landscape Mode** while playing (with a rotate-device prompt when entering Play Mode in portrait).',
+      'Compacted **EffectBuilder** `+ Add Block` buttons into a single categorized dropdown menu.',
+    ],
+  },
   {
     version: 'v2.8.0-dev10',
     date: '2026-12-04',
