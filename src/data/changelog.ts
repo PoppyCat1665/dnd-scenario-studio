@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.9.0-dev13';
+export const APP_VERSION = 'v2.9.0-dev14';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.9.0-dev14',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'Victory Result Screen, Screen Cross-Fades & Boss Escape Fix',
+    highlights: [
+      'Added an angular Victory Result Screen on combat clear showing XP gained, Gold earned, dropped items, and each hero’s current level, XP progress bar, and level-up stat gains (+Max HP / +ATK).',
+      'Added a smooth dark cross-fade curtain when exiting the Result Screen back to the map, and deepened the combat entry transition backdrop so map and combat screens fuse cleanly.',
+      'Removed the Escape button and blocked escaping for both Boss-tier enemies and non-ambushable Guardians (ambushable === false / direct_fight).',
+    ],
+  },
   {
     version: 'v2.9.0-dev13',
     date: '2026-12-05',

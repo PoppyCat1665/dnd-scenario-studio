@@ -354,3 +354,23 @@ textarea:focus {
   animation: combatBannerSlam 0.92s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes screenCrossFade {
+  0% { opacity: 0; }
+  40% { opacity: 1; }
+  60% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.screen-cross-fade {
+  animation: screenCrossFade 0.62s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+@keyframes victoryCardSlam {
+  0% { opacity: 0; transform: translateY(24px) scale(0.94); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.victory-card-slam {
+  animation: victoryCardSlam 0.38s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+

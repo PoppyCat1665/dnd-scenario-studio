@@ -227,6 +227,23 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     label?: 'AMBUSH!!' | 'DANGER!!';
     key: number;
   } | null>(null);
+  const [victoryResult, setVictoryResult] = useState<{
+    totalXp: number;
+    totalGold: number;
+    droppedItems: AwardedItem[];
+    heroSummaries: Array<{
+      instanceId: string;
+      name: string;
+      prevLevel: number;
+      newLevel: number;
+      xp: number;
+      xpNeeded: number;
+      hpGain: number;
+      atkGain: number;
+      survived: boolean;
+    }>;
+  } | null>(null);
+  const [exitFade, setExitFade] = useState<number | null>(null);
   const [showTouchControls, setShowTouchControls] = useState(() =>
     typeof window !== 'undefined' &&
     (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window)
@@ -473,6 +490,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     setPendingTargetAction(null);
     setPendingConfirmSkill(null);
     setEscapeBonusQueue(null);
+    setVictoryResult(null);
     onLog({
       category: 'system',
       title: `${firstStrike ? 'AMBUSH! First Strike: ' : 'Combat Started: '}${reason}`,
@@ -619,12 +637,14 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   }, []);
 
   useEffect(() => {
-    if (isVictory && activeCombatPlacementId) {
+    if (isVictory && !victoryResult) {
       audioEngine.playSound('sfx_victory', scenario.mediaPool ?? []);
-      setDefeatedPlacementIds((prev) =>
-        prev.includes(activeCombatPlacementId) ? prev : [...prev, activeCombatPlacementId]
-      );
-      setActiveCombatPlacementId(null);
+      if (activeCombatPlacementId) {
+        setDefeatedPlacementIds((prev) =>
+          prev.includes(activeCombatPlacementId) ? prev : [...prev, activeCombatPlacementId]
+        );
+        setActiveCombatPlacementId(null);
+      }
 
       // Run On Combat End hooks for surviving heroes
       let curCombatants = combatants;
@@ -667,13 +687,43 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       const hpFormula = scenario.rules?.hpPerLevelFormula ?? '8';
       const dmgFormula = scenario.rules?.dmgPerLevelFormula ?? 'level * 2';
       const levelUpMsgs: string[] = [];
+      const heroSummaries: Array<{
+        instanceId: string;
+        name: string;
+        prevLevel: number;
+        newLevel: number;
+        xp: number;
+        xpNeeded: number;
+        hpGain: number;
+        atkGain: number;
+        survived: boolean;
+      }> = [];
 
       curCombatants = curCombatants.map((unit) => {
-        if (unit.kind !== 'character' || unit.currentHp <= 0) return unit;
-        let lvl = unit.level ?? 1;
+        if (unit.kind !== 'character') return unit;
+        const prevLevel = unit.level ?? 1;
+        if (unit.currentHp <= 0) {
+          const neededDead = Math.max(1, evalLevelFormula(xpFormula, prevLevel, prevLevel * 100));
+          heroSummaries.push({
+            instanceId: unit.instanceId,
+            name: unit.name,
+            prevLevel,
+            newLevel: prevLevel,
+            xp: unit.xp ?? 0,
+            xpNeeded: neededDead,
+            hpGain: 0,
+            atkGain: 0,
+            survived: false,
+          });
+          return unit;
+        }
+        let lvl = prevLevel;
         let xp = (unit.xp ?? 0) + totalXp;
         let maxHp = unit.maxHp;
         let curHp = unit.currentHp;
+        let totalHpGain = 0;
+        const weaponAtk = equippedGear[unit.sourceId]?.weapon?.atkBonus ?? 0;
+        const prevAtk = unit.atkBonus ?? evalLevelFormula(dmgFormula, prevLevel, prevLevel * 2) + weaponAtk;
         let needed = Math.max(1, evalLevelFormula(xpFormula, lvl, lvl * 100));
         while (xp >= needed) {
           xp -= needed;
@@ -681,17 +731,34 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
           const hpGain = evalLevelFormula(hpFormula, lvl, 8);
           maxHp += hpGain;
           curHp += hpGain;
+          totalHpGain += hpGain;
           levelUpMsgs.push(`${unit.name} reached Lv.${lvl}! (+${hpGain} Max HP)`);
           needed = Math.max(1, evalLevelFormula(xpFormula, lvl, lvl * 100));
         }
-        const weaponAtk = equippedGear[unit.sourceId]?.weapon?.atkBonus ?? 0;
         const atkBonus = evalLevelFormula(dmgFormula, lvl, lvl * 2) + weaponAtk;
+        heroSummaries.push({
+          instanceId: unit.instanceId,
+          name: unit.name,
+          prevLevel,
+          newLevel: lvl,
+          xp,
+          xpNeeded: needed,
+          hpGain: totalHpGain,
+          atkGain: Math.max(0, atkBonus - prevAtk),
+          survived: true,
+        });
         return { ...unit, level: lvl, xp, maxHp, currentHp: curHp, atkBonus };
       });
 
       setCombatants(curCombatants);
       setGlobalVars(curGlobal);
       setHeroes(curCombatants.filter((c) => c.kind === 'character'));
+      setVictoryResult({
+        totalXp,
+        totalGold,
+        droppedItems,
+        heroSummaries,
+      });
 
       const rewardParts: string[] = [];
       if (totalXp > 0) rewardParts.push(`+${totalXp} XP`);
@@ -711,7 +778,22 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isVictory, activeCombatPlacementId]);
+  }, [isVictory, activeCombatPlacementId, victoryResult]);
+
+  const handleCloseVictoryResult = () => {
+    if (exitFade) return;
+    setExitFade(Date.now());
+    setTimeout(() => {
+      setVictoryResult(null);
+      setCombatants([]);
+      setPendingTargetAction(null);
+      setPendingConfirmSkill(null);
+      setEscapeBonusQueue(null);
+    }, 280);
+    setTimeout(() => {
+      setExitFade(null);
+    }, 620);
+  };
 
   const bonusEnemyId = escapeBonusQueue?.enemyIds[0];
   const activeActor = bonusEnemyId
@@ -1813,7 +1895,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   const isMapPaused =
     inCombat ||
     isDefeat ||
-    Boolean(activeEvent || activeShop || activeSavepoint || ambushPrompt || rollOverlay || combatTransition || bagOpen);
+    Boolean(activeEvent || activeShop || activeSavepoint || ambushPrompt || rollOverlay || combatTransition || victoryResult || exitFade || bagOpen);
   const resolveEncounterRef = useRef(resolveDirectionalEncounter);
   useEffect(() => {
     resolveEncounterRef.current = resolveDirectionalEncounter;
@@ -2331,9 +2413,16 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     );
   };
 
-  const isBossCombat = combatants.some(
-    (c) => c.kind === 'enemy' && scenario.enemies.find((e) => e.id === c.sourceId)?.tier === 'boss'
-  );
+  const activeCombatPlacement = activeCombatPlacementId
+    ? activeMap?.placements.find((p) => p.id === activeCombatPlacementId)
+    : undefined;
+  const isBossCombat =
+    activeCombatPlacement?.ambushable === false ||
+    combatants.some((c) => {
+      if (c.kind !== 'enemy') return false;
+      const tmpl = scenario.enemies.find((e) => e.id === c.sourceId);
+      return tmpl?.tier === 'boss' || tmpl?.encounterBehavior === 'direct_fight';
+    });
 
   const handleEscapeBattle = () => {
     if (!inCombat || isBossCombat || battleAnim || luckAnim || escapeBonusQueue || activeActor?.kind !== 'character') return;
@@ -2454,7 +2543,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       }}
     >
       {/* ===================== FULLSCREEN MAP SCREEN ===================== */}
-      {!inCombat && activeMap && (
+      {!(inCombat || Boolean(victoryResult)) && activeMap && (
         <>
           <div
             onPointerDown={(e) => {
@@ -3370,7 +3459,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       )}
 
       {/* ===================== FULLSCREEN BATTLE SCREEN ===================== */}
-      {inCombat && (
+      {(inCombat || Boolean(victoryResult)) && (
         <div
           ref={battleContainerRef}
           onPointerDown={(e) => {
@@ -4426,10 +4515,10 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
             justifyContent: 'center',
             background:
               combatTransition.variant === 'ambush'
-                ? 'radial-gradient(circle, rgba(250,204,21,0.22) 0%, rgba(6,12,18,0.9) 72%)'
+                ? 'radial-gradient(circle, rgba(18,32,26,0.97) 0%, rgba(4,6,12,0.99) 75%)'
                 : combatTransition.variant === 'danger'
-                ? 'radial-gradient(circle, rgba(239,68,68,0.28) 0%, rgba(18,6,8,0.92) 72%)'
-                : 'radial-gradient(circle, rgba(99,102,241,0.22) 0%, rgba(8,10,18,0.9) 72%)',
+                ? 'radial-gradient(circle, rgba(36,10,14,0.97) 0%, rgba(6,4,8,0.99) 75%)'
+                : 'radial-gradient(circle, rgba(14,18,34,0.97) 0%, rgba(4,6,12,0.99) 75%)',
           }}
         >
           {/* Screen flash */}
@@ -4860,11 +4949,264 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         </div>
       )}
 
-      {/* Victory Banner */}
-      {!inCombat && !isDefeat && isVictory && (
-        <div className="badge badge-emerald" style={{ padding: '8px 12px', borderRadius: 8, fontSize: '0.88rem' }}>
-          <Trophy size={15} /> Victory! Area cleared — keep exploring!
+      {/* Victory Result Screen */}
+      {victoryResult && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 82,
+            background: 'rgba(6, 9, 16, 0.84)',
+            backdropFilter: 'blur(6px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 20,
+          }}
+        >
+          <div
+            className="victory-card-slam"
+            style={{
+              maxWidth: 660,
+              width: '100%',
+              background: 'linear-gradient(155deg, rgba(16, 22, 36, 0.98) 0%, rgba(10, 14, 24, 0.98) 100%)',
+              border: '2px solid rgba(250, 204, 21, 0.75)',
+              boxShadow: '0 0 50px rgba(250, 204, 21, 0.2), 0 20px 50px rgba(0, 0, 0, 0.85)',
+              borderRadius: 12,
+              overflow: 'hidden',
+            }}
+          >
+            {/* Slanted Header */}
+            <div
+              style={{
+                background: 'linear-gradient(105deg, #facc15 0%, #f59e0b 65%, #d97706 100%)',
+                padding: '14px 24px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, transform: 'skewX(-8deg)' }}>
+                <Trophy size={24} color="#111827" />
+                <span
+                  style={{
+                    color: '#111827',
+                    fontSize: '1.55rem',
+                    fontWeight: 900,
+                    letterSpacing: '0.08em',
+                  }}
+                >
+                  VICTORY!!
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <span
+                  style={{
+                    background: 'rgba(17, 24, 39, 0.88)',
+                    color: '#fde047',
+                    padding: '4px 10px',
+                    borderRadius: 6,
+                    fontWeight: 800,
+                    fontSize: '0.88rem',
+                  }}
+                >
+                  +{victoryResult.totalXp} XP
+                </span>
+                <span
+                  style={{
+                    background: 'rgba(17, 24, 39, 0.88)',
+                    color: '#fbbf24',
+                    padding: '4px 10px',
+                    borderRadius: 6,
+                    fontWeight: 800,
+                    fontSize: '0.88rem',
+                  }}
+                >
+                  +{victoryResult.totalGold} Gold
+                </span>
+              </div>
+            </div>
+
+            <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 16 }}>
+              {/* Party Levels & Stat Gains */}
+              <div>
+                <div
+                  style={{
+                    fontSize: '0.75rem',
+                    fontWeight: 800,
+                    letterSpacing: '0.1em',
+                    color: '#94a3b8',
+                    textTransform: 'uppercase',
+                    marginBottom: 8,
+                  }}
+                >
+                  Party Experience &amp; Growth
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {victoryResult.heroSummaries.map((h) => {
+                    const leveledUp = h.newLevel > h.prevLevel;
+                    const xpPct = Math.max(0, Math.min(100, Math.round((h.xp / Math.max(1, h.xpNeeded)) * 100)));
+                    return (
+                      <div
+                        key={h.instanceId}
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: 8,
+                          background: leveledUp ? 'rgba(250, 204, 21, 0.08)' : 'rgba(255, 255, 255, 0.03)',
+                          border: leveledUp ? '1px solid rgba(250, 204, 21, 0.45)' : '1px solid rgba(148, 163, 184, 0.16)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 6,
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <strong style={{ color: h.survived ? '#f8fafc' : '#94a3b8', fontSize: '0.96rem' }}>
+                              {h.name}
+                            </strong>
+                            {!h.survived && (
+                              <span className="badge badge-crimson" style={{ fontSize: '0.7rem' }}>KO (No XP)</span>
+                            )}
+                            {leveledUp && (
+                              <span
+                                style={{
+                                  background: 'linear-gradient(90deg, #facc15, #f59e0b)',
+                                  color: '#111827',
+                                  padding: '2px 8px',
+                                  borderRadius: 4,
+                                  fontWeight: 900,
+                                  fontSize: '0.72rem',
+                                  letterSpacing: '0.06em',
+                                  transform: 'skewX(-8deg)',
+                                }}
+                              >
+                                LEVEL UP!
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.84rem' }}>
+                            {leveledUp ? (
+                              <span style={{ color: '#fde047', fontWeight: 800 }}>
+                                Lv.{h.prevLevel} → Lv.{h.newLevel}
+                              </span>
+                            ) : (
+                              <span style={{ color: '#cbd5e1', fontWeight: 700 }}>Lv.{h.newLevel}</span>
+                            )}
+                            {h.hpGain > 0 && (
+                              <span style={{ color: '#4ade80', fontWeight: 700 }}>+{h.hpGain} Max HP</span>
+                            )}
+                            {h.atkGain > 0 && (
+                              <span style={{ color: '#fb923c', fontWeight: 700 }}>+{h.atkGain} ATK</span>
+                            )}
+                          </div>
+                        </div>
+                        {/* XP Bar */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <div
+                            style={{
+                              flex: 1,
+                              height: 7,
+                              borderRadius: 999,
+                              background: 'rgba(15, 23, 42, 0.9)',
+                              overflow: 'hidden',
+                              border: '1px solid rgba(148, 163, 184, 0.2)',
+                            }}
+                          >
+                            <div
+                              style={{
+                                width: `${xpPct}%`,
+                                height: '100%',
+                                background: leveledUp
+                                  ? 'linear-gradient(90deg, #facc15, #4ade80)'
+                                  : 'linear-gradient(90deg, #38bdf8, #818cf8)',
+                                transition: 'width 0.35s ease',
+                              }}
+                            />
+                          </div>
+                          <span style={{ fontSize: '0.75rem', color: '#94a3b8', minWidth: 88, textAlign: 'right' }}>
+                            {h.xp} / {h.xpNeeded} XP
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Loot Obtained */}
+              <div>
+                <div
+                  style={{
+                    fontSize: '0.75rem',
+                    fontWeight: 800,
+                    letterSpacing: '0.1em',
+                    color: '#94a3b8',
+                    textTransform: 'uppercase',
+                    marginBottom: 8,
+                  }}
+                >
+                  Items Obtained
+                </div>
+                {victoryResult.droppedItems.length === 0 ? (
+                  <div style={{ fontSize: '0.84rem', color: '#64748b', fontStyle: 'italic' }}>
+                    No items dropped.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {victoryResult.droppedItems.map((drop, i) => (
+                      <div
+                        key={`${drop.item.id}_${i}`}
+                        style={{
+                          padding: '6px 12px',
+                          borderRadius: 6,
+                          background: 'rgba(56, 189, 248, 0.1)',
+                          border: '1px solid rgba(56, 189, 248, 0.35)',
+                          color: '#e0f2fe',
+                          fontSize: '0.85rem',
+                          fontWeight: 700,
+                        }}
+                      >
+                        {drop.quantity}x {drop.item.name}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleCloseVictoryResult}
+                  style={{
+                    padding: '10px 26px',
+                    fontWeight: 800,
+                    letterSpacing: '0.05em',
+                    transform: 'skewX(-6deg)',
+                  }}
+                >
+                  Continue to Map →
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
+      )}
+
+      {/* Smooth Screen Cross-Fade Curtain (Result Screen -> Map) */}
+      {exitFade && (
+        <div
+          key={exitFade}
+          className="screen-cross-fade"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 95,
+            background: 'rgba(4, 6, 12, 0.98)',
+            pointerEvents: 'all',
+          }}
+        />
       )}
     </div>
   );

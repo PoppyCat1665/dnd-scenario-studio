@@ -45,6 +45,11 @@ npm test         # Run Vitest suite
 
 ## Changelog
 
+### v2.9.0-dev14 (2026-12-05)
+- **Victory Result Screen**: Added a stylish combat result screen displaying XP gained, Gold earned, items obtained, and each hero's level, XP bar, and level-up stat gains (`+Max HP`, `+ATK`).
+- **Fused Cross-Fade Transitions**: Added a smooth dark cross-fade curtain when exiting the Result Screen to the map and deepened the combat entry backdrop so screens blend seamlessly.
+- **Boss & Guardian Escape Removal**: Removed the Escape button and blocked escaping for both Boss-tier enemies and non-ambushable Guardians (`direct_fight`).
+
 ### v2.9.0-dev13 (2026-12-05)
 - **Two-Phase Combat Curtain Transition**: Upgraded combat entry to cover the map with the flash/diagonal slash wipe, switch to Combat behind the curtain at midpoint, and wipe open to reveal the battle.
 - **Event Combat Transitions**: Event-triggered combat encounters now also use the combat entry transition.
