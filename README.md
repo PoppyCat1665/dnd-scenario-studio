@@ -45,6 +45,9 @@ npm test         # Run Vitest suite
 
 ## Changelog
 
+### v2.9.0-dev10 (2026-12-05)
+- Added animated **320ms Sword Sweep SVG + glowing arc** (`.anim-sword-sweep`) and dedicated **`sfx_sword`** whoosh SFX in `audioEngine.ts`.
+
 ### v2.9.0-dev9 (2026-12-05)
 - Bound **M1 (Left-Click)** on the map to swing your sword toward the cursor direction (alongside `[Space]` / `[F]` and mobile **Sword** button).
 

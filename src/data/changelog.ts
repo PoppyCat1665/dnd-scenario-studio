@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.9.0-dev9';
+export const APP_VERSION = 'v2.9.0-dev10';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.9.0-dev10',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'Animated Sword Sweep SVG & Sword Whoosh SFX',
+    highlights: [
+      'Replaced the static slash border with a full **320ms sweeping Sword SVG + glowing golden arc** (`.anim-sword-sweep`) pivoting in front of `YOU` toward the clicked M1 / facing direction.',
+      'Added a dedicated **`sfx_sword`** Web Audio whoosh & blade shimmer sound in `audioEngine.ts` when swinging.',
+    ],
+  },
   {
     version: 'v2.9.0-dev9',
     date: '2026-12-05',

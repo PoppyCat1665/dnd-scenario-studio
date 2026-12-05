@@ -2050,10 +2050,10 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     }
     const [fxDir, fyDir] = FACING_VEC[facing];
     setSwordSwing({ facing, key: Date.now() });
-    audioEngine.playSound('sfx_hit', scenario.mediaPool ?? []);
+    audioEngine.playSound('sfx_sword', scenario.mediaPool ?? []);
     setTimeout(() => {
-      setSwordSwing((cur) => (cur && Date.now() - cur.key >= 200 ? null : cur));
-    }, 230);
+      setSwordSwing((cur) => (cur && Date.now() - cur.key >= 300 ? null : cur));
+    }, 320);
 
     const px = partyPosRef.current.x;
     const py = partyPosRef.current.y;
@@ -2697,25 +2697,61 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                   key={swordSwing.key}
                   style={{
                     position: 'absolute',
-                    width: TILE_PX * 1.45,
-                    height: TILE_PX * 1.45,
-                    borderRadius: '50%',
-                    borderTop: '5px solid #fef08a',
-                    borderRight: '3px solid rgba(250, 204, 21, 0.5)',
-                    borderLeft: '3px solid transparent',
-                    borderBottom: '3px solid transparent',
-                    boxShadow: '0 -4px 16px rgba(250, 204, 21, 0.9)',
+                    left: '50%',
+                    top: '50%',
+                    width: TILE_PX * 2.2,
+                    height: TILE_PX * 2.2,
+                    marginLeft: -(TILE_PX * 1.1),
+                    marginTop: -(TILE_PX * 1.1),
                     pointerEvents: 'none',
+                    zIndex: 30,
                     transform:
                       swordSwing.facing === 'N'
-                        ? 'translateY(-14px) rotate(0deg)'
+                        ? 'rotate(0deg)'
                         : swordSwing.facing === 'E'
-                        ? 'translateX(14px) rotate(90deg)'
+                        ? 'rotate(90deg)'
                         : swordSwing.facing === 'S'
-                        ? 'translateY(14px) rotate(180deg)'
-                        : 'translateX(-14px) rotate(-90deg)',
+                        ? 'rotate(180deg)'
+                        : 'rotate(-90deg)',
                   }}
-                />
+                >
+                  <div
+                    className="anim-sword-sweep"
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      position: 'relative',
+                      borderRadius: '50%',
+                      borderTop: '6px solid #fef08a',
+                      borderRight: '4px solid rgba(250, 204, 21, 0.55)',
+                      borderLeft: '4px solid transparent',
+                      borderBottom: '4px solid transparent',
+                      boxShadow: '0 -6px 22px rgba(250, 204, 21, 0.95)',
+                    }}
+                  >
+                    <svg
+                      width="32"
+                      height="32"
+                      viewBox="0 0 24 24"
+                      style={{
+                        position: 'absolute',
+                        left: '50%',
+                        top: -14,
+                        transform: 'translateX(-50%) rotate(-45deg)',
+                        filter: 'drop-shadow(0 0 6px #fde047)',
+                      }}
+                    >
+                      <path
+                        d="M14.5 17.5L3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2"
+                        stroke="#fef08a"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        fill="none"
+                      />
+                    </svg>
+                  </div>
+                </div>
               )}
               YOU
             </div>
