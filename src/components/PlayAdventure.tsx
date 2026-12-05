@@ -2222,7 +2222,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         {
           id: `sys_${Date.now().toString(36)}`,
           role: 'system',
-          text: `2d6 Oracle rolled [${oracle.rolls[0]}+${oracle.rolls[1]}=${oracle.total}] for "${note.locationHint}". Hidden DM World Note recorded behind the screen.`,
+          text: `2d6 Oracle rolled [${oracle.rolls[0]}+${oracle.rolls[1]}=${oracle.total}] for "${note.locationHint}". Hidden GM World Note recorded behind the screen.`,
           createdAt: new Date().toISOString(),
         },
       ]);
@@ -2474,7 +2474,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
 
       onLog({
         category: outcome.checkType === 'coin_flip' ? 'coin_toss' : outcome.checkType === 'dice_d20' ? 'dice_luck' : 'system',
-        title: `AI DM: ${actor.name} — ${actionText.slice(0, 42)}`,
+        title: `AI GM: ${actor.name} — ${actionText.slice(0, 42)}`,
         details: [step2.narration, ...mutationLogs],
       });
 
@@ -3046,9 +3046,9 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                 type="button"
                 className={`btn btn-sm ${aiDmOpen ? 'btn-primary' : ''}`}
                 onClick={() => setAiDmOpen((v) => !v)}
-                title="Toggle AI Dungeon Master Drawer"
+                title="Toggle AI Game Master Drawer"
               >
-                <Bot size={13} color={aiDmOpen ? undefined : '#e9d5ff'} /> AI DM
+                <Bot size={13} color={aiDmOpen ? undefined : '#e9d5ff'} /> AI GM
               </button>
               {onExitToStudio && (
                 <button type="button" className="btn btn-sm" onClick={onExitToStudio} title="Exit to Studio">
@@ -3511,9 +3511,9 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                 type="button"
                 className={`btn btn-sm ${aiDmOpen ? 'btn-primary' : ''}`}
                 onClick={() => setAiDmOpen((v) => !v)}
-                title="Open AI DM Free-Form Action Drawer"
+                title="Open AI GM Free-Form Action Drawer"
               >
-                <Bot size={13} color={aiDmOpen ? undefined : '#e9d5ff'} /> AI DM
+                <Bot size={13} color={aiDmOpen ? undefined : '#e9d5ff'} /> AI GM
               </button>
               {onExitToStudio && (
                 <button type="button" className="btn btn-sm" onClick={onExitToStudio}>

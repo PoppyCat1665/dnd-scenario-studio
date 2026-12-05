@@ -19,6 +19,7 @@ import type {
   AiDmConfig,
   AiDmMutation,
   AiDmProvider,
+  AiDmReasoningTier,
   AiDmStep1Response,
   AiDmStep2Response,
   AiDmTonePreset,
@@ -40,7 +41,7 @@ export const AI_DM_PROVIDER_DEFAULTS: Record<
   gemini: {
     label: 'Google Gemini API',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    model: 'gemini-2.5-flash',
+    model: 'gemini-4-hydrogen',
     requiresKey: true,
   },
   openai_compatible: {
@@ -63,6 +64,7 @@ export const DEFAULT_AI_DM_CONFIG: AiDmConfig = {
   baseUrl: AI_DM_PROVIDER_DEFAULTS.gemini.baseUrl,
   model: AI_DM_PROVIDER_DEFAULTS.gemini.model,
   tonePreset: 'neutral',
+  reasoningTier: 'medium',
 };
 
 export function loadAiDmConfig(): AiDmConfig {
@@ -80,12 +82,17 @@ export function loadAiDmConfig(): AiDmConfig {
       parsed.tonePreset === 'story' || parsed.tonePreset === 'neutral' || parsed.tonePreset === 'brutal_osr'
         ? parsed.tonePreset
         : 'neutral';
+    const reasoningTier: AiDmReasoningTier =
+      parsed.reasoningTier === 'low' || parsed.reasoningTier === 'medium' || parsed.reasoningTier === 'high'
+        ? parsed.reasoningTier
+        : 'medium';
     return {
       provider,
       apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
       baseUrl: typeof parsed.baseUrl === 'string' && parsed.baseUrl.trim() ? parsed.baseUrl : defaults.baseUrl,
       model: typeof parsed.model === 'string' && parsed.model.trim() ? parsed.model : defaults.model,
       tonePreset,
+      reasoningTier,
     };
   } catch {
     return { ...DEFAULT_AI_DM_CONFIG };
@@ -523,7 +530,7 @@ export function applyAiDmMutations(
             if (cIdx >= 0) applyHpToUnit(next.combatants[cIdx]);
             const u = next.heroes[hIdx];
             logs.push(
-              `${u.name} HP ${delta >= 0 ? `+${delta}` : delta} (${mut.reason || 'AI DM'}) -> ${u.currentHp}/${u.maxHp}`
+              `${u.name} HP ${delta >= 0 ? `+${delta}` : delta} (${mut.reason || 'AI GM'}) -> ${u.currentHp}/${u.maxHp}`
             );
           }
         } else {
@@ -532,7 +539,7 @@ export function applyAiDmMutations(
             applyHpToUnit(next.combatants[eIdx]);
             const u = next.combatants[eIdx];
             logs.push(
-              `${u.name} HP ${delta >= 0 ? `+${delta}` : delta} (${mut.reason || 'AI DM'}) -> ${u.currentHp}/${u.maxHp}`
+              `${u.name} HP ${delta >= 0 ? `+${delta}` : delta} (${mut.reason || 'AI GM'}) -> ${u.currentHp}/${u.maxHp}`
             );
           } else {
             const lower = (mut.targetName ?? '').toLowerCase();
@@ -543,7 +550,7 @@ export function applyAiDmMutations(
             if (liveFoe) {
               liveFoe.preCombatHpDelta = (liveFoe.preCombatHpDelta ?? 0) + delta;
               logs.push(
-                `${liveFoe.label} (pre-combat) HP ${delta >= 0 ? `+${delta}` : delta} (${mut.reason || 'AI DM'})`
+                `${liveFoe.label} (pre-combat) HP ${delta >= 0 ? `+${delta}` : delta} (${mut.reason || 'AI GM'})`
               );
             } else {
               logs.push(`Noted HP change on ${mut.targetName ?? 'enemy'} (${delta >= 0 ? `+${delta}` : delta})`);
@@ -956,6 +963,47 @@ export function extractJsonObject<T>(raw: string): T {
   }
 }
 
+export function supportsGeminiThinkingLevel(model: string): boolean {
+  const clean = model.trim().replace(/^models\//i, '');
+  return /^gemini-(?:[3-9]|\d{2,})(?:\.|-|$)/i.test(clean);
+}
+
+const EXCLUDED_GEMINI_MODEL_RE = /(?:embed|imagen|image|tts|live|audio|veo|aqa|robotics|computer-use)/i;
+
+export async function fetchGeminiModels(baseUrl: string, apiKey: string): Promise<string[]> {
+  const cleanKey = apiKey.trim();
+  if (!cleanKey) {
+    throw new Error('Enter your Google Gemini API key first to fetch models.');
+  }
+  const normalizedBase = (baseUrl || AI_DM_PROVIDER_DEFAULTS.gemini.baseUrl).replace(/\/+$/, '');
+  const url = `${normalizedBase}/models?key=${encodeURIComponent(cleanKey)}`;
+  const res = await fetch(url);
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Failed to fetch Gemini models (${res.status}): ${errText.slice(0, 220)}`);
+  }
+  const data = (await res.json()) as {
+    models?: Array<{
+      name?: string;
+      supportedGenerationMethods?: string[];
+    }>;
+  };
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const m of data.models ?? []) {
+    if (!m.name) continue;
+    const methods = m.supportedGenerationMethods ?? [];
+    if (!methods.includes('generateContent')) continue;
+    const id = m.name.replace(/^models\//i, '').trim();
+    if (!id || EXCLUDED_GEMINI_MODEL_RE.test(id)) continue;
+    if (!seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
+    }
+  }
+  return ids;
+}
+
 export async function callAiDmProvider(
   config: AiDmConfig,
   systemPrompt: string,
@@ -966,21 +1014,28 @@ export async function callAiDmProvider(
   const model = (config.model || defaults.model).trim();
 
   if (defaults.requiresKey && !config.apiKey.trim()) {
-    throw new Error(`Missing API Key for ${defaults.label}. Open AI DM Config to enter your key.`);
+    throw new Error(`Missing API Key for ${defaults.label}. Open AI GM Config to enter your key.`);
   }
 
   if (config.provider === 'gemini') {
     const url = `${baseUrl}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(config.apiKey.trim())}`;
+    const generationConfig: Record<string, unknown> = {
+      temperature: 0.7,
+      responseMimeType: 'application/json',
+    };
+    if (supportsGeminiThinkingLevel(model)) {
+      const tier: AiDmReasoningTier = config.reasoningTier ?? 'medium';
+      generationConfig.thinkingConfig = {
+        thinkingLevel: tier.toUpperCase(),
+      };
+    }
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        generationConfig: {
-          temperature: 0.7,
-          responseMimeType: 'application/json',
-        },
+        generationConfig,
       }),
     });
     if (!res.ok) {
@@ -1346,7 +1401,7 @@ export async function requestOracleNote(params: {
   activeMapId: string;
   worldContextJson: string;
 }): Promise<DmWorldNote> {
-  const systemPrompt = `You are generating a SECRET behind-the-screen DM note (\`dmWorldNotes\`) for an unscripted location/feature BEFORE players roll anything.
+  const systemPrompt = `You are generating a SECRET behind-the-screen GM note (\`dmWorldNotes\`) for an unscripted location/feature BEFORE players roll anything.
 ${toneDirective(params.config.tonePreset)}
 Use the 2d6 Oracle roll purely as an improv seed to establish objective ground truth (what is ACTUALLY down that hatch, behind that door, or inside that ruin—whether empty, dangerous, or guarded).
 Respond strictly with JSON: { "locationHint": string, "truth": string }`;
@@ -1375,7 +1430,7 @@ export async function requestRollingSummary(params: {
   previousSummary: string;
   olderMessages: AiDmChatMessage[];
 }): Promise<string> {
-  const systemPrompt = `You maintain a concise Rolling Campaign Summary for an RPG AI DM.
+  const systemPrompt = `You maintain a concise Rolling Campaign Summary for an RPG AI GM.
 Merge the previous summary with the older chat turns, keeping all persistent plot facts, NPCs met, hidden truths uncovered, lost/gained key items, map discoveries, and injuries in <= 180 words.
 Respond strictly with JSON: { "summary": string }`;
 

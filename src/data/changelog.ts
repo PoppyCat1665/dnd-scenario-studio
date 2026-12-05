@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.8.0-dev12';
+export const APP_VERSION = 'v2.8.0-dev13';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,19 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.8.0-dev13',
+    date: '2026-12-04',
+    type: 'mini',
+    title: 'AI GM Rename, Gemini 4/3 Presets, Reasoning Tier Toggle, Fetch Models & Icon Swap',
+    downloadZip: './downloads/voyagescript-v2.8.0-dev13.zip',
+    highlights: [
+      'Updated Google Gemini presets to `gemini-4-hydrogen` (default), `gemini-3.8-flash`, `gemini-3.5-flash-lite`, and `gemini-2.5-flash-lite` while keeping custom Model ID entry.',
+      'Added a **Reasoning Tier** toggle (`Low` / `Medium` / `High`, persisted in `localStorage`) that sends `generationConfig.thinkingConfig.thinkingLevel` for Gemini 3+ and 4 models and omits it for legacy 2.5 models and non-Gemini providers.',
+      'Added a **Fetch Models** button in **AI GM Config** to query `/models` and display selectable quick-pick pills filtered to text `generateContent` models.',
+      'Swapped **Import `.vss / .json`** (`Download` icon) and **Export `.vss`** (`Upload` icon) icons in the studio header and renamed all user-facing **DM / Dungeon Master** references to **GM / Game Master**.',
+    ],
+  },
   {
     version: 'v2.8.0-dev12',
     date: '2026-12-04',
@@ -41,10 +54,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     version: 'v2.8.0-dev10',
     date: '2026-12-04',
     type: 'mini',
-    title: 'AI Dungeon Master Mode, 2d6 Oracle & Live World Mutations',
+    title: 'AI Game Master Mode, 2d6 Oracle & Live World Mutations',
     downloadZip: './downloads/voyagescript-v2.8.0-dev10.zip',
     highlights: [
-      'Added **AI DM Slide-Out Drawer** in Play Mode (both Exploration & Combat) supporting **Google Gemini API**, **OpenAI-Compatible (OpenRouter)**, and **Local Ollama** stored strictly in client-side `localStorage`, with `Story`, `Neutral Referee`, and `Brutal OSR` tone presets and **Rolling Campaign Summary** memory.',
+      'Added **AI GM Slide-Out Drawer** in Play Mode (both Exploration & Combat) supporting **Google Gemini API**, **OpenAI-Compatible (OpenRouter)**, and **Local Ollama** stored strictly in client-side `localStorage`, with `Story`, `Neutral Referee`, and `Brutal OSR` tone presets and **Rolling Campaign Summary** memory.',
       'Implemented **Organic World Reality** (`dmWorldNotes` behind-the-screen panel hidden by default + automatic/manual **2d6 Oracle**) and **Two-Step Free-Form Action Loop** (pure-luck `d20`, stat-weighted coin flips, and dice/formula hazard damage).',
       'Added live session-local AI world mutations (`MODIFY_ENTITY_HP`, `ADD_STATUS`, `TRANSFER_ITEM` floor drops & pickups, `UPDATE_MAP_TILE`, `formula.ts`-scaled `SPAWN_ENTITY` & `SPAWN_CHEST`, `CREATE_CONNECTED_MAP`, and `PLAY_AUDIO`) with an **Undo Last AI Edit** snapshot stack and full `.vsp` persistence.',
     ],

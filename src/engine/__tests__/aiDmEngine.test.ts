@@ -1,11 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { evaluateDiceFormula } from '../formula';
 import {
   applyAiDmMutations,
+  callAiDmProvider,
   computeScaledEntityStats,
+  DEFAULT_AI_DM_CONFIG,
   executeAiDmCheck,
   extractJsonObject,
+  fetchGeminiModels,
   rollWorldOracle,
+  supportsGeminiThinkingLevel,
   type MutableAiWorldState,
 } from '../aiDmEngine';
 import { STARTER_SCENARIO } from '../../data/starterScenario';
@@ -260,5 +264,70 @@ describe('aiDmEngine', () => {
     expect(res.nextState.liveChests).toHaveLength(initial.liveChests.length + 1);
     expect(res.nextState.liveEnemiesCatalog.some((e) => e.name === 'Sewer Behemoth' && e.maxHp > 200)).toBe(true);
     expect(res.soundTriggers).toEqual([{ soundId: 'sfx_hit', volume: 0.9 }]);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('defaults Gemini to gemini-4-hydrogen with medium reasoningTier and detects 3+/4+ models', () => {
+    expect(DEFAULT_AI_DM_CONFIG.model).toBe('gemini-4-hydrogen');
+    expect(DEFAULT_AI_DM_CONFIG.reasoningTier).toBe('medium');
+    expect(supportsGeminiThinkingLevel('gemini-4-hydrogen')).toBe(true);
+    expect(supportsGeminiThinkingLevel('gemini-3.8-flash')).toBe(true);
+    expect(supportsGeminiThinkingLevel('gemini-3.5-flash-lite')).toBe(true);
+    expect(supportsGeminiThinkingLevel('gemini-2.5-flash-lite')).toBe(false);
+    expect(supportsGeminiThinkingLevel('gemini-2.5-flash')).toBe(false);
+  });
+
+  it('sends thinkingConfig.thinkingLevel for Gemini 3+/4+ and omits it for legacy 2.5 models', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: '{"ok":true}' }] } }],
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await callAiDmProvider(
+      { ...DEFAULT_AI_DM_CONFIG, apiKey: 'test-key', model: 'gemini-4-hydrogen', reasoningTier: 'high' },
+      'sys',
+      'user'
+    );
+    const body1 = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body1.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'HIGH' });
+    expect(body1.generationConfig.thinking_budget).toBeUndefined();
+
+    await callAiDmProvider(
+      { ...DEFAULT_AI_DM_CONFIG, apiKey: 'test-key', model: 'gemini-2.5-flash-lite', reasoningTier: 'high' },
+      'sys',
+      'user'
+    );
+    const body2 = JSON.parse(fetchMock.mock.calls[1][1].body as string);
+    expect(body2.generationConfig.thinkingConfig).toBeUndefined();
+    expect(body2.generationConfig.thinking_budget).toBeUndefined();
+  });
+
+  it('filters fetched Gemini models to generateContent text models only', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        models: [
+          { name: 'models/gemini-4-hydrogen', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent', 'countTokens'] },
+          { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] },
+          { name: 'models/gemini-2.5-flash-tts', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/gemini-2.5-flash-image', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/gemini-2.5-flash-live', supportedGenerationMethods: ['generateContent'] },
+        ],
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const ids = await fetchGeminiModels('https://generativelanguage.googleapis.com/v1beta', 'AIzaTest');
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://generativelanguage.googleapis.com/v1beta/models?key=AIzaTest'
+    );
+    expect(ids).toEqual(['gemini-4-hydrogen', 'gemini-3.8-flash']);
   });
 });

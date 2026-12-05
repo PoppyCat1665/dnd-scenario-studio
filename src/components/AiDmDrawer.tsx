@@ -6,6 +6,7 @@ import {
   Dices,
   EyeOff,
   Loader2,
+  RefreshCw,
   Send,
   Settings,
   ShieldAlert,
@@ -19,10 +20,15 @@ import type {
   AiDmChatMessage,
   AiDmConfig,
   AiDmProvider,
+  AiDmReasoningTier,
   AiDmTonePreset,
   DmWorldNote,
 } from '../types/aiDm';
-import { AI_DM_PROVIDER_DEFAULTS } from '../engine/aiDmEngine';
+import {
+  AI_DM_PROVIDER_DEFAULTS,
+  fetchGeminiModels,
+  supportsGeminiThinkingLevel,
+} from '../engine/aiDmEngine';
 
 interface AiDmDrawerProps {
   open: boolean;
@@ -88,6 +94,9 @@ export const AiDmDrawer: React.FC<AiDmDrawerProps> = ({
   const [inputText, setInputText] = useState('');
   const [notesExpanded, setNotesExpanded] = useState(false);
   const [oracleInput, setOracleInput] = useState('');
+  const [fetchedModels, setFetchedModels] = useState<string[]>([]);
+  const [fetchingModels, setFetchingModels] = useState(false);
+  const [fetchModelsErr, setFetchModelsErr] = useState<string | null>(null);
   const feedEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -101,6 +110,23 @@ export const AiDmDrawer: React.FC<AiDmDrawerProps> = ({
   const providerMeta = AI_DM_PROVIDER_DEFAULTS[config.provider];
   const needsKey = providerMeta.requiresKey && !config.apiKey.trim();
   const toneMeta = TONE_LABELS[config.tonePreset];
+  const reasoningTier: AiDmReasoningTier = config.reasoningTier ?? 'medium';
+
+  const handleFetchModels = async () => {
+    setFetchingModels(true);
+    setFetchModelsErr(null);
+    try {
+      const models = await fetchGeminiModels(config.baseUrl, config.apiKey);
+      setFetchedModels(models);
+      if (models.length === 0) {
+        setFetchModelsErr('No compatible generateContent models returned.');
+      }
+    } catch (err) {
+      setFetchModelsErr(err instanceof Error ? err.message : 'Failed to fetch models.');
+    } finally {
+      setFetchingModels(false);
+    }
+  };
 
   const handleSend = () => {
     const trimmed = inputText.trim();
@@ -142,7 +168,7 @@ export const AiDmDrawer: React.FC<AiDmDrawerProps> = ({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             <span className="badge badge-purple" style={{ fontSize: '0.74rem' }}>
-              <Bot size={12} /> AI DM
+              <Bot size={12} /> AI GM
             </span>
             <span
               className="badge"
@@ -171,11 +197,11 @@ export const AiDmDrawer: React.FC<AiDmDrawerProps> = ({
               type="button"
               className="btn btn-sm"
               onClick={() => onChangeConfigOpen(true)}
-              title="Configure AI DM Provider, API Key, Model & Tone"
+              title="Configure AI GM Provider, API Key, Model & Tone"
             >
               <Settings size={13} color="var(--cyan)" />
             </button>
-            <button type="button" className="btn btn-sm" onClick={onClose} title="Hide AI DM Drawer">
+            <button type="button" className="btn btn-sm" onClick={onClose} title="Hide AI GM Drawer">
               <X size={14} />
             </button>
           </div>
@@ -201,7 +227,7 @@ export const AiDmDrawer: React.FC<AiDmDrawerProps> = ({
           >
             <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
               <EyeOff size={13} color="var(--purple)" />
-              DM Behind-the-Screen Notes ({dmWorldNotes.length})
+              GM Behind-the-Screen Notes ({dmWorldNotes.length})
             </span>
             {notesExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
           </button>
@@ -313,7 +339,7 @@ export const AiDmDrawer: React.FC<AiDmDrawerProps> = ({
                 <code>localStorage</code>.
               </div>
               <button type="button" className="btn btn-sm btn-primary" onClick={() => onChangeConfigOpen(true)}>
-                <Settings size={13} /> Open AI DM Config
+                <Settings size={13} /> Open AI GM Config
               </button>
             </div>
           )}
@@ -371,7 +397,7 @@ export const AiDmDrawer: React.FC<AiDmDrawerProps> = ({
               >
                 <div style={{ fontSize: '0.7rem', color: 'var(--muted)', display: 'flex', justifyContent: 'space-between' }}>
                   <strong style={{ color: isPlayer ? 'var(--cyan)' : isSys ? 'var(--gold)' : '#e9d5ff' }}>
-                    {isPlayer ? msg.actorName || 'Player' : isSys ? 'System' : 'AI Dungeon Master'}
+                    {isPlayer ? msg.actorName || 'Player' : isSys ? 'System' : 'AI Game Master'}
                   </strong>
                   <span>{new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                 </div>
@@ -556,7 +582,7 @@ export const AiDmDrawer: React.FC<AiDmDrawerProps> = ({
           <div className="card" style={{ maxWidth: 480, width: '100%', borderColor: 'var(--cyan)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Sparkles size={16} color="var(--cyan)" /> AI DM Config (localStorage)
+                <Sparkles size={16} color="var(--cyan)" /> AI GM Config (localStorage)
               </h3>
               <button type="button" className="btn btn-sm" onClick={() => onChangeConfigOpen(false)}>
                 Done
@@ -587,18 +613,32 @@ export const AiDmDrawer: React.FC<AiDmDrawerProps> = ({
 
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <span className="muted">Model ID</span>
-                <input
-                  type="text"
-                  value={config.model}
-                  onChange={(e) => onChangeConfig({ ...config, model: e.target.value })}
-                  placeholder={providerMeta.model}
-                />
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <input
+                    type="text"
+                    style={{ flex: 1, minWidth: 0 }}
+                    value={config.model}
+                    onChange={(e) => onChangeConfig({ ...config, model: e.target.value })}
+                    placeholder={providerMeta.model}
+                  />
+                  {config.provider === 'gemini' && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={handleFetchModels}
+                      disabled={fetchingModels}
+                      title="Fetch available Gemini generateContent models using your API key"
+                    >
+                      {fetchingModels ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />} Fetch Models
+                    </button>
+                  )}
+                </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
                   {(config.provider === 'gemini'
-                    ? ['gemini-2.5-flash', 'gemini-2.5-pro']
+                    ? ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite']
                     : config.provider === 'ollama'
                     ? ['llama3.1', 'qwen2.5', 'mistral']
-                    : ['openai/gpt-4o-mini', 'anthropic/claude-3.5-sonnet', 'google/gemini-2.5-flash']
+                    : ['openai/gpt-4o-mini', 'anthropic/claude-3.5-sonnet', 'google/gemini-2.5-flash-lite']
                   ).map((m) => (
                     <button
                       key={m}
@@ -611,7 +651,68 @@ export const AiDmDrawer: React.FC<AiDmDrawerProps> = ({
                     </button>
                   ))}
                 </div>
+                {config.provider === 'gemini' && fetchModelsErr && (
+                  <div style={{ fontSize: '0.74rem', color: 'var(--crimson)', marginTop: 2 }}>
+                    {fetchModelsErr}
+                  </div>
+                )}
+                {config.provider === 'gemini' && fetchedModels.length > 0 && (
+                  <div style={{ marginTop: 4 }}>
+                    <div className="muted" style={{ fontSize: '0.7rem', marginBottom: 4 }}>
+                      Fetched Models ({fetchedModels.length})
+                    </div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: 4,
+                        maxHeight: 92,
+                        overflowY: 'auto',
+                        padding: 4,
+                        borderRadius: 6,
+                        border: '1px solid var(--border)',
+                        background: 'var(--bg)',
+                      }}
+                    >
+                      {fetchedModels.map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          className={`btn btn-sm ${config.model === m ? 'btn-primary' : ''}`}
+                          onClick={() => onChangeConfig({ ...config, model: m })}
+                          style={{ fontSize: '0.7rem', padding: '2px 7px' }}
+                        >
+                          {m}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </label>
+
+              <div>
+                <div className="muted" style={{ marginBottom: 4 }}>
+                  Reasoning Tier{' '}
+                  <span style={{ fontSize: '0.7rem', opacity: 0.8 }}>
+                    {config.provider === 'gemini' && supportsGeminiThinkingLevel(config.model)
+                      ? '(Active: Gemini 3+/4 thinkingLevel)'
+                      : '(Applies to Gemini 3+ / 4 models)'}
+                  </span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+                  {(['low', 'medium', 'high'] as AiDmReasoningTier[]).map((tier) => (
+                    <button
+                      key={tier}
+                      type="button"
+                      className={`btn btn-sm ${reasoningTier === tier ? 'btn-primary' : ''}`}
+                      onClick={() => onChangeConfig({ ...config, reasoningTier: tier })}
+                      style={{ justifyContent: 'center', textTransform: 'capitalize' }}
+                    >
+                      {tier}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <span className="muted">Base URL</span>
@@ -636,7 +737,7 @@ export const AiDmDrawer: React.FC<AiDmDrawerProps> = ({
               </label>
 
               <div>
-                <div className="muted" style={{ marginBottom: 4 }}>DM Tone / Cruelty Preset</div>
+                <div className="muted" style={{ marginBottom: 4 }}>GM Tone / Cruelty Preset</div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
                   {(['story', 'neutral', 'brutal_osr'] as AiDmTonePreset[]).map((preset) => (
                     <button

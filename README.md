@@ -44,6 +44,11 @@ npm test         # Run Vitest suite
 
 ## Changelog
 
+### v2.8.0-dev13 (2026-12-04)
+- **Gemini Presets & Fetch Models:** Replaced deprecated Gemini 2.5 presets with `gemini-4-hydrogen` (default), `gemini-3.8-flash`, `gemini-3.5-flash-lite`, and `gemini-2.5-flash-lite`, and added a **Fetch Models** button in **AI GM Config** to dynamically list text `generateContent` models.
+- **Reasoning Tier Toggle:** Added a `Low` / `Medium` / `High` Reasoning Tier toggle (`localStorage`) that sends `generationConfig.thinkingConfig.thinkingLevel` for Gemini 3+ / 4 models and omits it for legacy 2.5 models and non-Gemini providers.
+- **AI GM Rename & Icon Swap:** Replaced all user-facing **DM / Dungeon Master** references with **GM / Game Master**, and swapped **Import `.vss / .json`** (`Download` icon) and **Export `.vss`** (`Upload` icon) icons in the studio header.
+
 ### v2.8.0-dev12 (2026-12-04)
 - **Mobile Studio UI Overhaul:** Collapsed the studio topbar into a single compact row on mobile (`←`, title, `Play`, and a `⋯` overflow menu for Mode/Docs/Changelog/Import/Export/Reset), turned studio tabs into a single-row horizontally scrollable strip, and converted split-pane editors (Heroes & Monsters, Loot Chests, Map Editor, Sandbox Combat, API Docs) to responsive stacked layouts with horizontal picker strips and tighter card/EffectBuilder padding.
 - **Hero / Monster Scopes & Random Targets:** Replaced relative `Enemy`/`Ally` scopes and skill targets everywhere with absolute Hero/Monster targeting (`all_monsters`, `all_heroes`, `ran_monster`, `ran_hero`, `ran_all`, plus `random_all` skill target and Sandbox Combat support), while keeping legacy script aliases.
@@ -56,7 +61,7 @@ npm test         # Run Vitest suite
 - Compacted **EffectBuilder** add-block buttons into a categorized dropdown menu.
 
 ### v2.8.0-dev10 (2026-12-04)
-- Added **AI Dungeon Master Mode** slide-out drawer in Play Mode supporting **Google Gemini API**, **OpenAI-Compatible (OpenRouter)**, and **Local Ollama** (`localStorage` only), with tone presets and **Rolling Campaign Summary** memory.
+- Added **AI Game Master Mode** slide-out drawer in Play Mode supporting **Google Gemini API**, **OpenAI-Compatible (OpenRouter)**, and **Local Ollama** (`localStorage` only), with tone presets and **Rolling Campaign Summary** memory.
 - Added **Organic World Reality** (`dmWorldNotes` + **2d6 Oracle**), **Two-Step Free-Form Action Loop**, and live session-local world mutations (`MODIFY_ENTITY_HP`, `ADD_STATUS`, `TRANSFER_ITEM`, `UPDATE_MAP_TILE`, `SPAWN_ENTITY`, `SPAWN_CHEST`, `CREATE_CONNECTED_MAP`, `PLAY_AUDIO`) with an **Undo Last AI Edit** snapshot stack.
 
 ### v2.8.0-dev9 (2026-12-04)

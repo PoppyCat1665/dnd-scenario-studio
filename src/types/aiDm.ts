@@ -15,12 +15,15 @@ export type AiDmProvider = 'gemini' | 'openai_compatible' | 'ollama';
 
 export type AiDmTonePreset = 'story' | 'neutral' | 'brutal_osr';
 
+export type AiDmReasoningTier = 'low' | 'medium' | 'high';
+
 export interface AiDmConfig {
   provider: AiDmProvider;
   apiKey: string;
   baseUrl: string;
   model: string;
   tonePreset: AiDmTonePreset;
+  reasoningTier: AiDmReasoningTier;
 }
 
 export type HybridStatKey =

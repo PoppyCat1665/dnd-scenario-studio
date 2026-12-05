@@ -484,14 +484,14 @@ export function App() {
             className="btn btn-sm topbar-desktop-only"
             onClick={() => zipInputRef.current?.click()}
           >
-            <Upload size={14} /> Import .vss / .json
+            <Download size={14} /> Import .vss / .json
           </button>
           <button
             type="button"
             className="btn btn-sm topbar-desktop-only"
             onClick={() => exportScenarioVss(scenario)}
           >
-            <Download size={14} /> Export .vss
+            <Upload size={14} /> Export .vss
           </button>
           <button
             type="button"
@@ -568,7 +568,7 @@ export function App() {
                       setMobileMenuOpen(false);
                     }}
                   >
-                    <Upload size={14} /> Import .vss / .json
+                    <Download size={14} /> Import .vss / .json
                   </button>
                   <button
                     type="button"
@@ -578,7 +578,7 @@ export function App() {
                       setMobileMenuOpen(false);
                     }}
                   >
-                    <Download size={14} /> Export .vss
+                    <Upload size={14} /> Export .vss
                   </button>
                   <button
                     type="button"
