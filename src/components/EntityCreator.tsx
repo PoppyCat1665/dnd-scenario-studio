@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { GripVertical, Package, Plus, Skull, Swords, Trash2, User } from 'lucide-react';
-import type { Character, Enemy, ItemRarity, ItemType, LootItem, Skill, SkillAttackType } from '../types/scenario';
+import React, { useEffect, useState } from 'react';
+import { ClipboardPaste, Copy, GripVertical, Package, Plus, Skull, Swords, Trash2, User } from 'lucide-react';
+import type { Character, EffectBlock, Enemy, ItemRarity, ItemType, LootItem, Skill, SkillAttackType } from '../types/scenario';
 import { EffectBuilder } from './EffectBuilder';
 import { nextBlockId } from '../engine/scriptCodec';
 
@@ -630,6 +630,56 @@ export const EntityCreator: React.FC<EntityCreatorProps> = ({
   );
 };
 
+const COPIED_SKILL_KEY = 'voyagescript_copied_skill_v1';
+
+function cloneBlocksWithNewIds(blocks: EffectBlock[]): EffectBlock[] {
+  return blocks.map((b) => {
+    const id = nextBlockId(b.type);
+    if (b.type === 'repeat') {
+      return { ...b, id, children: cloneBlocksWithNewIds(b.children) };
+    }
+    if (b.type === 'if') {
+      return {
+        ...b,
+        id,
+        thenBlocks: cloneBlocksWithNewIds(b.thenBlocks),
+        elifBranches: b.elifBranches?.map((el) => ({
+          ...el,
+          id: nextBlockId('elif'),
+          blocks: cloneBlocksWithNewIds(el.blocks),
+        })),
+        elseBlocks: cloneBlocksWithNewIds(b.elseBlocks),
+      };
+    }
+    if (b.type === 'coin_flip') {
+      return {
+        ...b,
+        id,
+        onHeads: cloneBlocksWithNewIds(b.onHeads),
+        onTails: cloneBlocksWithNewIds(b.onTails),
+      };
+    }
+    return { ...b, id };
+  });
+}
+
+function cloneSkillWithNewIds(skill: Skill): Skill {
+  return {
+    ...skill,
+    id: `sk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    blocks: cloneBlocksWithNewIds(skill.blocks),
+  };
+}
+
+function readCopiedSkill(): Skill | null {
+  try {
+    const raw = localStorage.getItem(COPIED_SKILL_KEY);
+    return raw ? (JSON.parse(raw) as Skill) : null;
+  } catch {
+    return null;
+  }
+}
+
 const SkillListEditor: React.FC<{
   title: string;
   skills: Skill[];
@@ -640,6 +690,32 @@ const SkillListEditor: React.FC<{
 }> = ({ title, skills, advancedMode = true, varNames = [], itemNames = [], onChange }) => {
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+  const [copiedSkill, setCopiedSkill] = useState<Skill | null>(() => readCopiedSkill());
+  const [justCopiedId, setJustCopiedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const sync = () => setCopiedSkill(readCopiedSkill());
+    window.addEventListener('voyagescript-skill-copied', sync);
+    return () => window.removeEventListener('voyagescript-skill-copied', sync);
+  }, []);
+
+  const handleCopySkill = (skill: Skill) => {
+    try {
+      localStorage.setItem(COPIED_SKILL_KEY, JSON.stringify(skill));
+    } catch {
+      // ignore storage errors
+    }
+    setCopiedSkill(skill);
+    setJustCopiedId(skill.id);
+    window.dispatchEvent(new Event('voyagescript-skill-copied'));
+    setTimeout(() => setJustCopiedId((cur) => (cur === skill.id ? null : cur)), 1200);
+  };
+
+  const handlePasteSkill = () => {
+    const src = copiedSkill ?? readCopiedSkill();
+    if (!src) return;
+    onChange([...skills, cloneSkillWithNewIds(src)]);
+  };
 
   const updateSkill = (idx: number, updated: Skill) => {
     const next = [...skills];
@@ -657,13 +733,25 @@ const SkillListEditor: React.FC<{
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <h4 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
           <Swords size={15} color="var(--gold)" /> {title}
         </h4>
-        <button type="button" className="btn btn-sm btn-primary" onClick={() => onChange([...skills, makeBlankSkill()])}>
-          <Plus size={13} /> Add Skill
-        </button>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          {copiedSkill && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={handlePasteSkill}
+              title={`Paste copied skill "${copiedSkill.name}"`}
+            >
+              <ClipboardPaste size={13} /> Paste "{copiedSkill.name}"
+            </button>
+          )}
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => onChange([...skills, makeBlankSkill()])}>
+            <Plus size={13} /> Add Skill
+          </button>
+        </div>
       </div>
 
       {skills.map((skill, idx) => (
@@ -764,13 +852,25 @@ const SkillListEditor: React.FC<{
                 placeholder="Skill description..."
               />
             </div>
-            <button
-              type="button"
-              className="btn btn-sm btn-danger"
-              onClick={() => onChange(skills.filter((_, i) => i !== idx))}
-            >
-              <Trash2 size={13} />
-            </button>
+            <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => handleCopySkill(skill)}
+                title="Copy skill (can be pasted onto any Hero or Enemy)"
+              >
+                <Copy size={13} />
+                {justCopiedId === skill.id ? ' Copied!' : ''}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-danger"
+                onClick={() => onChange(skills.filter((_, i) => i !== idx))}
+                title="Delete skill"
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
           </div>
 
           <EffectBuilder

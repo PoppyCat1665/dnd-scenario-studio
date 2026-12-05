@@ -35,12 +35,12 @@ export const VariablesEditor: React.FC<VariablesEditorProps> = ({
   const addVar = () => {
     const next: VariableDef = {
       id: `var_${Date.now().toString(36)}`,
-      name: 'Bleed',
+      name: '',
       scope: 'local',
       mode: 'dict',
       initialValue: 0,
-      initialDict: { dmg: 3, turns: 2 },
-      description: 'Custom Python-style dictionary variable.',
+      initialDict: {},
+      description: '',
     };
     onChangeVariables([...variables, next]);
   };

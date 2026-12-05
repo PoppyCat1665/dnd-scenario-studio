@@ -591,7 +591,23 @@ export const MapEditor: React.FC<MapEditorProps> = ({
               return (
                 <div
                   key={`${x}_${y}`}
-                  onMouseDown={() => {
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    if (!token) return;
+                    updateCurrentMap({
+                      ...map,
+                      placements: map.placements.filter((p) => !(p.x === x && p.y === y)),
+                    });
+                    if (selectedEventId === token.id) setSelectedEventId(null);
+                    if (selectedPortalId === token.id) setSelectedPortalId(null);
+                    if (selectedEnemyId === token.id) setSelectedEnemyId(null);
+                    if (selectedDoorId === token.id) setSelectedDoorId(null);
+                    if (selectedShopId === token.id) setSelectedShopId(null);
+                    if (selectedSpawnId === token.id) setSelectedSpawnId(null);
+                    if (selectedSavepointId === token.id) setSelectedSavepointId(null);
+                  }}
+                  onMouseDown={(e) => {
+                    if (e.button !== 0) return;
                     if (token && token.kind === 'event' && brush.kind !== 'erase_token') {
                       setSelectedEventId(token.id);
                       setSelectedPortalId(null);

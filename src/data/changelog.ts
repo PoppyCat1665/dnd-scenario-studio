@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.9.0-dev2';
+export const APP_VERSION = 'v2.9.0-dev3';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.9.0-dev3',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'Copy/Paste Skills, Blank New Variables & Right-Click Node Delete',
+    highlights: [
+      'Added **Copy & Paste Skill** buttons in `EntityCreator` so you can copy any Hero or Enemy ability (including all nested effect blocks) and paste it onto any other Hero or Enemy with fresh IDs.',
+      'New variables created via **+ Add Variable** in `VariablesEditor` now start completely blank (`name`, `initialDict`, and `description`).',
+      'Added **Right-Click to Delete Node** on the `MapEditor` grid (suppressing the browser context menu and removing any placed node at the clicked tile).',
+    ],
+  },
   {
     version: 'v2.9.0-dev2',
     date: '2026-12-05',

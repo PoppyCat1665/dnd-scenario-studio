@@ -45,6 +45,11 @@ npm test         # Run Vitest suite
 
 ## Changelog
 
+### v2.9.0-dev3 (2026-12-05)
+- Added **Copy & Paste Skill** in `EntityCreator` to duplicate abilities across Heroes and Enemies with fresh block IDs.
+- New variables in `VariablesEditor` now start blank (`name`, `initialDict`, `description`).
+- Added **Right-Click to Delete Node** in `MapEditor`.
+
 ### v2.9.0-dev2 (2026-12-05)
 - Added **Coin Flip & Dice Roll animations** above the bottom battle action bar whenever a Hero or Enemy skill executes `coin_flip`, `coin_toss`, or `dice_gte`.
 - Added **6-dot drag handles (`GripVertical`)** for dragging and reordering blocks in `EffectBuilder`, skills in `EntityCreator`, and enemy skill sequence steps in `MapEditor`.
