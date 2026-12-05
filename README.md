@@ -45,6 +45,11 @@ npm test         # Run Vitest suite
 
 ## Changelog
 
+### v2.9.0-dev7 (2026-12-05)
+- Added a **3-tab Map Editor palette** (`Terrain`, `Tokens`, `Deco (50)`) with a searchable, categorized grid of **50 built-in decorations** (Torches, Trees, Fountains, Sewage Covers, Altars, Barrels, etc.).
+- Decorations support per-node **Passable**, **Blocks Enemy Sight**, and **Interactable (`[E]`)** with Narrative, Choices, On-Interact Scripts, and glow effects in Play Mode.
+- Added **After Resolving: Disappear / Stay on Map** (`persistAfterResolve`) to both Event Triggers and Interactable Decorations.
+
 ### v2.9.0-dev6 (2026-12-05)
 - Replaced `var_mod` and `var_damage` in `EffectBuilder` with **`var_apply`** (applies variables declared in Variables & Rules, editing all dict keys in one block) and **`var`** (unit-exclusive local counters/tags like `Charge` or `Marked`).
 

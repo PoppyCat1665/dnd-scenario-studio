@@ -21,6 +21,12 @@ import type {
 import { EffectBuilder } from './EffectBuilder';
 import { WorldPortalGraphModal } from './WorldPortalGraphModal';
 import { STARTER_SOUNDS } from '../engine/audioEngine';
+import {
+  DECORATIONS,
+  DECORATION_BY_ID,
+  DECORATION_CATEGORIES,
+  type DecorationCategory,
+} from '../data/decorations';
 
 interface MapEditorProps {
   maps: ScenarioMap[];
@@ -51,11 +57,14 @@ type BrushMode =
   | { kind: 'terrain'; terrain: TerrainType }
   | {
       kind: 'place';
-      placementKind: 'hero' | 'enemy' | 'chest' | 'portal' | 'event' | 'door' | 'shop' | 'spawn_zone' | 'savepoint';
+      placementKind: 'hero' | 'enemy' | 'chest' | 'portal' | 'event' | 'door' | 'shop' | 'spawn_zone' | 'savepoint' | 'decoration';
       refId: string;
       label: string;
       targetX?: number;
       targetY?: number;
+      decorationId?: string;
+      passable?: boolean;
+      blocksSight?: boolean;
     }
   | { kind: 'erase_token' };
 
@@ -70,6 +79,9 @@ export const MapEditor: React.FC<MapEditorProps> = ({
   onChangeCustomTerrains,
 }) => {
   const [selectedMapId, setSelectedMapId] = useState<string>(maps[0]?.id ?? '');
+  const [paletteTab, setPaletteTab] = useState<'terrain' | 'tokens' | 'decorations'>('terrain');
+  const [decoSearch, setDecoSearch] = useState('');
+  const [decoCategory, setDecoCategory] = useState<'All' | DecorationCategory>('All');
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [selectedPortalId, setSelectedPortalId] = useState<string | null>(null);
   const [selectedEnemyId, setSelectedEnemyId] = useState<string | null>(null);
@@ -78,6 +90,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
   const [selectedShopId, setSelectedShopId] = useState<string | null>(null);
   const [selectedSpawnId, setSelectedSpawnId] = useState<string | null>(null);
   const [selectedSavepointId, setSelectedSavepointId] = useState<string | null>(null);
+  const [selectedDecorationId, setSelectedDecorationId] = useState<string | null>(null);
   const [dragArmedSeq, setDragArmedSeq] = useState<{ slotIdx: number; stepIdx: number } | null>(null);
   const [dragSeqStep, setDragSeqStep] = useState<{ slotIdx: number; stepIdx: number } | null>(null);
   const [dragOverSeqStep, setDragOverSeqStep] = useState<{ slotIdx: number; stepIdx: number } | null>(null);
@@ -208,6 +221,15 @@ export const MapEditor: React.FC<MapEditorProps> = ({
             minPlayerDist: 5,
           }
         : {}),
+      ...(brush.placementKind === 'decoration'
+        ? {
+            decorationId: brush.decorationId ?? brush.refId,
+            passable: brush.passable ?? true,
+            blocksSight: brush.blocksSight ?? false,
+            interactable: false,
+            persistAfterResolve: true,
+          }
+        : {}),
     };
     updateCurrentMap({ ...map, placements: [...withoutCell, nextPlacement] });
     setSelectedEventId(nextPlacement.kind === 'event' ? nextPlacement.id : null);
@@ -217,6 +239,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
     setSelectedShopId(nextPlacement.kind === 'shop' ? nextPlacement.id : null);
     setSelectedSpawnId(nextPlacement.kind === 'spawn_zone' ? nextPlacement.id : null);
     setSelectedSavepointId(nextPlacement.kind === 'savepoint' ? nextPlacement.id : null);
+    setSelectedDecorationId(nextPlacement.kind === 'decoration' ? nextPlacement.id : null);
   };
 
   const resizeMap = (newW: number, newH: number) => {
@@ -333,9 +356,144 @@ export const MapEditor: React.FC<MapEditorProps> = ({
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '250px 1fr', gap: 14 }}>
-        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <strong style={{ fontSize: '0.85rem' }}>Terrain Brushes</strong>
+      <div style={{ display: 'grid', gridTemplateColumns: '275px 1fr', gap: 14 }}>
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: '68vh', overflowY: 'auto' }}>
+          {/* Palette Tabs: Terrain | Tokens | Decorations */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
+            <button
+              type="button"
+              className={`btn btn-sm ${paletteTab === 'terrain' ? 'btn-primary' : ''}`}
+              onClick={() => setPaletteTab('terrain')}
+              style={{ justifyContent: 'center', fontSize: '0.76rem', padding: '5px 4px' }}
+            >
+              Terrain
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${paletteTab === 'tokens' ? 'btn-primary' : ''}`}
+              onClick={() => setPaletteTab('tokens')}
+              style={{ justifyContent: 'center', fontSize: '0.76rem', padding: '5px 4px' }}
+            >
+              Tokens
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${paletteTab === 'decorations' ? 'btn-primary' : ''}`}
+              onClick={() => setPaletteTab('decorations')}
+              style={{ justifyContent: 'center', fontSize: '0.76rem', padding: '5px 4px' }}
+            >
+              Deco ({DECORATIONS.length})
+            </button>
+          </div>
+
+          {paletteTab === 'decorations' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <input
+                type="text"
+                value={decoSearch}
+                onChange={(e) => setDecoSearch(e.target.value)}
+                placeholder="Search 50 decorations..."
+                style={{ width: '100%', fontSize: '0.8rem' }}
+              />
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                {(['All', ...DECORATION_CATEGORIES] as const).map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    className={`btn btn-sm ${decoCategory === cat ? 'btn-primary' : ''}`}
+                    onClick={() => setDecoCategory(cat)}
+                    style={{ fontSize: '0.7rem', padding: '2px 7px' }}
+                  >
+                    {cat === 'Dungeon & Ruins'
+                      ? 'Dungeon'
+                      : cat === 'Town & Interior'
+                      ? 'Town'
+                      : cat === 'Magic & Shrines'
+                      ? 'Magic'
+                      : cat === 'Lighting & Utility'
+                      ? 'Lighting'
+                      : cat}
+                  </button>
+                ))}
+              </div>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(4, 1fr)',
+                  gap: 6,
+                }}
+              >
+                {DECORATIONS.filter((d) => {
+                  if (decoCategory !== 'All' && d.category !== decoCategory) return false;
+                  if (decoSearch.trim() && !d.name.toLowerCase().includes(decoSearch.trim().toLowerCase())) {
+                    return false;
+                  }
+                  return true;
+                }).map((d) => {
+                  const active =
+                    brush.kind === 'place' &&
+                    brush.placementKind === 'decoration' &&
+                    brush.decorationId === d.id;
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      title={`${d.name} (${d.defaultPassable ? 'Passable' : 'Solid'}${d.defaultBlocksSight ? ', Blocks Sight' : ''})`}
+                      onClick={() =>
+                        setBrush({
+                          kind: 'place',
+                          placementKind: 'decoration',
+                          refId: d.id,
+                          decorationId: d.id,
+                          label: d.name,
+                          passable: d.defaultPassable,
+                          blocksSight: d.defaultBlocksSight,
+                        })
+                      }
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 2,
+                        padding: '6px 2px',
+                        borderRadius: 6,
+                        cursor: 'pointer',
+                        border: active ? '2px solid var(--gold)' : '1px solid var(--border)',
+                        background: active ? 'rgba(250, 204, 21, 0.16)' : 'var(--surface-2)',
+                        color: 'var(--text)',
+                      }}
+                    >
+                      <span style={{ fontSize: '1.25rem', lineHeight: 1 }}>{d.icon}</span>
+                      <span
+                        style={{
+                          fontSize: '0.6rem',
+                          color: 'var(--muted)',
+                          maxWidth: '100%',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {d.name.split(' ')[0]}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                className={`btn btn-sm ${brush.kind === 'erase_token' ? 'btn-danger' : ''}`}
+                onClick={() => setBrush({ kind: 'erase_token' })}
+              >
+                <Eraser size={12} /> Erase Node (or Right-Click)
+              </button>
+            </div>
+          )}
+
+          {paletteTab === 'terrain' && (
+            <>
+              <strong style={{ fontSize: '0.85rem' }}>Terrain Brushes</strong>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {TERRAIN_META.map((t) => {
               const active = brush.kind === 'terrain' && brush.terrain === t.type;
@@ -423,7 +581,19 @@ export const MapEditor: React.FC<MapEditorProps> = ({
             )}
           </div>
 
-          <strong style={{ fontSize: '0.85rem', marginTop: 4 }}>Place Tokens</strong>
+              <button
+                type="button"
+                className={`btn btn-sm ${brush.kind === 'erase_token' ? 'btn-danger' : ''}`}
+                onClick={() => setBrush({ kind: 'erase_token' })}
+              >
+                <Eraser size={12} /> Erase Node (or Right-Click)
+              </button>
+            </>
+          )}
+
+          {paletteTab === 'tokens' && (
+            <>
+              <strong style={{ fontSize: '0.85rem', marginTop: 4 }}>Place Tokens</strong>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             {characters.map((ch) => {
               const active = brush.kind === 'place' && brush.refId === ch.id;
@@ -569,6 +739,8 @@ export const MapEditor: React.FC<MapEditorProps> = ({
               <Eraser size={12} /> Erase Token
             </button>
           </div>
+          </>
+          )}
         </div>
 
         <div className="card" style={{ overflow: 'auto', maxHeight: '68vh' }}>
@@ -606,9 +778,20 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                     if (selectedShopId === token.id) setSelectedShopId(null);
                     if (selectedSpawnId === token.id) setSelectedSpawnId(null);
                     if (selectedSavepointId === token.id) setSelectedSavepointId(null);
+                    if (selectedDecorationId === token.id) setSelectedDecorationId(null);
                   }}
                   onMouseDown={(e) => {
                     if (e.button !== 0) return;
+                    if (token && token.kind === 'decoration' && brush.kind !== 'erase_token') {
+                      setSelectedDecorationId(token.id);
+                      setSelectedEventId(null);
+                      setSelectedPortalId(null);
+                      setSelectedEnemyId(null);
+                      setSelectedDoorId(null);
+                      setSelectedShopId(null);
+                      setSelectedSpawnId(null);
+                      return;
+                    }
                     if (token && token.kind === 'event' && brush.kind !== 'erase_token') {
                       setSelectedEventId(token.id);
                       setSelectedPortalId(null);
@@ -685,7 +868,20 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                 >
                   {tile === 'trap' && !token && <span style={{ color: '#e9d5ff' }}>⚠</span>}
                   {tile === 'door' && !token && <span style={{ color: '#fef08a' }}>🚪</span>}
-                  {token && (
+                  {token && token.kind === 'decoration' && (
+                    <span
+                      style={{
+                        fontSize: tilePx >= 28 ? '1.15rem' : '0.85rem',
+                        lineHeight: 1,
+                        filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.85))',
+                        outline: selectedDecorationId === token.id ? '2px solid var(--gold)' : undefined,
+                        borderRadius: 4,
+                      }}
+                    >
+                      {DECORATION_BY_ID[token.decorationId ?? token.refId]?.icon ?? '🪴'}
+                    </span>
+                  )}
+                  {token && token.kind !== 'decoration' && (
                     <span
                       style={{
                         padding: tilePx >= 26 ? '2px 4px' : '1px 2px',
@@ -1340,7 +1536,7 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                 Close
               </button>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginBottom: 8 }}>
               <input
                 value={evt.eventTitle ?? ''}
                 onChange={(e) => updateEvt({ eventTitle: e.target.value })}
@@ -1351,6 +1547,14 @@ export const MapEditor: React.FC<MapEditorProps> = ({
                 onChange={(e) => updateEvt({ label: e.target.value })}
                 placeholder="Map Label"
               />
+              <select
+                value={evt.persistAfterResolve ? 'stay' : 'disappear'}
+                onChange={(e) => updateEvt({ persistAfterResolve: e.target.value === 'stay' })}
+                title="Whether this event stays on the map or disappears after resolving"
+              >
+                <option value="disappear">After Resolving: Disappear</option>
+                <option value="stay">After Resolving: Stay on Map</option>
+              </select>
             </div>
             <textarea
               rows={2}
@@ -1592,6 +1796,200 @@ export const MapEditor: React.FC<MapEditorProps> = ({
           </div>
         );
       })()}
+      {/* Selected Decoration Node Editor */}
+      {(() => {
+        const deco = map.placements.find((p) => p.id === selectedDecorationId && p.kind === 'decoration');
+        if (!deco) return null;
+        const def = DECORATION_BY_ID[deco.decorationId ?? deco.refId];
+        const updateDeco = (patch: Partial<MapPlacement>) => {
+          updateCurrentMap({
+            ...map,
+            placements: map.placements.map((p) => (p.id === deco.id ? { ...p, ...patch } : p)),
+          });
+        };
+        const decoChoices = deco.eventChoices ?? [];
+        const addDecoAction = (preset: 'direct' | 'd20' | 'coin') => {
+          const id = `dc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+          const newChoice: SceneChoice =
+            preset === 'd20'
+              ? {
+                  id,
+                  label: 'Inspect / Roll d20',
+                  checkType: 'dice_d20',
+                  dc: 12,
+                  successText: 'Success!',
+                  failText: 'Failed!',
+                  nextSceneId: '',
+                }
+              : preset === 'coin'
+              ? {
+                  id,
+                  label: 'Flip fate coin',
+                  checkType: 'coin_toss',
+                  expectedCoin: 'Heads',
+                  successText: 'Fortune favors you!',
+                  failText: 'Bad omen!',
+                  nextSceneId: '',
+                }
+              : {
+                  id,
+                  label: 'Interact',
+                  checkType: 'none',
+                  successText: 'Done.',
+                  nextSceneId: '',
+                };
+          updateDeco({ eventChoices: [...decoChoices, newChoice] });
+        };
+
+        return (
+          <div className="card" style={{ borderColor: 'var(--gold)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <h4 style={{ margin: 0, color: 'var(--gold)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span>{def?.icon ?? '🪴'}</span>
+                <span>Edit Decoration: {def?.name ?? deco.label ?? 'Prop'} at ({deco.x}, {deco.y})</span>
+              </h4>
+              <button type="button" className="btn btn-sm" onClick={() => setSelectedDecorationId(null)}>
+                Close
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginBottom: 10 }}>
+              <input
+                value={deco.label ?? ''}
+                onChange={(e) => updateDeco({ label: e.target.value })}
+                placeholder="Label (optional)"
+                style={{ minWidth: 160 }}
+              />
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.84rem', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={deco.passable ?? true}
+                  onChange={(e) => updateDeco({ passable: e.target.checked })}
+                />
+                <span>Passable (Walk Through)</span>
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.84rem', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={deco.blocksSight ?? false}
+                  onChange={(e) => updateDeco({ blocksSight: e.target.checked })}
+                />
+                <span>Blocks Enemy Sight</span>
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.84rem', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={deco.interactable ?? false}
+                  onChange={(e) => updateDeco({ interactable: e.target.checked })}
+                />
+                <span>Interactable ([E])</span>
+              </label>
+            </div>
+
+            {deco.interactable && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 8, borderTop: '1px solid var(--border)' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <input
+                    value={deco.eventTitle ?? ''}
+                    onChange={(e) => updateDeco({ eventTitle: e.target.value })}
+                    placeholder={def?.name ?? 'Interaction Title'}
+                  />
+                  <select
+                    value={deco.persistAfterResolve !== false ? 'stay' : 'disappear'}
+                    onChange={(e) => updateDeco({ persistAfterResolve: e.target.value === 'stay' })}
+                  >
+                    <option value="stay">After Resolving: Stay on Map</option>
+                    <option value="disappear">After Resolving: Disappear</option>
+                  </select>
+                </div>
+                <textarea
+                  rows={2}
+                  style={{ width: '100%' }}
+                  value={deco.eventNarrative ?? ''}
+                  onChange={(e) => updateDeco({ eventNarrative: e.target.value })}
+                  placeholder="Describe what happens when the party interacts with this prop..."
+                />
+                <EffectBuilder
+                  blocks={deco.onInteractBlocks ?? []}
+                  onChange={(onInteractBlocks) => updateDeco({ onInteractBlocks })}
+                  title="On-Interact Script (Optional — runs on [E] / Continue)"
+                />
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                  <span style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>
+                    Optional Choices ({decoChoices.length}):
+                  </span>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button type="button" className="btn btn-sm" onClick={() => addDecoAction('direct')}>+ Direct</button>
+                    <button type="button" className="btn btn-sm" onClick={() => addDecoAction('d20')}>+ d20 Check</button>
+                    <button type="button" className="btn btn-sm" onClick={() => addDecoAction('coin')}>+ Coin Toss</button>
+                  </div>
+                </div>
+                {decoChoices.map((ch, idx) => (
+                  <div key={ch.id} className="card" style={{ background: 'var(--surface-2)', padding: 8, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                    <input
+                      value={ch.label}
+                      onChange={(e) =>
+                        updateDeco({
+                          eventChoices: decoChoices.map((c, i) => (i === idx ? { ...c, label: e.target.value } : c)),
+                        })
+                      }
+                      placeholder="Choice label"
+                      style={{ flex: 1, minWidth: 140 }}
+                    />
+                    <select
+                      value={ch.checkType}
+                      onChange={(e) =>
+                        updateDeco({
+                          eventChoices: decoChoices.map((c, i) =>
+                            i === idx ? { ...c, checkType: e.target.value as SceneChoice['checkType'] } : c
+                          ),
+                        })
+                      }
+                    >
+                      <option value="none">Direct</option>
+                      <option value="dice_d20">d20 Check</option>
+                      <option value="coin_toss">Coin Toss</option>
+                    </select>
+                    {ch.checkType === 'dice_d20' && (
+                      <input
+                        type="number"
+                        style={{ width: 58 }}
+                        value={ch.dc ?? 12}
+                        onChange={(e) =>
+                          updateDeco({
+                            eventChoices: decoChoices.map((c, i) =>
+                              i === idx ? { ...c, dc: Number(e.target.value) } : c
+                            ),
+                          })
+                        }
+                      />
+                    )}
+                    <input
+                      value={ch.successText}
+                      onChange={(e) =>
+                        updateDeco({
+                          eventChoices: decoChoices.map((c, i) =>
+                            i === idx ? { ...c, successText: e.target.value } : c
+                          ),
+                        })
+                      }
+                      placeholder="Result text..."
+                      style={{ flex: 1, minWidth: 140 }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger"
+                      onClick={() => updateDeco({ eventChoices: decoChoices.filter((_, i) => i !== idx) })}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {/* Selected Locked Door Editor */}
       {(() => {
         const door = map.placements.find((p) => p.id === selectedDoorId && p.kind === 'door');

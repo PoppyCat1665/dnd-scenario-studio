@@ -64,8 +64,14 @@ export interface EnemySkillStep {
 
 export interface MapPlacement {
   id: string;
-  kind: 'hero' | 'enemy' | 'chest' | 'portal' | 'event' | 'door' | 'shop' | 'spawn_zone' | 'savepoint';
+  kind: 'hero' | 'enemy' | 'chest' | 'portal' | 'event' | 'door' | 'shop' | 'spawn_zone' | 'savepoint' | 'decoration';
   refId: string;
+  decorationId?: string;
+  passable?: boolean;
+  blocksSight?: boolean;
+  interactable?: boolean;
+  persistAfterResolve?: boolean;
+  onInteractBlocks?: EffectBlock[];
   enemyIds?: string[];
   enemySkillSequences?: EnemySkillStep[][];
   ambushable?: boolean;

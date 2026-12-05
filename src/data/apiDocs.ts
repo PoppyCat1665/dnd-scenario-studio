@@ -413,4 +413,16 @@ export const API_DOCS: ApiEntry[] = [
       'Empty sequence -> Smart AI (heals < 60% HP allies, ~30% buff/shield, else tactical attack)',
     ],
   },
+  {
+    id: 'decorations_api',
+    name: 'Map Decorations (50 Props) & Persistent Events',
+    category: 'Map & Grid',
+    signature: 'kind: "decoration" (passable, blocksSight, interactable, persistAfterResolve, onInteractBlocks)',
+    summary:
+      'Place 50 categorized decorations (Nature, Dungeon & Ruins, Town & Interior, Magic & Shrines, Lighting & Utility) on any terrain tile. Configure per-prop Passable, Blocks Enemy Sight, Interactable ([E]) with Narrative/Choices/Script, and Stay on Map vs Disappear (also available on Event Triggers).',
+    examples: [
+      'Wall Torch / Sewage Cover: passable = true, blocksSight = false',
+      'Stone Fountain: passable = false, interactable = true, persistAfterResolve = true, onInteractBlocks = [heal(10, all_ally)]',
+    ],
+  },
 ];

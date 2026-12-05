@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.9.0-dev6';
+export const APP_VERSION = 'v2.9.0-dev7';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.9.0-dev7',
+    date: '2026-12-05',
+    type: 'mini',
+    title: '50-Prop Map Decorations Tab & Persistent Event Triggers',
+    highlights: [
+      'Reorganized the `MapEditor` left palette into **Terrain**, **Tokens**, and **Deco (50)** tabs, featuring a searchable, categorized 4-column icon grid of **50 built-in decorations** (Nature, Dungeon & Ruins, Town & Interior, Magic & Shrines, Lighting & Utility).',
+      'Each placed decoration supports **Passable (Walk Through)**, **Blocks Enemy Sight**, and **Interactable (`[E]`)** with optional Narrative, Choices, On-Interact `EffectBuilder` scripts, and glowing lighting effects in Play Mode.',
+      'Added **After Resolving: Disappear / Stay on Map** (`persistAfterResolve`) to both **Event Triggers** and **Interactable Decorations**.',
+    ],
+  },
   {
     version: 'v2.9.0-dev6',
     date: '2026-12-05',

@@ -43,6 +43,7 @@ import { evaluateFormula } from '../engine/formula';
 import { openChest } from '../engine/loot';
 import { audioEngine } from '../engine/audioEngine';
 import { exportSaveVsp, importSaveVsp } from '../engine/scenarioIO';
+import { DECORATION_BY_ID } from '../data/decorations';
 
 interface PlayAdventureProps {
   scenario: Scenario;
@@ -1523,6 +1524,13 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     return evaluateCondition(ct.passableCondition, dummyActor, undefined, globalVars, inventory, dummyLogs, Math.random);
   };
 
+  const isEventOrDecoGone = (p: MapPlacement): boolean => {
+    if (!resolvedEventIds.includes(p.id)) return false;
+    if (p.kind === 'event') return !p.persistAfterResolve;
+    if (p.kind === 'decoration' && p.interactable) return p.persistAfterResolve === false;
+    return false;
+  };
+
   const canStandAt = (px: number, py: number, map: NonNullable<typeof activeMap>, radius = 0.33): boolean => {
     const cx = px + 0.5;
     const cy = py + 0.5;
@@ -1539,6 +1547,15 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         if (ct && !isCustomTerrainPassable(ct)) return false;
         const door = map.placements.find((p) => p.x === tx && p.y === ty && p.kind === 'door');
         if (door && !isDoorOpen(door)) return false;
+        const solidDeco = map.placements.find(
+          (p) =>
+            p.x === tx &&
+            p.y === ty &&
+            p.kind === 'decoration' &&
+            !isEventOrDecoGone(p) &&
+            p.passable === false
+        );
+        if (solidDeco) return false;
       }
     }
     return true;
@@ -1634,9 +1651,15 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       } else if (p.kind === 'savepoint') {
         const d = Math.hypot(p.x - px, p.y - py);
         if (d <= 1.25 && (!best || d < best.dist)) best = { placement: p, actionLabel: p.label || 'Save (.vsp)', dist: d };
-      } else if (p.kind === 'event' && !resolvedEventIds.includes(p.id)) {
+      } else if (p.kind === 'event' && !isEventOrDecoGone(p)) {
         const d = Math.hypot(p.x - px, p.y - py);
         if (d <= 1.25 && (!best || d < best.dist)) best = { placement: p, actionLabel: p.label || 'Inspect', dist: d };
+      } else if (p.kind === 'decoration' && p.interactable && !isEventOrDecoGone(p)) {
+        const d = Math.hypot(p.x - px, p.y - py);
+        const defName = DECORATION_BY_ID[p.decorationId ?? p.refId]?.name;
+        if (d <= 1.25 && (!best || d < best.dist)) {
+          best = { placement: p, actionLabel: p.label || defName || 'Inspect', dist: d };
+        }
       } else if (p.kind === 'portal') {
         const d = Math.hypot(p.x - px, p.y - py);
         if (d <= 1.15 && (!best || d < best.dist)) best = { placement: p, actionLabel: p.label || 'Enter Portal', dist: d };
@@ -1650,6 +1673,33 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
 
   const nearbyInteractable = getNearbyInteractable(partyPos.x, partyPos.y, activeMap);
 
+  const runPlacementInteractBlocks = (p: MapPlacement) => {
+    if (!p.onInteractBlocks || p.onInteractBlocks.length === 0) return;
+    const actor = livingHeroes[0] ?? heroes[0];
+    if (!actor) return;
+    const res = executeEffectBlocks(
+      p.onInteractBlocks,
+      actor.instanceId,
+      actor.instanceId,
+      heroes,
+      Math.random,
+      globalVars,
+      inventory
+    );
+    playScriptSounds(res.soundTriggers);
+    setHeroes(res.updatedCombatants.filter((c) => c.kind === 'character'));
+    setGlobalVars(res.updatedGlobalVars);
+    if (res.goldDelta !== 0) onAwardLoot(res.goldDelta, []);
+    if (res.logs.length > 0) {
+      setBanner(res.logs[0]);
+      onLog({
+        category: 'auto_skill',
+        title: `${p.eventTitle ?? p.label ?? DECORATION_BY_ID[p.decorationId ?? p.refId]?.name ?? 'Interact'}`,
+        details: res.logs,
+      });
+    }
+  };
+
   const interactWith = (p: MapPlacement) => {
     if (p.kind === 'chest' && !openedChestIds.includes(p.refId)) {
       openSpecificChest(p.refId, false);
@@ -1657,8 +1707,17 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       setActiveShop(p);
     } else if (p.kind === 'savepoint') {
       setActiveSavepoint(p);
-    } else if (p.kind === 'event' && !resolvedEventIds.includes(p.id)) {
+    } else if (p.kind === 'event' && !isEventOrDecoGone(p)) {
       setActiveEvent(p);
+    } else if (p.kind === 'decoration' && p.interactable && !isEventOrDecoGone(p)) {
+      const hasModalContent =
+        Boolean(p.eventNarrative?.trim()) || (p.eventChoices && p.eventChoices.length > 0);
+      if (hasModalContent) {
+        setActiveEvent(p);
+      } else {
+        runPlacementInteractBlocks(p);
+        setResolvedEventIds((prev) => (prev.includes(p.id) ? prev : [...prev, p.id]));
+      }
     } else if (p.kind === 'portal') {
       switchMapArea(p.refId, p.targetX, p.targetY);
     } else if (p.kind === 'door' && !isDoorOpen(p)) {
@@ -1692,7 +1751,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     }
   };
 
-  // Line-of-Sight raycast blocked by walls, water, and closed doors
+  // Line-of-Sight raycast blocked by walls, water, closed doors, and sight-blocking decorations
   const hasLineOfSight = (x0: number, y0: number, x1: number, y1: number): boolean => {
     const map = activeMap;
     if (!map) return false;
@@ -1713,6 +1772,15 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         if (ct?.blocksSight) return false;
         const door = map.placements.find((p) => p.x === cx && p.y === cy && p.kind === 'door');
         if (door && !isDoorOpen(door)) return false;
+        const sightDeco = map.placements.find(
+          (p) =>
+            p.x === cx &&
+            p.y === cy &&
+            p.kind === 'decoration' &&
+            !isEventOrDecoGone(p) &&
+            p.blocksSight === true
+        );
+        if (sightDeco) return false;
       }
       const e2 = 2 * err;
       if (e2 > -dy) {
@@ -2061,7 +2129,12 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   const handleEventChoice = (choice: SceneChoice) => {
     const evt = activeEvent;
     setActiveEvent(null);
-    if (evt) setResolvedEventIds((prev) => [...prev, evt.id]);
+    if (evt) {
+      setResolvedEventIds((prev) => (prev.includes(evt.id) ? prev : [...prev, evt.id]));
+      if (evt.onInteractBlocks && evt.onInteractBlocks.length > 0) {
+        runPlacementInteractBlocks(evt);
+      }
+    }
 
     const applyOutcome = (succeeded: boolean) => {
       if (succeeded) {
@@ -2303,13 +2376,46 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
               });
             })}
 
-            {/* Map Entities (Chests, Portals, Events, Doors, Shops) */}
+            {/* Map Entities (Decorations, Chests, Portals, Events, Doors, Shops) */}
             {activeMap.placements
               .filter((p) => p.kind !== 'hero' && p.kind !== 'enemy' && p.kind !== 'spawn_zone')
               .map((p) => {
                 const chestOpened = p.kind === 'chest' && openedChestIds.includes(p.refId);
-                const evtDone = p.kind === 'event' && resolvedEventIds.includes(p.id);
+                const evtDone = isEventOrDecoGone(p);
                 if (chestOpened || evtDone) return null;
+
+                if (p.kind === 'decoration') {
+                  const def = DECORATION_BY_ID[p.decorationId ?? p.refId];
+                  return (
+                    <div
+                      key={p.id}
+                      onClick={() => handleMapTileClick(p.x, p.y)}
+                      title={p.label || def?.name || 'Decoration'}
+                      style={{
+                        position: 'absolute',
+                        left: p.x * TILE_PX + 2,
+                        top: p.y * TILE_PX + 2,
+                        width: TILE_PX - 4,
+                        height: TILE_PX - 4,
+                        borderRadius: '50%',
+                        background: def?.glowColor
+                          ? `radial-gradient(circle, ${def.glowColor} 0%, transparent 72%)`
+                          : 'transparent',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: `${Math.max(16, Math.round(TILE_PX * 0.62))}px`,
+                        lineHeight: 1,
+                        filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.75))',
+                        cursor: p.interactable ? 'pointer' : 'default',
+                        zIndex: p.passable === false ? 3 : 2,
+                      }}
+                    >
+                      {def?.icon ?? '🪴'}
+                    </div>
+                  );
+                }
+
                 const doorOpen = p.kind === 'door' && isDoorOpen(p);
 
                 return (
@@ -4344,7 +4450,10 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
                   onClick={() => {
                     const evt = activeEvent;
                     setActiveEvent(null);
-                    setResolvedEventIds((prev) => [...prev, evt.id]);
+                    setResolvedEventIds((prev) => (prev.includes(evt.id) ? prev : [...prev, evt.id]));
+                    if (evt.onInteractBlocks && evt.onInteractBlocks.length > 0) {
+                      runPlacementInteractBlocks(evt);
+                    }
                     if (evt.enemyIds && evt.enemyIds.length > 0) {
                       startCombatWithEnemyIds(evt.enemyIds, evt.eventTitle ?? evt.label ?? 'Ambush');
                     }
