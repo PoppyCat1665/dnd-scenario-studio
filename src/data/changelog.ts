@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.8.0-dev13';
+export const APP_VERSION = 'v2.8.0-dev14';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.8.0-dev14',
+    date: '2026-12-05',
+    type: 'fix',
+    title: 'AI GM Door Unlocking Fix',
+    highlights: [
+      'Added the UNLOCK_DOOR AI GM mutation and synced unlockedDoorIds in Play Mode so doors pried open, picked, or broken via AI GM actually open on the map.',
+      'UPDATE_MAP_TILE also automatically unlocks any door placement on a newly cleared tile.',
+    ],
+  },
   {
     version: 'v2.8.0-dev13',
     date: '2026-12-04',

@@ -751,7 +751,47 @@ export function applyAiDmMutations(
         }
 
         targetMap.tiles[ty * targetMap.width + tx] = mut.terrain;
+        if (mut.terrain !== 'wall' && mut.terrain !== 'door') {
+          const doorAtTile = targetMap.placements.find((p) => p.kind === 'door' && p.x === tx && p.y === ty);
+          if (doorAtTile && !next.unlockedDoorIds.includes(doorAtTile.id)) {
+            next.unlockedDoorIds.push(doorAtTile.id);
+            logs.push(`Unlocked door "${doorAtTile.label ?? doorAtTile.id}"`);
+          }
+        }
         logs.push(`Tile (${tx}, ${ty}) on "${targetMap.name}" -> ${mut.terrain}`);
+        break;
+      }
+
+      case 'UNLOCK_DOOR': {
+        const targetMap = next.liveMaps.find((m) => m.id === (mut.mapId || next.currentMapId)) ?? next.liveMaps[0];
+        if (!targetMap) break;
+        const doors = targetMap.placements.filter((p) => p.kind === 'door');
+        let door =
+          (mut.placementId ? doors.find((d) => d.id === mut.placementId) : undefined) ??
+          (typeof mut.x === 'number' && typeof mut.y === 'number'
+            ? doors.find((d) => d.x === Math.round(mut.x!) && d.y === Math.round(mut.y!))
+            : undefined) ??
+          (mut.doorName
+            ? doors.find((d) => (d.label ?? '').toLowerCase().includes(mut.doorName!.toLowerCase()))
+            : undefined);
+        if (!door) {
+          // Fallback: nearest locked door to the party
+          const locked = doors.filter((d) => !next.unlockedDoorIds.includes(d.id));
+          locked.sort(
+            (a, b) =>
+              Math.hypot(a.x - next.partyPos.x, a.y - next.partyPos.y) -
+              Math.hypot(b.x - next.partyPos.x, b.y - next.partyPos.y)
+          );
+          if (locked[0] && Math.hypot(locked[0].x - next.partyPos.x, locked[0].y - next.partyPos.y) <= 4) {
+            door = locked[0];
+          }
+        }
+        if (door) {
+          if (!next.unlockedDoorIds.includes(door.id)) {
+            next.unlockedDoorIds.push(door.id);
+          }
+          logs.push(`Unlocked door "${door.label ?? door.id}"`);
+        }
         break;
       }
 
@@ -1355,6 +1395,7 @@ CRITICAL RULES:
    - ADD_STATUS: { "type": "ADD_STATUS", "targetKind": "hero"|"enemy", "targetName": string, "statusName": string, "stacks": number, "turns": number, "acDelta": number, "atkDelta": number, "skipTurns": number }
    - TRANSFER_ITEM: { "type": "TRANSFER_ITEM", "mode": "drop_to_floor"|"give_to_party"|"take_from_party"|"pickup_floor", "itemName": string, "quantity": number, "x": number, "y": number, "itemDef": { "type": "weapon"|"armor"|"consumable"|"treasure"|"quest", "rarity": "common"|"uncommon"|"rare", "description": string, "atkBonus": number } }
    - UPDATE_MAP_TILE: { "type": "UPDATE_MAP_TILE", "x": number, "y": number, "terrain": "grass"|"stone"|"wall"|"water"|"lava"|"door"|"trap"|string }
+   - UNLOCK_DOOR: { "type": "UNLOCK_DOOR", "placementId": string, "doorName": string, "x": number, "y": number } (ALWAYS emit this whenever a door/gate placement is unlocked, pried open, picked, or broken!)
    - SPAWN_ENTITY: { "type": "SPAWN_ENTITY", "x": number, "y": number, "name": string, "tier": "minion"|"standard"|"elite"|"boss", "level": number, "description": string, "roamMode": "stationary"|"wander_chase", "startCombatImmediately": boolean }
      (NOTE: Engine overrides HP/AC/ATK strictly from \`level\` & \`tier\` via formula.ts so high-level threats stay deadly!)
    - SPAWN_CHEST: { "type": "SPAWN_CHEST", "x": number, "y": number, "name": string, "locked": boolean, "lockDc": number, "level": number }

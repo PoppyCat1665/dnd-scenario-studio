@@ -164,6 +164,14 @@ export type AiDmMutation =
       soundId: string;
       volume?: number;
       asBgm?: boolean;
+    }
+  | {
+      type: 'UNLOCK_DOOR';
+      mapId?: string;
+      placementId?: string;
+      doorName?: string;
+      x?: number;
+      y?: number;
     };
 
 export interface AiDmStep2Response {

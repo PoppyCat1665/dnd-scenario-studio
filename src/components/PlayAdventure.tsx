@@ -2452,6 +2452,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
         setHeroes(latestState.heroes);
         setCombatants(latestState.combatants);
         setGlobalVars(latestState.globalVars);
+        setUnlockedDoorIds(latestState.unlockedDoorIds);
         setEquippedGear(latestState.equippedGear);
         onRestoreState?.(latestState.partyGold, latestState.inventory);
 
