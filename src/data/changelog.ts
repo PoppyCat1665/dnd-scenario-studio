@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.9.0-dev10';
+export const APP_VERSION = 'v2.9.0-dev11';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.9.0-dev11',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'Escape Coin Toss & Combat Polish',
+    highlights: [
+      'Escape Combat now triggers a coin toss based on living ally vs. living enemy percentage and average level gap, complete with the coin flip animation.',
+      'On a failed escape (Tails), all living enemies immediately take 1 bonus turn before control returns to the current hero.',
+      'Fixed an issue where escaping while on the target-selection screen left the skill tab stuck on select-target upon re-entering combat.',
+    ],
+  },
   {
     version: 'v2.9.0-dev10',
     date: '2026-12-05',

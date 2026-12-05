@@ -218,6 +218,10 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     | null
   >(null);
   const [pendingConfirmSkill, setPendingConfirmSkill] = useState<Skill | null>(null);
+  const [escapeBonusQueue, setEscapeBonusQueue] = useState<{
+    enemyIds: string[];
+    returnTurnIndex: number;
+  } | null>(null);
   const [showTouchControls, setShowTouchControls] = useState(() =>
     typeof window !== 'undefined' &&
     (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window)
@@ -458,6 +462,9 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     setTurnIndex(firstAlive >= 0 ? firstAlive : 0);
     setSelectedTargetId(spawnedEnemies[0].instanceId);
     setBattleSubMenu('skills');
+    setPendingTargetAction(null);
+    setPendingConfirmSkill(null);
+    setEscapeBonusQueue(null);
     onLog({
       category: 'system',
       title: `${firstStrike ? 'AMBUSH! First Strike: ' : 'Combat Started: '}${reason}`,
@@ -672,7 +679,10 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isVictory, activeCombatPlacementId]);
 
-  const activeActor = combatants[turnIndex];
+  const bonusEnemyId = escapeBonusQueue?.enemyIds[0];
+  const activeActor = bonusEnemyId
+    ? combatants.find((c) => c.instanceId === bonusEnemyId) ?? combatants[turnIndex]
+    : combatants[turnIndex];
 
   const runLifecycleAndAdvance = (
     endingActor: CombatantState,
@@ -700,6 +710,52 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
       curCombatants = endRes.updatedCombatants;
       curGlobal = endRes.updatedGlobalVars;
       hookLogs.push(...endRes.logs);
+    }
+
+    // If we are in a failed-escape bonus enemy turn queue, step through living bonus enemies first
+    if (escapeBonusQueue && escapeBonusQueue.enemyIds.length > 0) {
+      const remaining = escapeBonusQueue.enemyIds
+        .slice(1)
+        .filter((eid) => curCombatants.some((c) => c.instanceId === eid && c.currentHp > 0));
+      if (remaining.length > 0) {
+        setEscapeBonusQueue({ ...escapeBonusQueue, enemyIds: remaining });
+        if (hookLogs.length > 0) {
+          onLog({
+            category: 'system',
+            title: `Bonus Turn Hooks (${endingActor.name})`,
+            details: hookLogs,
+          });
+        }
+        setCombatants(curCombatants);
+        setGlobalVars(curGlobal);
+        setHeroes(curCombatants.filter((c) => c.kind === 'character'));
+        return;
+      }
+      // Bonus enemy turns finished -> return to the current Hero (or next living unit if that Hero fell)
+      const retIdx = escapeBonusQueue.returnTurnIndex;
+      setEscapeBonusQueue(null);
+      let resolvedIdx = retIdx;
+      if (!curCombatants[resolvedIdx] || curCombatants[resolvedIdx].currentHp <= 0) {
+        for (let step = 1; step <= curCombatants.length; step++) {
+          const cand = (retIdx + step) % curCombatants.length;
+          if (curCombatants[cand] && curCombatants[cand].currentHp > 0) {
+            resolvedIdx = cand;
+            break;
+          }
+        }
+      }
+      if (hookLogs.length > 0) {
+        onLog({
+          category: 'system',
+          title: `Bonus Turns Complete -> ${curCombatants[resolvedIdx]?.name ?? ''}`,
+          details: hookLogs,
+        });
+      }
+      setCombatants(curCombatants);
+      setGlobalVars(curGlobal);
+      setHeroes(curCombatants.filter((c) => c.kind === 'character'));
+      setTurnIndex(resolvedIdx);
+      return;
     }
 
     // Find next living combatant (skipping any whose skipTurns > 0)
@@ -2325,14 +2381,61 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   };
 
   const handleEscapeBattle = () => {
-    setCombatants([]);
-    setActiveCombatPlacementId(null);
-    setBanner('Escaped from battle!');
-    onLog({
-      category: 'system',
-      title: 'Escaped Battle',
-      details: ['Party retreated to explore the map.'],
-    });
+    if (!inCombat || battleAnim || luckAnim || escapeBonusQueue || activeActor?.kind !== 'character') return;
+    setPendingTargetAction(null);
+    setPendingConfirmSkill(null);
+
+    const totalHeroes = Math.max(1, battleHeroes.length);
+    const totalEnemies = Math.max(1, battleEnemies.length);
+    const allyLivingPct = (livingHeroes.length / totalHeroes) * 100;
+    const enemyLivingPct = (livingEnemies.length / totalEnemies) * 100;
+    const avgHeroLv = battleHeroes.reduce((s, h) => s + (h.level ?? 1), 0) / totalHeroes;
+    const avgEnemyLv = battleEnemies.reduce((s, e) => s + (e.level ?? 1), 0) / totalEnemies;
+    const chancePct = Math.max(
+      10,
+      Math.min(95, Math.round(50 + (allyLivingPct - enemyLivingPct) * 0.35 + (avgHeroLv - avgEnemyLv) * 6))
+    );
+
+    const flip = tossCoin(Math.random, chancePct);
+    const succeeded = flip === 'Heads';
+
+    playLuckAnimation(
+      activeActor.name,
+      'Escape Attempt',
+      [{ kind: 'coin', result: flip, chancePct, label: `Escape (${chancePct}% Heads)` }],
+      () => {
+        if (succeeded) {
+          setCombatants([]);
+          setActiveCombatPlacementId(null);
+          setPendingTargetAction(null);
+          setPendingConfirmSkill(null);
+          setEscapeBonusQueue(null);
+          setBanner('Escaped from battle!');
+          onLog({
+            category: 'coin_toss',
+            title: `Escaped Battle (${chancePct}% Heads -> HEADS)`,
+            details: [
+              `Allies: ${livingHeroes.length}/${totalHeroes} (${Math.round(allyLivingPct)}%) vs Enemies: ${livingEnemies.length}/${totalEnemies} (${Math.round(enemyLivingPct)}%), Lv gap ${(avgHeroLv - avgEnemyLv).toFixed(1)}`,
+              'Party retreated safely to explore the map.',
+            ],
+          });
+        } else {
+          const bonusIds = livingEnemies.map((e) => e.instanceId);
+          setBanner(`Escape failed (${chancePct}% Heads -> TAILS)! Enemies get 1 bonus turn!`);
+          onLog({
+            category: 'coin_toss',
+            title: `Escape Failed (${chancePct}% Heads -> TAILS)`,
+            details: [
+              `Allies: ${livingHeroes.length}/${totalHeroes} (${Math.round(allyLivingPct)}%) vs Enemies: ${livingEnemies.length}/${totalEnemies} (${Math.round(enemyLivingPct)}%), Lv gap ${(avgHeroLv - avgEnemyLv).toFixed(1)}`,
+              `${bonusIds.length} living enemy unit(s) get 1 bonus turn before ${activeActor.name} acts.`,
+            ],
+          });
+          if (bonusIds.length > 0) {
+            setEscapeBonusQueue({ enemyIds: bonusIds, returnTurnIndex: turnIndex });
+          }
+        }
+      }
+    );
   };
 
   const displayHeroes =
@@ -2346,6 +2449,10 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
   useEffect(() => {
     setHoveredCombatantId(null);
     setPendingConfirmSkill(null);
+    if (!inCombat) {
+      setPendingTargetAction(null);
+      setEscapeBonusQueue(null);
+    }
   }, [inCombat, turnIndex, activeEvent, pendingTargetAction]);
 
   useEffect(() => {

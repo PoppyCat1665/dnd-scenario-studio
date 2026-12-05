@@ -45,6 +45,11 @@ npm test         # Run Vitest suite
 
 ## Changelog
 
+### v2.9.0-dev11 (2026-12-05)
+- **Escape Coin Toss**: Escaping combat now flips a coin with success odds based on living ally vs. living enemy percentage and average level gap, with the coin flip animation.
+- **Failed Escape Penalty**: Failing to escape (Tails) grants all living enemies 1 bonus turn before returning control to the active hero.
+- **Target Selection Fix**: Fixed escaping while on the target-selection screen leaving the skill tab stuck on select-target when returning to combat.
+
 ### v2.9.0-dev10 (2026-12-05)
 - Added animated **320ms Sword Sweep SVG + glowing arc** (`.anim-sword-sweep`) and dedicated **`sfx_sword`** whoosh SFX in `audioEngine.ts`.
 
