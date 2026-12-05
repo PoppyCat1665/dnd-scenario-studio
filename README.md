@@ -45,6 +45,9 @@ npm test         # Run Vitest suite
 
 ## Changelog
 
+### v2.9.0-dev15 (2026-12-05)
+- **In-Combat AMBUSH!! / DANGER!! Banner**: Added a slanted `AMBUSH!!` / `DANGER!!` callout banner at the top-center of the Combat Screen matching the combat entry transition style.
+
 ### v2.9.0-dev14 (2026-12-05)
 - **Victory Result Screen**: Added a stylish combat result screen displaying XP gained, Gold earned, items obtained, and each hero's level, XP bar, and level-up stat gains (`+Max HP`, `+ATK`).
 - **Fused Cross-Fade Transitions**: Added a smooth dark cross-fade curtain when exiting the Result Screen to the map and deepened the combat entry backdrop so screens blend seamlessly.

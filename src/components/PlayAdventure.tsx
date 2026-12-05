@@ -227,6 +227,7 @@ export const PlayAdventure: React.FC<PlayAdventureProps> = ({
     label?: 'AMBUSH!!' | 'DANGER!!';
     key: number;
   } | null>(null);
+  const [combatEntryTag, setCombatEntryTag] = useState<'ambush' | 'danger' | null>(null);
   const [victoryResult, setVictoryResult] = useState<{
     totalXp: number;
     totalGold: number;
@@ -491,6 +492,7 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
     setPendingConfirmSkill(null);
     setEscapeBonusQueue(null);
     setVictoryResult(null);
+    setCombatEntryTag(advMode === 'hero' ? 'ambush' : advMode === 'enemy' ? 'danger' : null);
     onLog({
       category: 'system',
       title: `${firstStrike ? 'AMBUSH! First Strike: ' : 'Combat Started: '}${reason}`,
@@ -3497,6 +3499,37 @@ function isBackstab(moveDx: number, moveDy: number, targetFacing: FacingDir): bo
               </button>
             )}
           </div>
+
+          {combatEntryTag && (
+            <div
+              style={{
+                position: 'absolute',
+                top: 14,
+                left: '50%',
+                transform: 'translateX(-50%) skewX(-12deg)',
+                zIndex: 12,
+                pointerEvents: 'none',
+                padding: '5px 22px',
+                background:
+                  combatEntryTag === 'ambush'
+                    ? 'linear-gradient(135deg, rgba(6,78,59,0.96), rgba(16,185,129,0.92))'
+                    : 'linear-gradient(135deg, rgba(127,29,29,0.96), rgba(220,38,38,0.92))',
+                border: combatEntryTag === 'ambush' ? '2px solid #fde047' : '2px solid #fca5a5',
+                boxShadow:
+                  combatEntryTag === 'ambush'
+                    ? '0 0 22px rgba(250,204,21,0.55), 0 6px 18px rgba(0,0,0,0.7)'
+                    : '0 0 22px rgba(239,68,68,0.6), 0 6px 18px rgba(0,0,0,0.7)',
+                color: combatEntryTag === 'ambush' ? '#fef08a' : '#fff',
+                fontSize: '1.15rem',
+                fontWeight: 900,
+                letterSpacing: '0.1em',
+                textShadow: '0 2px 8px rgba(0,0,0,0.85)',
+                userSelect: 'none',
+              }}
+            >
+              {combatEntryTag === 'ambush' ? 'AMBUSH!!' : 'DANGER!!'}
+            </div>
+          )}
 
           {/* Center Arena: Left Party Tokens vs Right Enemy Tokens */}
           <div

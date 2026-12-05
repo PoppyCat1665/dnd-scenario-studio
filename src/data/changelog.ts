@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.9.0-dev14';
+export const APP_VERSION = 'v2.9.0-dev15';
 
 export interface ChangelogEntry {
   version: string;
@@ -10,6 +10,15 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v2.9.0-dev15',
+    date: '2026-12-05',
+    type: 'mini',
+    title: 'In-Combat AMBUSH!! / DANGER!! Header Banner',
+    highlights: [
+      'Added a persistent slanted AMBUSH!! (gold/emerald) or DANGER!! (crimson) callout banner at the top-center of the Combat Screen matching the entry transition style.',
+    ],
+  },
   {
     version: 'v2.9.0-dev14',
     date: '2026-12-05',
