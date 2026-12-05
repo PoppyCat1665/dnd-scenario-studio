@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.9.1-dev2';
+export const APP_VERSION = 'v2.9.0-dev2';
 
 export interface ChangelogEntry {
   version: string;
@@ -11,7 +11,7 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: 'v2.9.1-dev2',
+    version: 'v2.9.0-dev2',
     date: '2026-12-05',
     type: 'mini',
     title: 'Skill Coin/Dice Animations Above Battle Bar & 6-Dot Drag Reordering',
@@ -22,7 +22,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: 'v2.9.1-dev1',
+    version: 'v2.9.0-dev1',
     date: '2026-12-05',
     type: 'mini',
     title: 'Enemy Skill Sequences, Smart Target Selection & Two-Step Cursor Animation',

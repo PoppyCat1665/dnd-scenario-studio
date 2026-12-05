@@ -45,12 +45,12 @@ npm test         # Run Vitest suite
 
 ## Changelog
 
-### v2.9.1-dev2 (2026-12-05)
+### v2.9.0-dev2 (2026-12-05)
 - Added **Coin Flip & Dice Roll animations** above the bottom battle action bar whenever a Hero or Enemy skill executes `coin_flip`, `coin_toss`, or `dice_gte`.
 - Added **6-dot drag handles (`GripVertical`)** for dragging and reordering blocks in `EffectBuilder`, skills in `EntityCreator`, and enemy skill sequence steps in `MapEditor`.
 - Fixed dictionary key input losing focus after each keystroke in `VariablesEditor`.
 
-### v2.9.1-dev1 (2026-12-05)
+### v2.9.0-dev1 (2026-12-05)
 - Added per-enemy slot **Skill Sequences** with optional **Target Rules** on Map Enemy Nodes (`MapEditor.tsx`).
 - Upgraded Enemy AI in `PlayAdventure.tsx` to execute looping skill sequences or fall back to priority-based Smart AI (heal/shield injured allies, buff unbuffed teammates/self, and tactically target heroes).
 - Added **two-step fake mouse cursor animation** that moves from the skill bar up onto the battle stage to highlight and click the chosen hero or teammate/self token.
